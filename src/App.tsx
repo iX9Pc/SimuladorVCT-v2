@@ -1,0 +1,73 @@
+import { useEffect } from "react";
+import { Sidebar } from "./components/Sidebar.tsx";
+import { ToastHost } from "./components/ToastHost.tsx";
+import { TopContextBar } from "./components/TopContextBar.tsx";
+import { BroadcastViewer } from "./features/broadcast/BroadcastViewer.tsx";
+import { MatchPreview } from "./features/broadcast/MatchPreview.tsx";
+import { DatabaseSection } from "./features/database/DatabaseSection.tsx";
+import { ManagerPage } from "./features/manager/ManagerPage.tsx";
+import { QuickMatchConsole } from "./features/quickmatch/QuickMatchConsole.tsx";
+import { SharedResultCard } from "./features/social/SharedResultCard.tsx";
+import { SocialSection } from "./features/social/SocialSection.tsx";
+import { TournamentSection } from "./features/tournaments/TournamentSection.tsx";
+import { useMatchStore } from "./stores/useMatchStore.ts";
+import { useSocialStore } from "./stores/useSocialStore.ts";
+import { useUiStore } from "./stores/useUiStore.ts";
+
+export default function App() {
+  const activeSection = useUiStore((s) => s.activeSection);
+  const series = useMatchStore((s) => s.series);
+  const setHooks = useMatchStore((s) => s.setHooks);
+  const simulateFull = useMatchStore((s) => s.simulateFull);
+  const stopLive = useMatchStore((s) => s.stopLive);
+  const syncSharedHash = useSocialStore((s) => s.syncSharedHash);
+
+  useEffect(() => {
+    setHooks({
+      getPersistentFormBonus: (playerName) =>
+        useSocialStore.getState().getPersistentFormBonus(playerName),
+      onSeriesCompleted: (completed) =>
+        useSocialStore.getState().recordCompletedSeries(completed)
+    });
+
+    if (!useMatchStore.getState().series) {
+      simulateFull(false);
+    }
+
+    const onHash = () => syncSharedHash();
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      window.removeEventListener("hashchange", onHash);
+      stopLive();
+    };
+  }, [setHooks, simulateFull, stopLive, syncSharedHash]);
+
+  return (
+    <div className="min-h-screen bg-canvas text-ink">
+      <Sidebar />
+
+      <div className="lg:pl-[248px] flex min-h-screen flex-col">
+        <TopContextBar />
+
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+          <SharedResultCard />
+
+          {activeSection === "sim" && (
+            <>
+              <QuickMatchConsole />
+              {series && <BroadcastViewer />}
+              <MatchPreview />
+            </>
+          )}
+
+          {activeSection === "torneo" && <TournamentSection />}
+          {activeSection === "social" && <SocialSection />}
+          {activeSection === "database" && <DatabaseSection />}
+          {activeSection === "manager" && <ManagerPage />}
+        </main>
+      </div>
+
+      <ToastHost />
+    </div>
+  );
+}

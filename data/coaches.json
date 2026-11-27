@@ -1,0 +1,170 @@
+{
+ "Sentinels": {
+  "n": "Ewok",
+  "macro": 86,
+  "micro": 80,
+  "adapt": 82,
+  "dev": 80,
+  "disc": 90
+ },
+ "NRG": {
+  "n": "bonkar",
+  "macro": 90,
+  "micro": 86,
+  "adapt": 88,
+  "dev": 85,
+  "disc": 90
+ },
+ "G2 Esports": {
+  "n": "JoshRT",
+  "macro": 89,
+  "micro": 88,
+  "adapt": 89,
+  "dev": 86,
+  "disc": 91
+ },
+ "100 Thieves": {
+  "n": "Nbs",
+  "macro": 86,
+  "micro": 85,
+  "adapt": 86,
+  "dev": 86,
+  "disc": 87
+ },
+ "Leviatán": {
+  "n": "Onur",
+  "macro": 84,
+  "micro": 90,
+  "adapt": 80,
+  "dev": 92,
+  "disc": 94
+ },
+ "LOUD": {
+  "n": "Romanilly",
+  "macro": 81,
+  "micro": 83,
+  "adapt": 80,
+  "dev": 85,
+  "disc": 84
+ },
+ "Fnatic": {
+  "n": "ANGE1",
+  "macro": 88,
+  "micro": 78,
+  "adapt": 90,
+  "dev": 76,
+  "disc": 70
+ },
+ "FUT Esports": {
+  "n": "GAIS",
+  "macro": 84,
+  "micro": 86,
+  "adapt": 85,
+  "dev": 83,
+  "disc": 85
+ },
+ "Gentle Mates": {
+  "n": "kaplan",
+  "macro": 86,
+  "micro": 84,
+  "adapt": 86,
+  "dev": 80,
+  "disc": 84
+ },
+ "Karmine Corp": {
+  "n": "ZE1SH",
+  "macro": 80,
+  "micro": 78,
+  "adapt": 76,
+  "dev": 78,
+  "disc": 82
+ },
+ "Team Vitality": {
+  "n": "Scutt (Head Coach)",
+  "macro": 81,
+  "micro": 82,
+  "adapt": 80,
+  "dev": 80,
+  "disc": 83
+ },
+ "Team Heretics": {
+  "n": "neilzinho",
+  "macro": 89,
+  "micro": 85,
+  "adapt": 88,
+  "dev": 90,
+  "disc": 87
+ },
+ "T1": {
+  "n": "Sacy",
+  "macro": 84,
+  "micro": 82,
+  "adapt": 85,
+  "dev": 82,
+  "disc": 86
+ },
+ "Paper Rex": {
+  "n": "alecks",
+  "macro": 85,
+  "micro": 92,
+  "adapt": 87,
+  "dev": 88,
+  "disc": 78
+ },
+ "Gen.G": {
+  "n": "solo",
+  "macro": 91,
+  "micro": 88,
+  "adapt": 90,
+  "dev": 87,
+  "disc": 91
+ },
+ "Xi Lai Gaming": {
+  "n": "hvoya",
+  "macro": 80,
+  "micro": 84,
+  "adapt": 82,
+  "dev": 80,
+  "disc": 82
+ },
+ "EDward Gaming": {
+  "n": "Autumn",
+  "macro": 86,
+  "micro": 84,
+  "adapt": 86,
+  "dev": 84,
+  "disc": 86
+ },
+ "Bilibili Gaming": {
+  "n": "itopata",
+  "macro": 82,
+  "micro": 81,
+  "adapt": 82,
+  "dev": 82,
+  "disc": 83
+ },
+ "Weibo Gaming": {
+  "n": "Milan",
+  "macro": 82,
+  "micro": 82,
+  "adapt": 81,
+  "dev": 81,
+  "disc": 83
+ },
+ "TYLOO": {
+  "n": "pipsoN",
+  "macro": 83,
+  "micro": 82,
+  "adapt": 83,
+  "dev": 82,
+  "disc": 84
+ },
+ "Trace Esports": {
+  "n": "AfteR",
+  "macro": 84,
+  "micro": 83,
+  "adapt": 84,
+  "dev": 85,
+  "disc": 85
+ }
+}

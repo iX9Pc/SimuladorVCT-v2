@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es" data-theme="dark" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VCT Sim 2027 — Simulador Táctico Oficial</title>
+    <meta
+      name="description"
+      content="Simulador táctico profesional de VALORANT Champions Tour 2027 con motor de veto de 7 pasos, visor 2D en vivo, torneos, editor de rosters y Modo Manager."
+    />
+    <meta property="og:title" content="VCT Sim 2027 — Simulador Táctico Oficial" />
+    <meta
+      property="og:description"
+      content="Simulador táctico profesional de VALORANT Champions Tour 2027 con motor de veto de 7 pasos, visor 2D en vivo, torneos, editor de rosters y Modo Manager."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('vct_sim_theme');
+          var theme = saved === 'light' ? 'light' : 'dark';
+          document.documentElement.setAttribute('data-theme', theme);
+          document.documentElement.classList.toggle('dark', theme === 'dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,116 @@
+import { create } from "zustand";
+import { STORAGE_KEYS } from "../core/index.ts";
+import { VCTSound } from "../lib/sound.ts";
+
+export type AppSectionId = "sim" | "torneo" | "social" | "database" | "manager";
+export type ThemeMode = "dark" | "light";
+
+export interface UiToast {
+  id: string;
+  message: string;
+  tone: "info" | "success" | "warn" | "error";
+}
+
+export interface UiConfirmDialog {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm: () => void;
+}
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.THEME);
+    return saved === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+function applyThemeToDom(theme: ThemeMode): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.classList.toggle("dark", theme === "dark");
+}
+
+function readInitialSfx(): boolean {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.SFX);
+    return saved !== "0";
+  } catch {
+    return true;
+  }
+}
+
+const initialTheme = readInitialTheme();
+applyThemeToDom(initialTheme);
+const initialSfx = readInitialSfx();
+VCTSound.setEnabled(initialSfx);
+
+interface UiState {
+  theme: ThemeMode;
+  sfxEnabled: boolean;
+  activeSection: AppSectionId;
+  mobileNavOpen: boolean;
+  toasts: UiToast[];
+  confirmDialog: UiConfirmDialog | null;
+
+  toggleTheme: () => void;
+  toggleSfx: () => void;
+  setActiveSection: (section: AppSectionId) => void;
+  setMobileNavOpen: (open: boolean) => void;
+  notify: (message: string, tone?: UiToast["tone"]) => void;
+  dismissToast: (id: string) => void;
+  openConfirm: (dialog: UiConfirmDialog) => void;
+  closeConfirm: () => void;
+}
+
+export const useUiStore = create<UiState>((set, get) => ({
+  theme: initialTheme,
+  sfxEnabled: initialSfx,
+  activeSection: "sim",
+  mobileNavOpen: false,
+  toasts: [],
+  confirmDialog: null,
+
+  toggleTheme: () => {
+    const next: ThemeMode = get().theme === "dark" ? "light" : "dark";
+    applyThemeToDom(next);
+    try {
+      localStorage.setItem(STORAGE_KEYS.THEME, next);
+    } catch {
+      // noop
+    }
+    set({ theme: next });
+  },
+
+  toggleSfx: () => {
+    const next = !get().sfxEnabled;
+    VCTSound.setEnabled(next);
+    try {
+      localStorage.setItem(STORAGE_KEYS.SFX, next ? "1" : "0");
+    } catch {
+      // noop
+    }
+    set({ sfxEnabled: next });
+  },
+
+  setActiveSection: (section) => set({ activeSection: section, mobileNavOpen: false }),
+  setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
+
+  notify: (message, tone = "info") => {
+    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, tone }] }));
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => {
+        set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+      }, 4200);
+    }
+  },
+
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  openConfirm: (dialog) => set({ confirmDialog: dialog }),
+  closeConfirm: () => set({ confirmDialog: null })
+}));

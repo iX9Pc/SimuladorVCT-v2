@@ -1,0 +1,6 @@
+{
+  "name": "VCT Sim 2027",
+  "description": "Simulador táctico profesional de VALORANT Champions Tour 2027 con motor de veto de 7 pasos, visor 2D en vivo, torneos, editor de rosters y Modo Manager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
