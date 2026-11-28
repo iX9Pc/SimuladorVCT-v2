@@ -223,7 +223,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
       case "auth/unauthorized-domain":
         return {
           code,
-          detail: `El dominio actual (${typeof window !== "undefined" ? window.location.hostname : ""}) no está autorizado en Firebase Auth.`
+          detail: `El dominio "${typeof window !== "undefined" ? window.location.hostname : ""}" debe agregarse en Firebase Console → Authentication → Settings → Authorized domains (proyecto geometric-eye-d4cnq).`
         };
       case "auth/operation-not-allowed":
         return {
@@ -431,8 +431,8 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
   const content = (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <MessageSquare className="h-4 w-4 text-vct shrink-0" />
             <h2 className="m-0 font-display-vct text-xl font-bold uppercase tracking-wide text-ink">
@@ -447,7 +447,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {user && (
             <div className="flex items-center gap-2">
               <span className="hidden sm:inline font-mono text-[11px] text-ink-secondary">
