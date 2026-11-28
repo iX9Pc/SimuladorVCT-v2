@@ -1,10 +1,12 @@
 import { useEffect } from "react";
+import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ToastHost } from "./components/ToastHost.tsx";
 import { TopContextBar } from "./components/TopContextBar.tsx";
 import { BroadcastViewer } from "./features/broadcast/BroadcastViewer.tsx";
 import { MatchPreview } from "./features/broadcast/MatchPreview.tsx";
 import { DatabaseSection } from "./features/database/DatabaseSection.tsx";
+import { FeedbackBoard } from "./features/feedback/FeedbackBoard.tsx";
 import { ManagerPage } from "./features/manager/ManagerPage.tsx";
 import { QuickMatchConsole } from "./features/quickmatch/QuickMatchConsole.tsx";
 import { SharedResultCard } from "./features/social/SharedResultCard.tsx";
@@ -50,6 +52,9 @@ export default function App() {
     return (
       <div className="min-h-screen bg-canvas text-ink">
         <ManagerPage />
+        <ErrorBoundary>
+          <FeedbackBoard mode="drawer" />
+        </ErrorBoundary>
         <ToastHost />
       </div>
     );
@@ -70,6 +75,9 @@ export default function App() {
               <QuickMatchConsole />
               {series && <BroadcastViewer />}
               <MatchPreview />
+              <ErrorBoundary>
+                <FeedbackBoard mode="panel" defaultSection="sim" />
+              </ErrorBoundary>
             </>
           )}
 
@@ -79,6 +87,9 @@ export default function App() {
         </main>
       </div>
 
+      <ErrorBoundary>
+        <FeedbackBoard mode="drawer" />
+      </ErrorBoundary>
       <ToastHost />
     </div>
   );

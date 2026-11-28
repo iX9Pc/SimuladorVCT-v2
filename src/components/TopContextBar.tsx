@@ -1,4 +1,4 @@
-import { Menu, Play } from "lucide-react";
+import { Menu, MessageSquare, Play } from "lucide-react";
 import { useDbStore } from "../stores/useDbStore.ts";
 import { useMatchStore } from "../stores/useMatchStore.ts";
 import { useUiStore } from "../stores/useUiStore.ts";
@@ -16,6 +16,7 @@ export function TopContextBar() {
   const activeSection = useUiStore((s) => s.activeSection);
   const setActiveSection = useUiStore((s) => s.setActiveSection);
   const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
+  const openFeedbackDrawer = useUiStore((s) => s.openFeedbackDrawer);
   const activeMapPool = useDbStore((s) => s.activeMapPool);
   const simulateFull = useMatchStore((s) => s.simulateFull);
   const isAutoPlaying = useMatchStore((s) => s.isAutoPlaying);
@@ -36,7 +37,7 @@ export function TopContextBar() {
         <button
           type="button"
           onClick={() => setMobileNavOpen(true)}
-          className="lg:hidden rounded-md border border-line bg-surface p-1.5 text-ink-secondary hover:text-ink transition-colors"
+          className="lg:hidden rounded-md border border-line bg-surface p-1.5 text-ink-secondary hover:text-ink transition-colors cursor-pointer"
           aria-label="Abrir navegación"
         >
           <Menu className="h-4 w-4" />
@@ -64,8 +65,17 @@ export function TopContextBar() {
         <span className="truncate">{activeMapPool.join(" · ")}</span>
       </div>
 
-      {/* Zone 3: Single Primary Action */}
-      <div className="flex items-center shrink-0">
+      {/* Zone 3: Feedback Trigger + Primary Action */}
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => openFeedbackDrawer("sim")}
+          className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink hover:border-vct/50 transition-colors cursor-pointer"
+        >
+          <MessageSquare className="h-3.5 w-3.5 text-vct" />
+          <span className="hidden sm:inline">Sugerencias</span>
+        </button>
+
         <button
           type="button"
           onClick={handlePrimaryAction}

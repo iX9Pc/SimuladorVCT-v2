@@ -1,8 +1,10 @@
-import { ArrowLeft, Moon, Sun, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, MessageSquare, Moon, Sun, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ChangeEvent } from "react";
+import { ErrorBoundary } from "../../components/ErrorBoundary.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
+import { FeedbackBoard } from "../feedback/FeedbackBoard.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
@@ -61,6 +63,7 @@ export function ManagerPage() {
   const toggleTheme = useUiStore((s) => s.toggleTheme);
   const toggleSfx = useUiStore((s) => s.toggleSfx);
   const setActiveSection = useUiStore((s) => s.setActiveSection);
+  const openFeedbackDrawer = useUiStore((s) => s.openFeedbackDrawer);
   const notify = useUiStore((s) => s.notify);
 
   useEffect(() => () => stopViewerLive(), [stopViewerLive]);
@@ -173,6 +176,15 @@ export function ManagerPage() {
                 <span>Volver a mi Club</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => openFeedbackDrawer("manager")}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink hover:border-vct/50 transition-colors cursor-pointer"
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-vct" />
+              <span className="hidden sm:inline">Sugerencias</span>
+            </button>
 
             <button
               type="button"
@@ -303,13 +315,13 @@ export function ManagerPage() {
                           className="t-btn-sm mono t-btn-live"
                           onClick={() => {
                             exportSave();
-                            notify("Partida exportada en formato JSON v3.", "success");
+                            notify("Partida guardada en archivo .json.", "success");
                           }}
                         >
-                          Exportar .json
+                          Guardar partida
                         </button>
                         <button type="button" className="t-btn-sm mono" onClick={triggerImport}>
-                          Importar .json
+                          Cargar partida
                         </button>
                         <button
                           type="button"
@@ -342,6 +354,12 @@ export function ManagerPage() {
                 </>
               )
             )}
+
+            <div className="pt-2">
+              <ErrorBoundary>
+                <FeedbackBoard mode="panel" defaultSection="manager" />
+              </ErrorBoundary>
+            </div>
           </section>
         )}
       </main>

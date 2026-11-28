@@ -76,6 +76,8 @@ interface UiState {
   sfxEnabled: boolean;
   activeSection: AppSectionId;
   mobileNavOpen: boolean;
+  feedbackDrawerOpen: boolean;
+  feedbackDefaultSection: "sim" | "manager";
   toasts: UiToast[];
   confirmDialog: UiConfirmDialog | null;
 
@@ -84,6 +86,8 @@ interface UiState {
   setActiveSection: (section: AppSectionId) => void;
   syncFromLocation: () => void;
   setMobileNavOpen: (open: boolean) => void;
+  openFeedbackDrawer: (section?: "sim" | "manager") => void;
+  closeFeedbackDrawer: () => void;
   notify: (message: string, tone?: UiToast["tone"]) => void;
   dismissToast: (id: string) => void;
   openConfirm: (dialog: UiConfirmDialog) => void;
@@ -95,6 +99,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   sfxEnabled: initialSfx,
   activeSection: initialSection,
   mobileNavOpen: false,
+  feedbackDrawerOpen: false,
+  feedbackDefaultSection: "sim",
   toasts: [],
   confirmDialog: null,
 
@@ -135,6 +141,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
+  openFeedbackDrawer: (section) =>
+    set((s) => ({
+      feedbackDrawerOpen: true,
+      feedbackDefaultSection: section ?? (s.activeSection === "manager" ? "manager" : "sim")
+    })),
+  closeFeedbackDrawer: () => set({ feedbackDrawerOpen: false }),
 
   notify: (message, tone = "info") => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

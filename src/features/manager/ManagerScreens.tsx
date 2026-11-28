@@ -46,7 +46,7 @@ export function ClubSelectScreen({ onTriggerImport }: { onTriggerImport: () => v
         </div>
         <div className="btn-group">
           <button type="button" className="t-btn-sm mono t-btn-live" onClick={onTriggerImport}>
-            Cargar Partida (.json)
+            Cargar partida
           </button>
         </div>
       </div>
