@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <!-- Leviatán: cerulean sea-dragon coiled crest with sharp dorsal fins -->
-  <path d="M32 4L55 15V37C55 49 44.5 57.5 32 60C19.5 57.5 9 49 9 37V15L32 4Z" fill="#0F1F2E" stroke="#4DA8DA" stroke-width="2.5"/>
-  <path d="M44 16C34 12 20 18 18 30C17 37 22 44 30 46C38 48 45 43 46 36C47 30 42 25 36 25C31 25 28 28 28 32C28 35 31 37 34 36C31.5 35 31 32.5 32.5 30.5C34 28.8 37.5 29.2 38.5 31.8C39.8 35.2 37 39.5 31.8 39.2C26.2 38.8 23.2 34 24.4 28.4C26 21.5 34.5 18.8 41.5 21.2L44 16Z" fill="#4DA8DA"/>
-  <path d="M39 14L48 18L44 24L39 14Z" fill="#9EE0FF"/>
-  <path d="M16 24L22 20L20 28L16 24Z" fill="#9EE0FF"/>
-  <path d="M22 49L32 54L42 49L32 46L22 49Z" fill="#4DA8DA" fill-opacity="0.7"/>
-</svg>

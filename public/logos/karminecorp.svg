@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <!-- Karmine Corp: royal cyan armored crest with soaring wings and bold KC -->
-  <path d="M32 4L56 14L50 42L32 60L14 42L8 14L32 4Z" fill="#0B1929" stroke="#00AEEF" stroke-width="2.5"/>
-  <path d="M8 14L20 20L15 32L8 14Z" fill="#00AEEF"/>
-  <path d="M56 14L44 20L49 32L56 14Z" fill="#00AEEF"/>
-  <path d="M20 22H25V31L32.5 22H38.5L30 32L39 44H33L25 33.5V44H20V22Z" fill="#FFFFFF"/>
-  <path d="M46 25.5C44.2 24.4 42.2 24.8 41 26.5C39.8 28.2 39.8 31.8 41 33.5C42.2 35.2 44.2 35.6 46 34.5L47.5 38.5C44.2 40.5 39.5 39.5 37.5 36.2C35.5 32.8 35.5 27.2 37.5 23.8C39.5 20.5 44.2 19.5 47.5 21.5L46 25.5Z" fill="#00AEEF"/>
-  <path d="M24 49L32 55L40 49H24Z" fill="#00AEEF"/>
-</svg>
