@@ -63,7 +63,15 @@ export type LegendRecessActivityId =
   | "transfer_showcase"
   | "mental_reset";
 
-export type LegendInvestmentKey = "setup" | "privateCoach" | "psychologist" | "brandAgent";
+export type LegendInvestmentKey =
+  | "setup"
+  | "privateCoach"
+  | "psychologist"
+  | "physiotherapist"
+  | "mediaAdvisor"
+  | "brandAgent"
+  | "residence"
+  | "lifestyle";
 
 export type ScoutingOriginId = "viral_radiant" | "t2_scrims" | "igl_vods";
 
@@ -129,7 +137,11 @@ export interface LegendInvestments {
   setup: number; // 0..3
   privateCoach: number; // 0..3
   psychologist: number; // 0..3
+  physiotherapist: number; // 0..3
+  mediaAdvisor: number; // 0..3
   brandAgent: number; // 0..3
+  residence: number; // 0..3
+  lifestyle: number; // 0..3
 }
 
 export interface LegendPlayerState {
@@ -253,6 +265,7 @@ export interface LegendDecisionOption {
 export interface LegendDecisionPrompt {
   id: string;
   mapIndex: number;
+  mapName?: MapName;
   roundNumber: number;
   scoreUser: number;
   scoreOpp: number;
@@ -267,6 +280,94 @@ export interface LegendDecisionOutcome {
   optionLabel: string;
   success: boolean;
   narrative: string;
+  coachTrustDelta?: number;
+  hypeDelta?: number;
+}
+
+export type LegendMvpInterviewTone = "HUMILDE" | "CONFIADO" | "TÁCTICO" | "FANS" | "PR_ELITE";
+
+export interface LegendMvpInterviewOption {
+  id: string;
+  tone: LegendMvpInterviewTone;
+  label: string;
+  quote: string;
+  advisorHint?: string;
+  isRecommended?: boolean;
+  isPrElite?: boolean;
+  moraleDelta: number;
+  hypeDelta: number;
+  reputationDelta: number;
+  coachTrustDelta: number;
+  confDelta: number;
+}
+
+export interface LegendMvpInterviewPrompt {
+  id: string;
+  season: number;
+  stageLabel: string;
+  opponentName: string;
+  scoreStr: string;
+  userRating: number;
+  userAcs: number;
+  userKills: number;
+  userDeaths: number;
+  userAssists: number;
+  userAgent: string;
+  reporterName: string;
+  outlet: string;
+  contextBadge: string;
+  question: string;
+  mediaAdvisorLevel: number;
+  advisorBriefing: string | null;
+  options: LegendMvpInterviewOption[];
+}
+
+export interface LegendSeasonChampionEntry {
+  id: string;
+  title: string;
+  tier: "CHAMPIONS" | "MASTERS" | "REGIONAL";
+  region?: Region;
+  winnerClub: string;
+  runnerUpClub?: string;
+  isUserClub: boolean;
+}
+
+export interface LegendSeasonAwardEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  winnerName: string;
+  clubName: string;
+  roleStr: string;
+  statLine: string;
+  isUser: boolean;
+}
+
+export interface LegendAllProMember {
+  role: RoleName;
+  playerName: string;
+  clubName: string;
+  rating: string;
+  isUser: boolean;
+}
+
+export interface LegendSeasonRecap {
+  season: number;
+  champions: LegendSeasonChampionEntry[];
+  awards: LegendSeasonAwardEntry[];
+  allPro: LegendAllProMember[];
+  userWonAwards: string[];
+  userSummary: {
+    clubName: string;
+    ovrEnd: number;
+    avgRating: number;
+    avgAcs: number;
+    kd: number;
+    mvps: number;
+    maps: number;
+    bestPhase: string;
+    trophiesThisSeason: number;
+  };
 }
 
 export interface LegendContractOffer {
@@ -414,6 +515,8 @@ export interface LegendCareerState {
   nextMatch: LegendMatchFixture | null;
   lastMatch: LegendLastMatchSummary | null;
   pendingDilemma: LegendDilemma | null;
+  pendingMvpInterview: LegendMvpInterviewPrompt | null;
+  pendingSeasonRecap: LegendSeasonRecap | null;
   offers: LegendContractOffer[];
   tryoutCooldownSteps: number;
 
@@ -423,6 +526,8 @@ export interface LegendCareerState {
   trophies: LegendTrophy[];
   achievements: string[];
   seasonHistory: LegendSeasonRecord[];
+  seasonRecaps: LegendSeasonRecap[];
+  mvpInterviewsCompleted?: number;
   news: LegendNewsItem[];
   financeLog: LegendFinanceEntry[];
   retired: boolean;

@@ -56,6 +56,11 @@ import {
   resolveLivePlayerDecision
 } from "../features/legend/legendHelpers.ts";
 import {
+  buildLegendSeasonRecap,
+  generateMvpInterview,
+  resolveMvpInterviewChoice
+} from "../features/legend/legendEvents.ts";
+import {
   buildUserMatchEditorialNews,
   generateGlobalLegendNewsBatch,
   normalizeLegendNewsItem,
@@ -116,19 +121,38 @@ function persistLegendCareer(career: LegendCareerState | null): void {
   }
 }
 
+function hydrateLegendCareer(raw: LegendCareerState): LegendCareerState {
+  if (!Array.isArray(raw.activeMapPool) || raw.activeMapPool.length !== 7) {
+    raw.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
+  }
+  raw.news = Array.isArray(raw.news)
+    ? raw.news.map((n) => normalizeLegendNewsItem(n, raw.club.name, raw.season))
+    : [];
+  const inv = raw.player.investments || ({} as Partial<LegendCareerState["player"]["investments"]>);
+  raw.player.investments = {
+    setup: inv.setup || 0,
+    privateCoach: inv.privateCoach || 0,
+    psychologist: inv.psychologist || 0,
+    physiotherapist: inv.physiotherapist || 0,
+    mediaAdvisor: inv.mediaAdvisor || 0,
+    brandAgent: inv.brandAgent || 0,
+    residence: inv.residence || 0,
+    lifestyle: inv.lifestyle || 0
+  };
+  if (raw.pendingMvpInterview === undefined) raw.pendingMvpInterview = null;
+  if (raw.pendingSeasonRecap === undefined) raw.pendingSeasonRecap = null;
+  if (!Array.isArray(raw.seasonRecaps)) raw.seasonRecaps = [];
+  if (typeof raw.mvpInterviewsCompleted !== "number") raw.mvpInterviewsCompleted = 0;
+  return raw;
+}
+
 function loadInitialLegendCareer(): LegendCareerState | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.LEGEND_CAREER);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LegendCareerState;
     if (!parsed?.player?.username || !parsed?.club?.name) return null;
-    if (!Array.isArray(parsed.activeMapPool) || parsed.activeMapPool.length !== 7) {
-      parsed.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
-    }
-    parsed.news = Array.isArray(parsed.news)
-      ? parsed.news.map((n) => normalizeLegendNewsItem(n, parsed.club.name, parsed.season))
-      : [];
-    return parsed;
+    return hydrateLegendCareer(parsed);
   } catch {
     return null;
   }
@@ -367,15 +391,27 @@ function applyWeeklyStepEconomicsAndTraining(C: LegendCareerState): void {
   const p = C.player;
   const tr = LEGEND_TRAININGS.find((t) => t.id === C.weeklyTraining) || LEGEND_TRAININGS[0];
   const psychLvl = p.investments.psychologist || 0;
+  const physioLvl = p.investments.physiotherapist || 0;
+  const mediaLvl = p.investments.mediaAdvisor || 0;
   const brandLvl = p.investments.brandAgent || 0;
   const setupLvl = p.investments.setup || 0;
+  const resLvl = p.investments.residence || 0;
+  const lifeLvl = p.investments.lifestyle || 0;
 
-  // Weekly training XP & fatigue
-  const fatigueMult = 1 - psychLvl * 0.2;
+  // Weekly training XP & fatigue (Physiotherapist + Psychologist reduce wear)
+  const fatigueMult = Math.max(0.28, 1 - psychLvl * 0.15 - physioLvl * 0.18);
   const rawFatigue = tr.fatigueDelta > 0 ? Math.round(tr.fatigueDelta * fatigueMult) : tr.fatigueDelta;
-  p.fatigue = clamp(p.fatigue + rawFatigue, 0, 100);
-  p.morale = clamp(p.morale + tr.moraleDelta, 15, 100);
+  const passiveRecovery = physioLvl * 4 + lifeLvl * 2;
+  p.fatigue = clamp(p.fatigue + rawFatigue - passiveRecovery, 0, 100);
+  p.morale = clamp(p.morale + tr.moraleDelta + resLvl * 2 + lifeLvl * 2, 15, 100);
   p.coachTrust = clamp(p.coachTrust + tr.coachTrustDelta, 0, 100);
+
+  if (lifeLvl > 0) {
+    p.hype = clamp(p.hype + lifeLvl * 2, 0, 100);
+  }
+  if (mediaLvl > 0) {
+    p.reputation = clamp(p.reputation + mediaLvl, 0, 100);
+  }
 
   // XP scaled by training quality, age curve & Setup investment
   const ageMult = p.age <= 18 ? 1.25 : p.age <= 20 ? 1.1 : 0.95;
@@ -1143,9 +1179,35 @@ function enterOffseason(C: LegendCareerState): void {
     C.seasonHistory.unshift(seasonRec);
   }
 
-  // Generate fresh Off-Season Roster Mania offers!
+  // Generate fresh Off-Season Roster Mania offers & End-of-Season VCT Gala Awards!
   const db = useDbStore.getState();
   C.offers = generateLegendOffers(C, db.teams, db.coaches, db.teamMeta, false);
+
+  const existingRecap = (C.seasonRecaps || []).find((r) => r.season === C.season);
+  const recap =
+    existingRecap || buildLegendSeasonRecap(C, db.teams, db.coaches, db.teamMeta, bestPhase);
+  if (!existingRecap) {
+    C.seasonRecaps = [recap, ...(C.seasonRecaps || [])];
+    if (recap.userWonAwards.length > 0) {
+      p.reputation = clamp(p.reputation + 8, 0, 100);
+      p.hype = clamp(p.hype + 10, 0, 100);
+      p.morale = clamp(p.morale + 8, 15, 100);
+      pushNews(
+        C,
+        "TROFEO",
+        `¡Gala VCT ${C.season}! ${p.username} arrasa en los Premios Anuales (${recap.userWonAwards[0]})`,
+        `${p.username} (${C.club.name}) fue reconocido en la ceremonia de cierre de temporada con: ${recap.userWonAwards.join(", ")}.`,
+        {
+          cat: "OFICIAL",
+          source: "GALA ANUAL VCT",
+          quote: `"Una temporada para los libros de historia del circuito internacional." — Panel VCT ${C.season}`,
+          teams: [C.club.name],
+          hot: true
+        }
+      );
+    }
+  }
+  C.pendingSeasonRecap = recap;
   updateRosterLock(C);
 }
 
@@ -1192,6 +1254,10 @@ interface LegendStoreState {
   buyInvestment: (key: LegendInvestmentKey) => void;
 
   resolveDilemma: (optionId: string) => void;
+  answerMvpInterview: (optionId: string) => void;
+  dismissMvpInterview: () => void;
+  dismissSeasonRecap: () => void;
+  openSeasonRecap: (season: number) => void;
   acceptOffer: (offerId: string) => void;
   requestPartnerTryout: (clubName: string) => void;
 
@@ -1279,11 +1345,13 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     p.careerRatingSum += finalRating * mapsPlayed;
     if (isMvp) p.careerMvps += 1;
 
-    // Match fatigue & focus impact
+    // Match fatigue & focus impact (Physiotherapist + Psychologist reduce match exhaustion)
     const focusCfg =
       MATCH_FOCUS_MODES.find((f) => f.id === payload.preMatchFocus) || MATCH_FOCUS_MODES[0];
     const psychLvl = p.investments.psychologist || 0;
-    const fatigueAdd = Math.round(focusCfg.fatigueDelta * (1 - psychLvl * 0.2));
+    const physioLvl = p.investments.physiotherapist || 0;
+    const matchFatMult = Math.max(0.28, 1 - psychLvl * 0.15 - physioLvl * 0.18);
+    const fatigueAdd = Math.round(focusCfg.fatigueDelta * matchFatMult);
     p.fatigue = clamp(p.fatigue + fatigueAdd, 0, 100);
 
     if (won) {
@@ -1309,8 +1377,10 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     // Apply decision outcomes trust/hype
     outcomes.forEach((o) => {
       if (o.success) {
-        p.hype = clamp(p.hype + 2, 0, 100);
-        p.coachTrust = clamp(p.coachTrust + 2, 0, 100);
+        p.hype = clamp(p.hype + (o.hypeDelta ?? 3), 0, 100);
+        p.coachTrust = clamp(p.coachTrust + (o.coachTrustDelta ?? 2), 0, 100);
+      } else if (o.coachTrustDelta) {
+        p.coachTrust = clamp(p.coachTrust + o.coachTrustDelta, 0, 100);
       }
     });
 
@@ -1410,6 +1480,20 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       cpEarned: cpBonus,
       decisionsSummary: outcomes.map((o) => o.narrative)
     };
+
+    // Post-Match Stage Interview whenever the player wins MVP of the entire series!
+    if (isMvp) {
+      C.pendingMvpInterview = generateMvpInterview(C, payload.fixture, {
+        won,
+        scoreStr,
+        userAgent,
+        userRating: finalRating,
+        userAcs,
+        userKills: userK,
+        userDeaths: userD,
+        userAssists: userA
+      });
+    }
 
     // Build next fixture if not in OFFSEASON or eliminated recess
     C.nextMatch =
@@ -1759,7 +1843,16 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           contractType: isVisitor ? "VISITOR" : "OPEN_SPLIT",
           contractSeasonsLeft: 1,
           rosterRole: "STARTER",
-          investments: { setup: 0, privateCoach: 0, psychologist: 0, brandAgent: 0 },
+          investments: {
+            setup: 0,
+            privateCoach: 0,
+            psychologist: 0,
+            physiotherapist: 0,
+            mediaAdvisor: 0,
+            brandAgent: 0,
+            residence: 0,
+            lifestyle: 0
+          },
           _agentPool: [...agentPool],
           learnedAgents: [],
           _hushMastery: 0,
@@ -1789,6 +1882,8 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         nextMatch: null,
         lastMatch: null,
         pendingDilemma: null,
+        pendingMvpInterview: null,
+        pendingSeasonRecap: null,
         offers: [],
         tryoutCooldownSteps: 0,
         phaseLog: createInitialPhaseLog(club.tier),
@@ -1796,6 +1891,8 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         trophies: [],
         achievements: [],
         seasonHistory: [],
+        seasonRecaps: [],
+        mvpInterviewsCompleted: 0,
         news: [],
         financeLog: [
           {
@@ -2050,6 +2147,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.partnerDroppedToPlayIns = false;
       C.eliminatedCurrentSplit = false;
       C.recessWeeksRemaining = 0;
+      C.pendingSeasonRecap = null;
       C.openPayoutsEarned = { kickoffOrCup: false, masters: false, champions: false };
 
       const isDirectKickoff = C.club.tier === "PARTNER" || C.club.tier === "VISITOR_CN";
@@ -2151,11 +2249,54 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         notify(`Necesitas ${fmtMoney(cost)} en tu patrimonio para mejorar ${cfg.title}.`, "error");
         return;
       }
-      pushFinance(C, `Inversión personal: ${cfg.title} (${cfg.levelLabels[curLvl]})`, -cost);
-      p.investments[key] = curLvl + 1;
+      const nextLvl = curLvl + 1;
+      const labelBought = cfg.levelLabels[curLvl];
+      pushFinance(C, `Inversión personal: ${cfg.title} (${labelBought})`, -cost);
+      p.investments[key] = nextLvl;
       p.morale = clamp(p.morale + 4, 15, 100);
+
+      let extraNote = "";
+      if (key === "residence") {
+        p.conf = clamp(p.conf + 2, 50, 99);
+        p.deltas.conf = (p.deltas.conf || 0) + 2;
+        p.morale = clamp(p.morale + 4, 15, 100);
+        p.reputation = clamp(p.reputation + 4, 0, 100);
+        extraNote = " · +2 Confianza (CNF) permanente y +8 Moral";
+        pushNews(
+          C,
+          "OFICIAL",
+          `${p.username} invierte fuera del servidor y adquiere ${labelBought}`,
+          `Tras consolidar sus ganancias competitivas en ${C.club.name}, ${p.username} asegura estabilidad patrimonial (${labelBought}) y eleva su confianza personal.`,
+          {
+            cat: "OFICIAL",
+            source: "VCT ESTILO DE VIDA",
+            teams: [C.club.name],
+            hot: false
+          }
+        );
+      } else if (key === "lifestyle") {
+        p.hype = clamp(p.hype + 6, 0, 100);
+        p.reputation = clamp(p.reputation + 5, 0, 100);
+        p.morale = clamp(p.morale + 2, 15, 100);
+        extraNote = " · +6 Hype y +5 Reputación";
+      } else if (key === "psychologist" && nextLvl === 3) {
+        p.conf = clamp(p.conf + 1, 50, 99);
+        p.deltas.conf = (p.deltas.conf || 0) + 1;
+        extraNote = " · +1 Confianza (CNF) permanente";
+      } else if (key === "mediaAdvisor") {
+        p.reputation = clamp(p.reputation + 3, 0, 100);
+        extraNote =
+          nextLvl >= 2
+            ? " · Respuesta PR Élite desbloqueada en Entrevistas MVP"
+            : " · Consejos activos en Entrevistas MVP";
+      } else if (key === "physiotherapist") {
+        p.fatigue = clamp(p.fatigue - 10, 0, 100);
+        extraNote = " · -10 Fatiga inmediata y menor desgaste semanal";
+      }
+
+      evaluateLegendAchievements(C);
       commit(C);
-      notify(`${cfg.title} mejorado a Nv.${curLvl + 1} (${cfg.levelLabels[curLvl]}).`, "success");
+      notify(`${cfg.title} → Nv.${nextLvl} (${labelBought})${extraNote}.`, "success");
     },
 
     resolveDilemma: (optionId) => {
@@ -2177,6 +2318,73 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.pendingDilemma = null;
       commit(C);
       notify(`Decisión aplicada: ${opt.label}`, "info");
+    },
+
+    answerMvpInterview: (optionId) => {
+      const cur = get().career;
+      if (!cur?.pendingMvpInterview) return;
+      const C = cloneLegendCareer(cur);
+      const p = C.player;
+      const prompt = C.pendingMvpInterview!;
+      const mediaLvl = p.investments.mediaAdvisor || 0;
+      const res = resolveMvpInterviewChoice(prompt, optionId, p.username, C.club.name, mediaLvl);
+
+      p.morale = clamp(p.morale + res.moraleDelta, 15, 100);
+      p.hype = clamp(p.hype + res.hypeDelta, 0, 100);
+      p.reputation = clamp(p.reputation + res.reputationDelta, 0, 100);
+      p.coachTrust = clamp(p.coachTrust + res.coachTrustDelta, 0, 100);
+      if (res.confDelta > 0) {
+        const cap = Math.min(99, p.pot + 2);
+        if (p.conf < cap) {
+          p.conf = clamp(p.conf + res.confDelta, 50, cap);
+          p.deltas.conf = (p.deltas.conf || 0) + res.confDelta;
+        }
+      }
+
+      C.mvpInterviewsCompleted = (C.mvpInterviewsCompleted || 0) + 1;
+      C.pendingMvpInterview = null;
+
+      pushNews(C, res.newsCat === "DRAMA" ? "DRAMA" : "OFICIAL", res.newsHeadline, res.newsBody, {
+        cat: res.newsCat,
+        source: prompt.outlet,
+        quote: res.newsQuote,
+        teams: [C.club.name, prompt.opponentName],
+        hot: res.chosen.tone === "CONFIADO" || res.chosen.tone === "PR_ELITE"
+      });
+
+      const unlocked = evaluateLegendAchievements(C);
+      commit(C);
+      notify(res.summaryText, "success");
+      if (unlocked.length) {
+        const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
+        if (firstAch) notify(`Logro Leyenda desbloqueado: ${firstAch.title}`, "success");
+      }
+    },
+
+    dismissMvpInterview: () => {
+      const cur = get().career;
+      if (!cur?.pendingMvpInterview) return;
+      const C = cloneLegendCareer(cur);
+      C.pendingMvpInterview = null;
+      commit(C);
+    },
+
+    dismissSeasonRecap: () => {
+      const cur = get().career;
+      if (!cur?.pendingSeasonRecap) return;
+      const C = cloneLegendCareer(cur);
+      C.pendingSeasonRecap = null;
+      commit(C);
+    },
+
+    openSeasonRecap: (season) => {
+      const cur = get().career;
+      if (!cur) return;
+      const found = (cur.seasonRecaps || []).find((r) => r.season === season);
+      if (!found) return;
+      const C = cloneLegendCareer(cur);
+      C.pendingSeasonRecap = found;
+      commit(C);
     },
 
     acceptOffer: (offerId) => {
@@ -2490,7 +2698,9 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           mapIndex: prompt.mapIndex,
           optionLabel: resolved.optionLabel,
           success: resolved.success,
-          narrative: resolved.narrative
+          narrative: resolved.narrative,
+          coachTrustDelta: resolved.coachTrustDelta,
+          hypeDelta: resolved.hypeDelta
         };
 
         set({
@@ -2546,13 +2756,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (!data?.player?.username || !data?.club?.name) {
         return { ok: false, err: "El JSON no corresponde a una partida válida de Modo Leyenda." };
       }
-      if (!Array.isArray(data.activeMapPool) || data.activeMapPool.length !== 7) {
-        data.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
-      }
-      data.news = Array.isArray(data.news)
-        ? data.news.map((n) => normalizeLegendNewsItem(n, data.club?.name, data.season || 2027))
-        : [];
-      const hydrated = data as LegendCareerState;
+      const hydrated = hydrateLegendCareer(data as LegendCareerState);
       commit(hydrated, {
         activeTab: "week",
         viewerOpen: false,
