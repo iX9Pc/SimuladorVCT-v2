@@ -14,9 +14,11 @@ import {
 } from "firebase/firestore";
 import type { Timestamp } from "firebase/firestore";
 import {
+  AlertCircle,
   Bug,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Lightbulb,
   LogIn,
   LogOut,
@@ -32,9 +34,12 @@ import {
   FEEDBACK_LIMITS,
   OperationType,
   auth,
+  browserPopupRedirectResolver,
   db,
   googleProvider,
-  handleFirestoreError
+  handleFirestoreError,
+  inMemoryPersistence,
+  setPersistence
 } from "../../lib/firebase.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 
@@ -117,6 +122,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
 
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<{ code: string; detail: string } | null>(null);
   const [items, setItems] = useState<FeedbackDoc[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [fatalError, setFatalError] = useState<Error | null>(null);
@@ -206,15 +212,94 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
     return items.filter((item) => item.section === filterSection);
   }, [items, filterSection]);
 
+  const describeAuthError = (code: string): { code: string; detail: string } => {
+    switch (code) {
+      case "auth/popup-blocked":
+        return {
+          code,
+          detail:
+            "Tu navegador bloqueó la ventana emergente de Google. Permite ventanas emergentes o abre la app en una pestaña nueva."
+        };
+      case "auth/unauthorized-domain":
+        return {
+          code,
+          detail: `El dominio actual (${typeof window !== "undefined" ? window.location.hostname : ""}) no está autorizado en Firebase Auth.`
+        };
+      case "auth/operation-not-allowed":
+        return {
+          code,
+          detail:
+            "El proveedor de Google no está habilitado en Firebase Authentication para este proyecto."
+        };
+      case "auth/web-storage-unsupported":
+      case "auth/internal-error":
+        return {
+          code,
+          detail:
+            "El navegador bloqueó el almacenamiento de terceros o la ventana de Google (muy común con Brave Shields en vista embebida). Desactiva el escudo para este sitio o abre la app en una pestaña nueva."
+        };
+      case "auth/network-request-failed":
+        return {
+          code,
+          detail:
+            "Error de red o bloqueo por bloqueador de anuncios/escudos al contactar con Google Auth."
+        };
+      case "auth/cancelled-popup-request":
+        return {
+          code,
+          detail: "Se canceló la solicitud de ventana emergente. Vuelve a intentarlo."
+        };
+      default:
+        return {
+          code: code || "auth/unknown",
+          detail:
+            "No se pudo completar el acceso con Google. Si usas Brave o vista embebida, prueba abriendo la app en una pestaña nueva o desactivando el escudo."
+        };
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthLoading(true);
+    setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
       notify("Sesión iniciada correctamente.", "success");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "No se pudo iniciar sesión.";
-      if (!msg.includes("popup-closed-by-user")) {
-        notify("No se pudo iniciar sesión con Google.", "error");
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code || "")
+          : "";
+      console.error("Google Sign-In error:", code, err);
+
+      // Retry once with inMemoryPersistence if Brave/iframe blocks third-party storage
+      if (
+        code === "auth/web-storage-unsupported" ||
+        code === "auth/internal-error"
+      ) {
+        try {
+          await setPersistence(auth, inMemoryPersistence);
+          await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+          notify("Sesión iniciada correctamente.", "success");
+          return;
+        } catch (retryErr) {
+          const retryCode =
+            typeof retryErr === "object" && retryErr !== null && "code" in retryErr
+              ? String((retryErr as { code?: unknown }).code || "")
+              : code;
+          console.error("Google Sign-In retry error:", retryCode, retryErr);
+          if (retryCode !== "auth/popup-closed-by-user") {
+            const info = describeAuthError(retryCode);
+            setAuthError(info);
+            notify(`${info.detail} (${info.code})`, "error");
+          }
+          return;
+        }
+      }
+
+      if (code !== "auth/popup-closed-by-user") {
+        const info = describeAuthError(code);
+        setAuthError(info);
+        notify(`${info.detail} (${info.code})`, "error");
       }
     } finally {
       setAuthLoading(false);
@@ -363,7 +448,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
         </div>
 
         <div className="flex items-center gap-2">
-          {user ? (
+          {user && (
             <div className="flex items-center gap-2">
               <span className="hidden sm:inline font-mono text-[11px] text-ink-secondary">
                 {user.displayName || "Usuario VCT"}
@@ -377,16 +462,6 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
                 <span>Salir</span>
               </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              disabled={authLoading}
-              onClick={handleGoogleSignIn}
-              className="inline-flex items-center gap-1.5 rounded-md bg-vct px-3 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>{authLoading ? "Conectando..." : "Entrar con Google"}</span>
-            </button>
           )}
 
           {mode === "drawer" && (
@@ -481,19 +556,48 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
           </div>
         </form>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-canvas/70 px-3.5 py-3">
-          <span className="text-xs text-ink-secondary">
-            Inicia sesión con Google para enviar sugerencias o comentar. Puedes leer todos los aportes libremente.
-          </span>
-          <button
-            type="button"
-            disabled={authLoading}
-            onClick={handleGoogleSignIn}
-            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink hover:border-vct/50 transition-colors cursor-pointer"
-          >
-            <LogIn className="h-3.5 w-3.5" />
-            <span>Iniciar sesión</span>
-          </button>
+        <div className="rounded-lg border border-line bg-canvas/70 px-3.5 py-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-ink-secondary">
+              Inicia sesión con Google para enviar sugerencias o comentar. Puedes leer todos los aportes libremente.
+            </span>
+            <button
+              type="button"
+              disabled={authLoading}
+              onClick={handleGoogleSignIn}
+              className="inline-flex items-center gap-1.5 rounded-md bg-vct px-3 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              <span>{authLoading ? "Conectando..." : "Entrar con Google"}</span>
+            </button>
+          </div>
+
+          {authError && (
+            <div className="rounded-md border border-loss/40 bg-loss/10 px-3 py-2 text-[11.5px] text-ink space-y-1.5">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 text-loss shrink-0 mt-0.5" />
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-mono text-[10px] font-bold uppercase text-loss">
+                    Error de acceso ({authError.code})
+                  </div>
+                  <p className="m-0 text-xs text-ink-secondary leading-snug">{authError.detail}</p>
+                </div>
+              </div>
+              {typeof window !== "undefined" && window.self !== window.top && (
+                <div className="pl-6">
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-cyan-tac hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Abrir la app en una pestaña nueva para iniciar sesión</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
