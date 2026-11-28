@@ -125,7 +125,7 @@ export function ScoutingNetworkPanel() {
             Carpeta de Prospectos Descubiertos ({pool.length})
           </b>
           <span className="font-mono text-[11px] text-ink-muted">
-            Informe Profundo ($6,000) revela POT exacto, rasgo oculto y aplica 15% de descuento
+            Informe Profundo ($6,000) afina el rango de POT, revela rasgo oculto y aplica 15% de descuento
           </span>
         </div>
 
@@ -173,8 +173,10 @@ export function ScoutingNetworkPanel() {
                       <td className="mono">
                         <b>{ovr}</b>
                       </td>
-                      <td className={`mono ${isDeep && p.pot >= 92 ? "stat-elite" : ""}`}>
-                        <b>{isDeep ? `${p.pot} ✓` : `${sp.potMin}–${sp.potMax}?`}</b>
+                      <td className={`mono ${sp.potMax >= 92 ? "stat-elite" : ""}`}>
+                        <b>
+                          {sp.potMin}–{sp.potMax}?{isDeep ? " ✓" : ""}
+                        </b>
                       </td>
                       <td style={{ textAlign: "left", fontSize: "11.5px" }}>
                         {isDeep ? (
@@ -312,7 +314,9 @@ export function RookieDraftPanel() {
                     <b>{ovr}</b>
                   </td>
                   <td className={`mono ${pr.potMax >= 94 ? "stat-elite" : ""}`}>
-                    <b>{isMine ? `${p.pot} ✓` : `${pr.potMin}–${pr.potMax}`}</b>
+                    <b>
+                      {p.potRevealed ? `${Math.max(p.pot, ovr)} ✓` : `${pr.potMin}–${pr.potMax}?`}
+                    </b>
                   </td>
                   <td style={{ textAlign: "left", fontSize: "11.5px", color: "var(--mut)" }}>
                     {pr.trait}
@@ -578,7 +582,12 @@ export function HallOfFamePanel() {
                 <div className="flex items-center justify-between gap-2">
                   <b className="font-display-vct text-base uppercase text-ink">{h.name}</b>
                   <span className="font-mono text-[10px] font-bold text-accent-gold uppercase">
-                    T{h.inductedSeason} · {h.kind === "coach" ? "HEAD COACH" : h.role}
+                    T{h.inductedSeason} ·{" "}
+                    {h.kind === "manager"
+                      ? "MANAGER LEYENDA"
+                      : h.kind === "coach"
+                        ? "HEAD COACH"
+                        : h.role}
                   </span>
                 </div>
                 <div className="mt-1.5 font-mono text-[11px] text-ink-muted tabular-nums">
@@ -598,7 +607,7 @@ export function HallOfFamePanel() {
             Candidatos Elegibles en {M.userTeam} ({candidates.length})
           </b>
           <span className="font-mono text-[11px] text-ink-muted">
-            Jugadores OVR 88+, 12+ mapas o campeones con el club
+            Jugadores OVR 88+, 12+ mapas, campeones o Manager con 2+ títulos / Champions
           </span>
         </div>
 

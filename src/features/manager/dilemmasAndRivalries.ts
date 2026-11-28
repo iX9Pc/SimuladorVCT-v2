@@ -1,5 +1,6 @@
 import { calcPlayerOvr, clamp, fmtMoney } from "./managerHelpers.ts";
 import { calcClubSalaryCap } from "./economyRules.ts";
+import { getManagerTag } from "./managerProfile.ts";
 import type {
   ClubRivalryRecord,
   ManagerCareerState,
@@ -69,6 +70,7 @@ export function maybeGenerateWeeklyDilemma(M: ManagerCareerState): PendingDilemm
   if (Math.random() > 0.55) return null;
 
   const club = M.clubs[M.userTeam];
+  const mgrName = getManagerTag(M.managerProfile);
   const starters = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0));
   const star =
     starters.slice().sort((a, b) => calcPlayerOvr(b) - calcPlayerOvr(a))[0] || club.players[0];
@@ -87,7 +89,7 @@ export function maybeGenerateWeeklyDilemma(M: ManagerCareerState): PendingDilemm
       week: M.week,
       category: "FINANZAS",
       title: "Presión de la Directiva por el Tope Salarial",
-      body: `La nómina semanal (${fmtMoney(payroll)}) supera el tope recomendado (${fmtMoney(cap)}) y está generando impuesto de lujo. La junta exige una señal de control financiero.`,
+      body: `La nómina semanal (${fmtMoney(payroll)}) supera el tope recomendado (${fmtMoney(cap)}) y está generando impuesto de lujo. La junta exige a ${mgrName} una señal de control financiero.`,
       choices: [
         {
           id: "cut_bonus",
@@ -96,7 +98,9 @@ export function maybeGenerateWeeklyDilemma(M: ManagerCareerState): PendingDilemm
           budgetDelta: 30000,
           boardDelta: 5,
           moraleDelta: -5,
-          outcomeText: "La directiva valoró el ajuste de gastos, aunque el plantel notó el recorte."
+          newsHeadline: `La directiva respalda el ajuste financiero de ${mgrName} en ${M.userTeam}`,
+          newsCat: "OFICIAL",
+          outcomeText: `La directiva valoró el ajuste de gastos impulsado por ${mgrName}, aunque el plantel notó el recorte.`
         },
         {
           id: "defend_project",
@@ -105,9 +109,9 @@ export function maybeGenerateWeeklyDilemma(M: ManagerCareerState): PendingDilemm
           boardDelta: -6,
           moraleDelta: 5,
           chemistryDelta: 4,
-          newsHeadline: `${M.userTeam} redobla su apuesta financiera pese a superar el tope salarial`,
+          newsHeadline: `Polémica en redes por la gestión de ${mgrName}: ${M.userTeam} ignora el tope salarial`,
           newsCat: "DRAMA",
-          outcomeText: "El vestuario cerró filas contigo, pero la junta exige trofeos inmediatos."
+          outcomeText: `El vestuario cerró filas con ${mgrName}, pero la junta exige trofeos inmediatos.`
         }
       ]
     });
@@ -204,7 +208,7 @@ export function maybeGenerateWeeklyDilemma(M: ManagerCareerState): PendingDilemm
           budgetDelta: 55000,
           boardDelta: -6,
           moraleDelta: -4,
-          newsHeadline: `Polémica en redes: ${M.userTeam} cierra un controvertido acuerdo comercial`,
+          newsHeadline: `Polémica en redes por la gestión de ${mgrName}: ${M.userTeam} firma sponsor controvertido`,
           newsCat: "DRAMA",
           outcomeText: "El dinero alivió la tesorería, aunque la prensa criticó el movimiento."
         },
@@ -214,6 +218,8 @@ export function maybeGenerateWeeklyDilemma(M: ManagerCareerState): PendingDilemm
           preview: "+6 Directiva · +4 Moral",
           boardDelta: 6,
           moraleDelta: 4,
+          newsHeadline: `La directiva respalda el proyecto de ${mgrName} tras rechazar un sponsor polémico`,
+          newsCat: "OFICIAL",
           outcomeText: "La directiva y los aficionados elogiaron la integridad de la organización."
         }
       ]

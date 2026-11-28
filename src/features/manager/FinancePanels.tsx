@@ -2,6 +2,7 @@ import {
   Building2,
   Cpu,
   GraduationCap,
+  Share2,
   ShieldCheck,
   ShieldAlert,
   Trophy,
@@ -26,6 +27,8 @@ import {
 } from "./economyRules.ts";
 import type { FacilityKey } from "./economyRules.ts";
 import { fmtMoney, getClubAcademyInfo } from "./managerHelpers.ts";
+import { ShareCareerCardModal } from "./ManagerModals.tsx";
+import { formatManagerDisplay } from "./managerProfile.ts";
 import type { FinanceLogEntry, ManagerCareerState, TrophyEntry } from "./types.ts";
 
 type FinanceFilterId = "all" | "prizes" | "sponsors" | "expenses";
@@ -102,26 +105,6 @@ function enrichTrophyForDisplay(M: ManagerCareerState, raw: TrophyEntry): Trophy
     vctPoints = tier === "masters" ? 7 : tier === "regional" ? 5 : undefined;
   }
 
-  // Fallback MVP from career top performer on that club
-  let mvpName = raw.mvpName;
-  let mvpRating = raw.mvpRating;
-  let mvpRole = raw.mvpRole;
-  if (!mvpName && M.clubs[raw.club]) {
-    const bestP = M.clubs[raw.club].players
-      .slice()
-      .sort(
-        (a, b) =>
-          (b.seasonMaps > 0 ? b.seasonRatingSum / b.seasonMaps : 0) -
-          (a.seasonMaps > 0 ? a.seasonRatingSum / a.seasonMaps : 0)
-      )[0];
-    if (bestP) {
-      mvpName = bestP.n;
-      mvpRole = bestP.r;
-      mvpRating =
-        bestP.seasonMaps > 0 ? (bestP.seasonRatingSum / bestP.seasonMaps).toFixed(2) : undefined;
-    }
-  }
-
   return {
     ...raw,
     tier,
@@ -129,9 +112,6 @@ function enrichTrophyForDisplay(M: ManagerCareerState, raw: TrophyEntry): Trophy
     opponent,
     score,
     mapsLine,
-    mvpName,
-    mvpRole,
-    mvpRating,
     prizeMoney,
     vctPoints
   };
@@ -488,6 +468,7 @@ export function FinanceAndLegacyOverview() {
   const [finFilter, setFinFilter] = useState<FinanceFilterId>("all");
   const [transferScope, setTransferScope] = useState<TransferScopeId>("mine");
   const [selectedTrophy, setSelectedTrophy] = useState<TrophyEntry | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
 
   if (!M) return null;
   const club = M.clubs[M.userTeam];
@@ -801,13 +782,23 @@ export function FinanceAndLegacyOverview() {
           <div className="flex items-center gap-2">
             <Trophy className="h-4 w-4 text-warn shrink-0" />
             <b className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
-              Vitrina de Trofeos ({enrichedTrophies.length})
+              Palmarés de {formatManagerDisplay(M.managerProfile)} · Vitrina ({enrichedTrophies.length})
             </b>
           </div>
-          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-            RÉCORD MANAGER: <b className="text-ink">{M.career.wins}W-{M.career.losses}L</b> · MEJOR RACHA:{" "}
-            <b className="text-warn">{M.bestStreak || 0}W</b>
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+              RÉCORD MANAGER: <b className="text-ink">{M.career.wins}W-{M.career.losses}L</b> · MEJOR RACHA:{" "}
+              <b className="text-warn">{M.bestStreak || 0}W</b>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-cyan-tac/50 bg-cyan-tac/10 px-2.5 py-1 font-mono text-[10.5px] font-bold text-cyan-tac hover:bg-cyan-tac/20 transition-colors cursor-pointer"
+            >
+              <Share2 className="h-3 w-3" />
+              <span>Compartir Carrera</span>
+            </button>
+          </div>
         </div>
 
         {enrichedTrophies.length > 0 ? (
@@ -1062,6 +1053,10 @@ export function FinanceAndLegacyOverview() {
           trophy={selectedTrophy}
           onClose={() => setSelectedTrophy(null)}
         />
+      )}
+
+      {shareOpen && (
+        <ShareCareerCardModal career={M} onClose={() => setShareOpen(false)} />
       )}
     </div>
   );

@@ -21,6 +21,11 @@ import {
   ROLE_DISTANCE
 } from "./constants.ts";
 import type { BoardExpectationConfig, DifficultyConfig, MarketPaceConfig } from "./constants.ts";
+import {
+  DEFAULT_MANAGER_PROFILE,
+  normalizeManagerProfile,
+  rollUncertainPotRange
+} from "./managerProfile.ts";
 import type {
   BoardTierId,
   ManagerCareerState,
@@ -122,7 +127,8 @@ export function enrichPlayer(
     sub: raw.sub ? 1 : 0
   };
   const ovr = calcPlayerOvr(basePlayer);
-  const gap = Math.max(0, (raw.pot || ovr) - ovr);
+  basePlayer.pot = Math.max(basePlayer.pot || ovr, ovr);
+  const gap = Math.max(0, basePlayer.pot - ovr);
   const estAge =
     raw.age || clamp(24 - Math.round(gap * 0.55) + (raw.conf < 72 ? -2 : 0), 18, 28);
   const hushInit = HUSH_MASTERY[raw.n] ?? raw._hushMastery ?? 0;
@@ -320,7 +326,20 @@ export function generateAcademyProspect(
     },
     true
   );
-  prospect.hireCost = calcAcademyPriceByPot(pot);
+
+  // Potencial incierto ligado al nivel de Instalaciones de Cantera (70% dentro / 15% sleeper / 15% bust)
+  const facLvl = clamp(careerClubs?.[clubName]?.facilities?.academyLab ?? 1, 1, 5);
+  const pOvr = calcPlayerOvr(prospect);
+  const uncertain = rollUncertainPotRange(prospect.pot, pOvr, facLvl);
+  prospect.potRevealed = false;
+  prospect.potEstMin = uncertain.potEstMin;
+  prospect.potEstMax = uncertain.potEstMax;
+  prospect.potScoutTag = uncertain.potScoutTag;
+  prospect.potIndivScouted = false;
+
+  // El coste se calcula sobre el punto medio visible para no delatar sleepers ni busts
+  const estMidPot = Math.round((uncertain.potEstMin + uncertain.potEstMax) / 2);
+  prospect.hireCost = calcAcademyPriceByPot(estMidPot);
   return prospect;
 }
 
@@ -356,7 +375,11 @@ export function generateAcademyBatch(
       )
     );
   }
-  return batch.sort((a, b) => b.pot - a.pot || calcPlayerOvr(b) - calcPlayerOvr(a));
+  return batch.sort(
+    (a, b) =>
+      (b.potEstMax ?? b.pot) - (a.potEstMax ?? a.pot) ||
+      calcPlayerOvr(b) - calcPlayerOvr(a)
+  );
 }
 
 export function getPlayerRoleDistance(player: Pick<Player, "r">, targetRole: RoleName): number {
@@ -1205,6 +1228,10 @@ export function migrateCareerState(raw: ManagerCareerState): ManagerCareerState 
   if (!career.career.applyCooldown) career.career.applyCooldown = {};
 
   const ensureContractFields = (p: ManagerPlayer) => {
+    const curOvr = calcPlayerOvr(p);
+    if (typeof p.pot !== "number" || p.pot < curOvr) {
+      p.pot = curOvr;
+    }
     if (typeof p.contractYears !== "number") p.contractYears = p.isAcademy ? 3 : 2;
     if (!p.promisedRole) p.promisedRole = p.isAcademy ? "prospect" : p.sub ? "rotation" : "starter";
     if (typeof p.releaseClause !== "number") {
@@ -1315,6 +1342,26 @@ export function migrateCareerState(raw: ManagerCareerState): ManagerCareerState 
     }
     if (!Array.isArray(cl.activeSponsors)) cl.activeSponsors = [];
   }
+
+  // Manager profile, season recap & uncertain potential backfill for existing academy prospects
+  career.managerProfile = normalizeManagerProfile(career.managerProfile || DEFAULT_MANAGER_PROFILE);
+  if (career.pendingSeasonRecap === undefined) career.pendingSeasonRecap = null;
+  if (!Array.isArray(career.retiredLegends)) career.retiredLegends = [];
+
+  const userAcadLvl = clamp(career.clubs?.[career.userTeam]?.facilities?.academyLab ?? 1, 1, 5);
+  (career.academy || []).forEach((kid) => {
+    if (kid.potRevealed === undefined) {
+      const kOvr = calcPlayerOvr(kid);
+      const unc = rollUncertainPotRange(kid.pot, kOvr, userAcadLvl);
+      kid.potRevealed = false;
+      kid.potEstMin = unc.potEstMin;
+      kid.potEstMax = unc.potEstMax;
+      kid.potScoutTag = unc.potScoutTag;
+      kid.potIndivScouted = false;
+      const mid = Math.round((unc.potEstMin + unc.potEstMax) / 2);
+      kid.hireCost = calcAcademyPriceByPot(mid);
+    }
+  });
 
   // Backfill budgetHistory for saves created before budget sparkline existed
   if (!Array.isArray(career.budgetHistory) || career.budgetHistory.length === 0) {

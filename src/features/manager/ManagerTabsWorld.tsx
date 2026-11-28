@@ -8,7 +8,8 @@ import {
   calcFreeAgentDemandSalary,
   calcFreeAgentRequiredRep,
   calcFreeAgentSigningBonus,
-  calcWeeklyLuxuryTax
+  calcWeeklyLuxuryTax,
+  getClubFacilities
 } from "./economyRules.ts";
 import {
   AchievementsPanel,
@@ -31,11 +32,19 @@ import {
   getClubRequiredRep,
   getDiffCfg
 } from "./managerHelpers.ts";
+import {
+  formatManagerDisplay,
+  formatPlayerPotDisplay,
+  getAcademyUncertaintyMargin,
+  isPlayerPotHidden,
+  normalizeManagerProfile
+} from "./managerProfile.ts";
 import type { ManagerMatch, NewsCategory, StageSchedule } from "./types.ts";
 
 export function AcademyTab() {
   const M = useManagerStore((s) => s.career);
   const hireAcademy = useManagerStore((s) => s.hireAcademy);
+  const refineAcademyProspect = useManagerStore((s) => s.refineAcademyProspect);
   const scoutMoreAcademy = useManagerStore((s) => s.scoutMoreAcademy);
   const academies = useDbStore((s) => s.academies);
   const teamMeta = useDbStore((s) => s.teamMeta);
@@ -45,6 +54,8 @@ export function AcademyTab() {
 
   const club = M.clubs[M.userTeam];
   const acad = getClubAcademyInfo(M.userTeam, academies, teamMeta, M.clubs);
+  const acadLabLvl = getClubFacilities(club).academyLab;
+  const uncertaintyMargin = getAcademyUncertaintyMargin(acadLabLvl);
   const qCol =
     acad.quality >= 8.5 ? "var(--gold)" : acad.quality >= 6.5 ? "var(--ok)" : "var(--vct-cyan)";
   const draftOpen = Boolean(M.rookieDraft && !M.rookieDraft.completed);
@@ -98,8 +109,8 @@ export function AcademyTab() {
             </span>
           </div>
           <div className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
-            MULT. JOYAS: <b style={{ color: qCol }}>{acad.jewelMult}x</b> · PROB. JOYA (POT 90+):{" "}
-            <b>~{acad.jewelChancePct}%</b>
+            PRECISIÓN OJEO: <b style={{ color: "var(--vct-cyan)" }}>±{uncertaintyMargin} pts</b> (Cantera Nv.{acadLabLvl}/5) · MULT. TALENTO:{" "}
+            <b style={{ color: qCol }}>{acad.jewelMult}x</b>
           </div>
         </div>
         <div className="mgr-learn-track">
@@ -109,8 +120,7 @@ export function AcademyTab() {
 
       <div className="db-controls">
         <span className="mono" style={{ fontSize: "11.5px", color: "var(--mut)" }}>
-          PROSPECTOS DE ACADEMIA ({M.academy.length}) · Precio escalado por POT · Sueldos bajos ·
-          Mejoran 2.4x más rápido jugando partidos oficiales
+          PROSPECTOS DE ACADEMIA ({M.academy.length}) · Potencial estimado con riesgo de sleeper/bust · El techo real se confirma tras 5–8 mapas oficiales
         </span>
         <button type="button" className="t-btn-sm mono" onClick={scoutMoreAcademy}>
           Nuevo Ojeo Juvenil ($10k)
@@ -125,7 +135,7 @@ export function AcademyTab() {
               <th style={{ textAlign: "left" }}>Rol</th>
               <th>EDAD</th>
               <th>OVR</th>
-              <th>POT</th>
+              <th>POT EST.</th>
               <th>AIM</th>
               <th>FD</th>
               <th>CLU</th>
@@ -139,14 +149,31 @@ export function AcademyTab() {
           <tbody>
             {M.academy.map((k, idx) => {
               const ovr = calcPlayerOvr(k);
-              const cost = k.hireCost || calcAcademyPriceByPot(k.pot);
+              const cost = k.hireCost || calcAcademyPriceByPot(k.potEstMax || k.pot);
               const canAfford = club.budget >= cost;
-              const potCls = k.pot >= 93 ? "stat-elite" : k.pot >= 89 ? "stat-high" : "";
+              const hidden = isPlayerPotHidden(k);
+              const scoutTag = k.potScoutTag || "PERFIL SÓLIDO";
+              const tagColor =
+                scoutTag === "PROYECCIÓN ÉLITE?"
+                  ? "var(--gold)"
+                  : scoutTag === "TALENTO BRUTO?"
+                    ? "var(--vct-cyan)"
+                    : "var(--mut)";
+              const potDisplay = formatPlayerPotDisplay(k, ovr);
+              const potHi = hidden ? (k.potEstMax || ovr) : Math.max(k.pot, ovr);
+              const potCls = potHi >= 93 ? "stat-elite" : potHi >= 89 ? "stat-high" : "";
 
               return (
                 <tr key={`${k.n}-${idx}`}>
                   <td style={{ textAlign: "left" }}>
-                    <b>{k.n}</b> <span className="igl-tag">{k.pot >= 93 ? "JOYA" : "CANTERA"}</span>
+                    <b>{k.n}</b>{" "}
+                    <span
+                      className="igl-tag"
+                      style={{ color: tagColor, borderColor: tagColor }}
+                      title="Proyección basada en informes de ojeo (~70% dentro del rango, ~15% sleeper, ~15% bust)"
+                    >
+                      {scoutTag}
+                    </span>
                   </td>
                   <td style={{ textAlign: "left" }}>
                     <RoleIcon roleStr={k.r} /> {k.r}
@@ -160,8 +187,16 @@ export function AcademyTab() {
                   <td
                     className={`mono ${potCls}`}
                     style={!potCls ? { color: "var(--mut)" } : undefined}
+                    title={
+                      hidden
+                        ? "Rango estimado de potencial (~70% dentro del rango · ~15% sleeper · ~15% bust). Afina el informe ($5k) o pruébalo en 5–8 mapas oficiales."
+                        : "Potencial confirmado"
+                    }
                   >
-                    <b>{k.pot}</b>
+                    <b>
+                      {potDisplay}
+                      {k.potIndivScouted && hidden ? " ✓" : ""}
+                    </b>
                   </td>
                   <td className="mono">{k.aim}</td>
                   <td className="mono">{k.fd}</td>
@@ -173,14 +208,27 @@ export function AcademyTab() {
                     <b>{fmtMoney(cost)}</b>
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className="t-btn-sm mono t-btn-live"
-                      disabled={!canAfford}
-                      onClick={() => hireAcademy(idx)}
-                    >
-                      Contratar
-                    </button>
+                    <div className="btn-group" style={{ justifyContent: "flex-end" }}>
+                      {hidden && !k.potIndivScouted && (
+                        <button
+                          type="button"
+                          className="t-btn-sm mono"
+                          disabled={club.budget < 5000}
+                          title="Pagar informe individual ($5,000) para estrechar el rango estimado de potencial"
+                          onClick={() => refineAcademyProspect(idx)}
+                        >
+                          Afinar $5k
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="t-btn-sm mono t-btn-live"
+                        disabled={!canAfford}
+                        onClick={() => hireAcademy(idx)}
+                      >
+                        Contratar
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -527,7 +575,9 @@ export function MarketTab() {
                   <td className="mono">
                     <b>{ovr}</b>
                   </td>
-                  <td className={`mono ${p.pot >= 92 ? "stat-elite" : ""}`}>{p.pot}</td>
+                  <td className={`mono ${Math.max(p.pot, ovr) >= 92 ? "stat-elite" : ""}`}>
+                    {Math.max(p.pot, ovr)}
+                  </td>
                   <td className="mono">{p.aim}</td>
                   <td className="mono">{p.clutch}</td>
                   <td className="mono">{p.util}</td>
@@ -781,9 +831,32 @@ export function ClubsTab() {
   const chanceLabel = repDiff >= 2 ? "ALTA" : repDiff >= -5 ? "MEDIA" : "BAJA";
   const chanceCls = repDiff >= 2 ? "kd-pos" : repDiff >= -5 ? "stat-elite" : "kd-neg";
   const selAcad = getClubAcademyInfo(selClub.name, academies, teamMeta, M.clubs);
+  const mgrProf = normalizeManagerProfile(M.managerProfile);
+  const totalSeries = M.career.wins + M.career.losses;
+  const wrPct = totalSeries ? Math.round((M.career.wins / totalSeries) * 100) : 0;
 
   return (
     <>
+      <div className="mgr-panel" style={{ marginBottom: "10px" }}>
+        <div className="t-group-head" style={{ flexWrap: "wrap", gap: "8px", marginBottom: 0 }}>
+          <div className="mono" style={{ fontSize: "12px" }}>
+            <span style={{ color: "var(--mut)" }}>CURRÍCULUM DE MANAGER: </span>
+            <b>{formatManagerDisplay(mgrProf)}</b>{" "}
+            <span style={{ color: "var(--mut)" }}>({mgrProf.countryName})</span>
+          </div>
+          <div className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
+            REP <b style={{ color: "var(--vct-cyan)" }}>{myRep}/99</b> · RÉCORD{" "}
+            <b style={{ color: "var(--fg)" }}>
+              {M.career.wins}W-{M.career.losses}L ({wrPct}%)
+            </b>{" "}
+            · TÍTULOS <b style={{ color: "var(--gold)" }}>{M.trophies.length}</b> · CLUBES:{" "}
+            <b style={{ color: "var(--fg)" }}>
+              {(M.career.clubsManaged || [M.userTeam]).join(" → ")}
+            </b>
+          </div>
+        </div>
+      </div>
+
       <div className="db-controls">
         <div className="region-tabs">
           {["ALL", "AMERICAS", "EMEA", "PACIFIC", "CHINA"].map((r) => (
@@ -798,8 +871,7 @@ export function ClubsTab() {
           ))}
         </div>
         <span className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
-          TU REPUTACIÓN: <b style={{ color: "var(--vct-cyan)" }}>{myRep}/99</b> · Haz clic en un
-          club para ver su roster o postularte como Manager
+          Haz clic en una franquicia para inspeccionar su roster o enviar tu currículum
         </span>
       </div>
 
@@ -933,7 +1005,8 @@ export function ClubsTab() {
                         {p.age}
                       </td>
                       <td className="mono">
-                        <b>{ovr}</b> <span style={{ color: "var(--mut)" }}>/ {p.pot}</span>
+                        <b>{ovr}</b>{" "}
+                        <span style={{ color: "var(--mut)" }}>/ {Math.max(p.pot, ovr)}</span>
                       </td>
                       <td className="mono">{p.aim}</td>
                       <td className="mono">{p.fd}</td>

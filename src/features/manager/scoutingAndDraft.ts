@@ -6,6 +6,7 @@ import {
   collectUsedNames,
   generateAcademyProspect
 } from "./managerHelpers.ts";
+import { rollUncertainPotRange } from "./managerProfile.ts";
 import type {
   ManagerCareerState,
   RookieDraftProspect,
@@ -71,6 +72,8 @@ export function resolveScoutMissionProspects(
   const count = mission.region === "TIER2_GLOBAL" ? 4 : 3;
   const out: ScoutedProspect[] = [];
 
+  const acadLvl = clamp(M.clubs?.[M.userTeam]?.facilities?.academyLab ?? 1, 1, 5);
+
   for (let i = 0; i < count; i++) {
     const p = generateAcademyProspect(
       used,
@@ -83,22 +86,26 @@ export function resolveScoutMissionProspects(
     if (mission.region === "TIER2_GLOBAL") {
       p.pot = clamp(p.pot + 2, 82, 97);
     }
+    const pOvr = calcPlayerOvr(p);
+    p.pot = Math.max(p.pot, pOvr);
+    const unc = rollUncertainPotRange(p.pot, pOvr, acadLvl);
+    p.potRevealed = false;
+    p.potEstMin = unc.potEstMin;
+    p.potEstMax = unc.potEstMax;
+    p.potScoutTag = unc.potScoutTag;
+    p.potIndivScouted = false;
+
     const trait = pickTraitForProspect(p);
     p.trait = trait;
-    p.hireCost = calcAcademyPriceByPot(p.pot);
-
-    // Fog-of-war initial potential window (±4..6 pts around real POT)
-    const spreadLow = 3 + Math.floor(Math.random() * 4);
-    const spreadHigh = 3 + Math.floor(Math.random() * 4);
-    const potMin = clamp(p.pot - spreadLow, 74, 94);
-    const potMax = clamp(p.pot + spreadHigh, Math.max(potMin + 3, p.pot), 99);
+    const estMid = Math.round((unc.potEstMin + unc.potEstMax) / 2);
+    p.hireCost = calcAcademyPriceByPot(estMid);
 
     out.push({
       id: `sp-${p.n}-${Date.now()}-${i}`,
       region: mission.region,
       player: p,
-      potMin,
-      potMax,
+      potMin: unc.potEstMin,
+      potMax: unc.potEstMax,
       scoutedLevel: 1,
       trait,
       discoveredWeek: M.week,
@@ -135,23 +142,29 @@ export function generateAnnualRookieDraft(
     p.promisedRole = "prospect";
     const trait = pickTraitForProspect(p);
     p.trait = trait;
+    const pOvr = calcPlayerOvr(p);
+    p.pot = Math.max(p.pot, pOvr);
 
-    const potMin = clamp(p.pot - 3, 76, 95);
-    const potMax = clamp(p.pot + 3, potMin + 2, 99);
+    const acadLvl = clamp(M.clubs?.[M.userTeam]?.facilities?.academyLab ?? 1, 1, 5);
+    const unc = rollUncertainPotRange(p.pot, pOvr, Math.min(5, acadLvl + 1));
+    p.potRevealed = false;
+    p.potEstMin = unc.potEstMin;
+    p.potEstMax = unc.potEstMax;
+    p.potScoutTag = unc.potScoutTag;
 
     prospects.push({
       id: `draft-${M.season}-${i}-${p.n}`,
       player: p,
       combineRank: i + 1,
-      potMin,
-      potMax,
+      potMin: unc.potEstMin,
+      potMax: unc.potEstMax,
       trait,
       draftedBy: null,
       pickNumber: null
     });
   }
 
-  prospects.sort((a, b) => calcPlayerOvr(b.player) + b.player.pot - (calcPlayerOvr(a.player) + a.player.pot));
+  prospects.sort((a, b) => calcPlayerOvr(b.player) + b.potMax - (calcPlayerOvr(a.player) + a.potMax));
   prospects.forEach((pr, idx) => {
     pr.combineRank = idx + 1;
   });

@@ -124,6 +124,14 @@ import {
   buildWeeklyRumorNews
 } from "../features/manager/newsTemplates.ts";
 import type { NewsDraft } from "../features/manager/newsTemplates.ts";
+import {
+  DEFAULT_MANAGER_PROFILE,
+  formatPlayerPotDisplay,
+  getManagerTag,
+  isPlayerPotHidden,
+  normalizeManagerProfile,
+  refineUncertainPotRange
+} from "../features/manager/managerProfile.ts";
 import type {
   ActiveNegotiation,
   ActiveRenewal,
@@ -135,6 +143,7 @@ import type {
   ManagerClub,
   ManagerMatch,
   ManagerPlayer,
+  ManagerProfile,
   ManagerSaveV3Payload,
   ManagerTabId,
   ManagerViewerPayload,
@@ -142,7 +151,9 @@ import type {
   NewsCategory,
   PlayerPlanId,
   PromisedRole,
+  RetiredPlayerSummary,
   ScoutRegionId,
+  SeasonRecapData,
   TrainingModeId
 } from "../features/manager/types.ts";
 import { VCTSound } from "../lib/sound.ts";
@@ -384,6 +395,54 @@ function checkPlayerInjury(
   }
 }
 
+function maybeRevealPlayerPotential(
+  M: ManagerCareerState,
+  p: ManagerPlayer,
+  isUser: boolean,
+  forceSplitCheck = false
+): void {
+  if (p.potRevealed !== false) return;
+  const targetMaps = p.potRevealMapsTarget ?? 6;
+  const signedSeason = p.potSignedSeason ?? M.season;
+  const signedWeek = p.potSignedWeek ?? M.week;
+  const elapsedWeeks = (M.season - signedSeason) * 33 + (M.week - signedWeek);
+
+  const reachedMaps = (p.seasonMaps || 0) >= targetMaps || (p.matchesPlayed || 0) >= 4;
+  const reachedSplit = forceSplitCheck && elapsedWeeks >= 12;
+  if (!reachedMaps && !reachedSplit) return;
+
+  const ovr = calcPlayerOvr(p);
+  p.pot = Math.max(p.pot || ovr, ovr);
+  const estMin = p.potEstMin ?? p.pot;
+  const estMax = p.potEstMax ?? p.pot;
+  p.potRevealed = true;
+
+  if (!isUser) return;
+
+  if (p.pot > estMax) {
+    addInbox(
+      M,
+      "SCOUTING",
+      `¡SLEEPER DESCUBIERTO! ${p.n} supera las proyecciones (POT ${p.pot})`,
+      `Tras evaluarlo en competición oficial, ${p.n} superó su rango inicial (${estMin}–${estMax}?) y confirma un techo real de POT ${p.pot}. ¡Gema oculta encontrada!`
+    );
+  } else if (p.pot < estMin) {
+    addInbox(
+      M,
+      "SCOUTING",
+      `Proyección ajustada: ${p.n} se estanca por debajo de lo esperado (POT ${p.pot})`,
+      `El análisis en escenario oficial rebaja las expectativas sobre ${p.n}: su techo real es POT ${p.pot} (frente al rango inicial ${estMin}–${estMax}?).`
+    );
+  } else {
+    addInbox(
+      M,
+      "SCOUTING",
+      `Potencial confirmado: ${p.n} (POT ${p.pot})`,
+      `Tras acumular rodaje oficial, el cuerpo técnico confirma el potencial real de ${p.n} en POT ${p.pot} (dentro del rango ${estMin}–${estMax}?).`
+    );
+  }
+}
+
 function grantPlayerProgression(
   M: ManagerCareerState,
   p: ManagerPlayer,
@@ -395,7 +454,8 @@ function grantPlayerProgression(
   hushMult = 1.0
 ): void {
   const ovr = calcPlayerOvr(p);
-  const potGap = (p.pot || ovr) - ovr;
+  p.pot = Math.max(p.pot || ovr, ovr);
+  const potGap = p.pot - ovr;
   const planObj = PLAYER_PLANS[p.plan || "balanced"] || PLAYER_PLANS.balanced;
 
   if ((planObj.trainsHush || hushMult > 1.2) && p._hushMastery < 1.0) {
@@ -442,6 +502,8 @@ function grantPlayerProgression(
     const chosen = valid[Math.floor(Math.random() * valid.length)];
     p[chosen] = Math.min(97, p[chosen] + 1);
     p.deltas[chosen] = (p.deltas[chosen] || 0) + 1;
+    const updatedOvr = calcPlayerOvr(p);
+    if (p.pot < updatedOvr) p.pot = updatedOvr;
     p.salary = calcPlayerSalary(p);
 
     if (isUser) {
@@ -449,7 +511,7 @@ function grantPlayerProgression(
         M,
         "PROGRESO",
         `${p.n} sube +1 ${chosen.toUpperCase()}`,
-        `OVR ${calcPlayerOvr(p)} / POT ${p.pot}${
+        `OVR ${updatedOvr} / POT ${formatPlayerPotDisplay(p, updatedOvr)}${
           p.isAcademy ? ` (Academia · ${p.matchesPlayed} partidos)` : ""
         }.`
       );
@@ -513,6 +575,8 @@ function advancePlayerLearning(M: ManagerCareerState, p: ManagerPlayer, club: Ma
         p[roleStatKey] = Math.min(95, p[roleStatKey] + 2);
         p.deltas[roleStatKey] = (p.deltas[roleStatKey] || 0) + 2;
       }
+      const afterOvr = calcPlayerOvr(p);
+      if (p.pot < afterOvr) p.pot = afterOvr;
     }
     p.morale = clamp((p.morale || 75) + 5, 15, 100);
     addInbox(
@@ -846,13 +910,29 @@ function rewardUserTitle(
     const userIsA = fm.teamA === M.userTeam;
     opponent = userIsA ? fm.teamB : fm.teamA;
     score = userIsA ? `${fm.scoreA}-${fm.scoreB}` : `${fm.scoreB}-${fm.scoreA}`;
-    mapsLine = fm.mapsLine || undefined;
+    mapsLine =
+      fs && fs.maps.length > 0
+        ? fs.maps
+            .map((mp) => {
+              const uSc = userIsA ? mp.sc[0] : mp.sc[1];
+              const oSc = userIsA ? mp.sc[1] : mp.sc[0];
+              return `${mp.mapName.slice(0, 3).toUpperCase()} ${uSc}-${oSc}`;
+            })
+            .join(" · ")
+        : fm.mapsLine || undefined;
   }
 
   if (fs && fs.maps.length > 0) {
     const allStats = Object.values(computeSeriesStats(fs, fs.maps.length, true));
-    allStats.sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating) || b.acs - a.acs);
-    const top = allStats[0];
+    const winnerIdx: 0 | 1 = fs.seriesScore[0] >= fs.seriesScore[1] ? 0 : 1;
+    const champStats = allStats.filter((st) => st.ti === winnerIdx);
+    const pool = champStats.length > 0 ? champStats : allStats;
+    pool.sort((a, b) => {
+      const rDiff = parseFloat(b.rating) - parseFloat(a.rating);
+      if (Math.abs(rDiff) > 0.001) return rDiff;
+      return b.acs - a.acs;
+    });
+    const top = pool[0];
     if (top) {
       const agCounts: Record<string, number> = {};
       for (const mp of fs.maps) {
@@ -867,29 +947,13 @@ function rewardUserTitle(
       mvpRating = top.rating;
       mvpAcs = top.acs;
     }
-  } else {
-    // Fallback MVP from current season best performer on the club
-    const bestClubP = club.players
-      .slice()
-      .sort(
-        (a, b) =>
-          (b.seasonMaps > 0 ? b.seasonRatingSum / b.seasonMaps : 0) -
-          (a.seasonMaps > 0 ? a.seasonRatingSum / a.seasonMaps : 0)
-      )[0];
-    if (bestClubP) {
-      mvpName = bestClubP.n;
-      mvpRole = bestClubP.r;
-      mvpRating =
-        bestClubP.seasonMaps > 0
-          ? (bestClubP.seasonRatingSum / bestClubP.seasonMaps).toFixed(2)
-          : "1.18";
-    }
   }
 
   M.trophies.push({
     season: M.season,
     title: cleanTitle,
     club: M.userTeam,
+    matchId: fm?.id,
     tier,
     opponent,
     score,
@@ -952,7 +1016,8 @@ function rewardUserTitle(
       titleLabel: cleanTitle,
       prizeFormatted: fmtMoney(prizeMoney),
       coachName: club.coach.n,
-      tier
+      tier,
+      managerName: getManagerTag(M.managerProfile)
     })
   );
 
@@ -1059,6 +1124,7 @@ function applyMatchImpactToClub(
         grantPlayerProgression(M, p, club.coach, 55, ["aim", "util", "cons"], isUser, true, 1.0);
       }
 
+      maybeRevealPlayerPotential(M, p, isUser, false);
       checkPlayerInjury(M, club, p, 1.0, isUser);
     } else if (!(p.injuredWeeks > 0)) {
       p.fatigue = clamp(p.fatigue - 14, 0, 100);
@@ -1145,13 +1211,26 @@ function recordMatchNews(M: ManagerCareerState, m: ManagerMatch, s: SeriesResult
   if (!m.winner || !m.teamA || !m.teamB) return;
   const wTeam = m.winner;
   const lTeam = wTeam === m.teamA ? m.teamB : m.teamA;
+  const winnerIsA = wTeam === m.teamA;
   const wClub = M.clubs[wTeam];
   const lClub = M.clubs[lTeam];
   const wOvr = calcRosterOvr(wClub.players, wClub.coach);
   const lOvr = calcRosterOvr(lClub.players, lClub.coach);
   const S = computeSeriesStats(s, s.maps.length, true);
   const topP = Object.values(S).sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating))[0];
-  const scoreTxt = `${m.scoreA}-${m.scoreB}`;
+
+  // Orientar SIEMPRE marcador y parciales desde la perspectiva del GANADOR (ej. 2-0, HAV 13-5 · SUN 13-6)
+  const winScoreTxt = winnerIsA ? `${m.scoreA}-${m.scoreB}` : `${m.scoreB}-${m.scoreA}`;
+  const winMapsLine =
+    s.maps.length > 0
+      ? s.maps
+          .map((mp) => {
+            const wSc = winnerIsA ? mp.sc[0] : mp.sc[1];
+            const lSc = winnerIsA ? mp.sc[1] : mp.sc[0];
+            return `${mp.mapName.slice(0, 3).toUpperCase()} ${wSc}-${lSc}`;
+          })
+          .join(" · ")
+      : m.mapsLine;
 
   if (lOvr - wOvr >= 1.8) {
     pushNewsDraft(
@@ -1161,9 +1240,9 @@ function recordMatchNews(M: ManagerCareerState, m: ManagerMatch, s: SeriesResult
         loser: lTeam,
         wOvr,
         lOvr,
-        scoreTxt,
+        scoreTxt: winScoreTxt,
         label: m.label,
-        mapsLine: m.mapsLine,
+        mapsLine: winMapsLine,
         mvpName: topP?.u.p.n,
         mvpRating: topP?.rating,
         mvpAcs: topP?.acs,
@@ -1177,6 +1256,25 @@ function recordMatchNews(M: ManagerCareerState, m: ManagerMatch, s: SeriesResult
   if (topP && parseFloat(topP.rating) >= 1.36) {
     const pTeam = s.maps[0].teams[topP.ti].name;
     const oppTeam = pTeam === m.teamA ? m.teamB : m.teamA;
+    const pWon = pTeam === wTeam;
+    const pIsA = pTeam === m.teamA;
+    const starScoreTxt = pWon
+      ? winScoreTxt
+      : pIsA
+        ? `${m.scoreA}-${m.scoreB}`
+        : `${m.scoreB}-${m.scoreA}`;
+    const starMapsLine = pWon
+      ? winMapsLine
+      : s.maps.length > 0
+        ? s.maps
+            .map((mp) => {
+              const pSc = pIsA ? mp.sc[0] : mp.sc[1];
+              const oSc = pIsA ? mp.sc[1] : mp.sc[0];
+              return `${mp.mapName.slice(0, 3).toUpperCase()} ${pSc}-${oSc}`;
+            })
+            .join(" · ")
+        : m.mapsLine;
+
     pushNewsDraft(
       M,
       buildMatchStarNews({
@@ -1187,10 +1285,10 @@ function recordMatchNews(M: ManagerCareerState, m: ManagerMatch, s: SeriesResult
         rating: topP.rating,
         acs: topP.acs,
         kda: `${topP.k}/${topP.d}/${topP.a}`,
-        scoreTxt,
+        scoreTxt: starScoreTxt,
         label: m.label,
-        mapsLine: m.mapsLine,
-        won: pTeam === wTeam
+        mapsLine: starMapsLine,
+        won: pWon
       })
     );
     return;
@@ -1207,9 +1305,9 @@ function recordMatchNews(M: ManagerCareerState, m: ManagerMatch, s: SeriesResult
       buildMatchThrillerNews({
         winner: wTeam,
         loser: lTeam,
-        scoreTxt,
+        scoreTxt: winScoreTxt,
         label: m.label,
-        mapsLine: m.mapsLine,
+        mapsLine: winMapsLine,
         mvpName: topP?.u.p.n,
         mvpRating: topP?.rating,
         isInternational: m.stage.startsWith("masters") || m.stage === "champions"
@@ -1268,6 +1366,7 @@ function generateWeeklyRumorsAndDrama(M: ManagerCareerState): void {
     const unhappyUserP = userClub.players.find((p) => p.transferRequested || p.morale <= 45);
     const risingKid = userClub.players.find((p) => p.isAcademy && !p.sub && p.pot >= 88);
 
+    const mgrName = getManagerTag(M.managerProfile);
     if (unhappyUserP) {
       pushNewsDraft(
         M,
@@ -1276,7 +1375,8 @@ function generateWeeklyRumorsAndDrama(M: ManagerCareerState): void {
           clubName: M.userTeam,
           coachName: userClub.coach.n,
           playerName: unhappyUserP.n,
-          playerMorale: unhappyUserP.morale
+          playerMorale: unhappyUserP.morale,
+          managerName: mgrName
         })
       );
     } else if ((M.lossStreak || 0) >= 3) {
@@ -1287,7 +1387,8 @@ function generateWeeklyRumorsAndDrama(M: ManagerCareerState): void {
           clubName: M.userTeam,
           coachName: userClub.coach.n,
           lossStreak: M.lossStreak,
-          boardConfidence: M.boardConfidence
+          boardConfidence: M.boardConfidence,
+          managerName: mgrName
         })
       );
     } else if (risingKid && Math.random() < 0.35) {
@@ -1298,7 +1399,9 @@ function generateWeeklyRumorsAndDrama(M: ManagerCareerState): void {
           clubName: M.userTeam,
           coachName: userClub.coach.n,
           playerName: risingKid.n,
-          playerPot: risingKid.pot
+          playerPot: risingKid.pot,
+          playerPotDisplay: formatPlayerPotDisplay(risingKid, calcPlayerOvr(risingKid)),
+          managerName: mgrName
         })
       );
     } else {
@@ -1547,6 +1650,11 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
         }
       }
     });
+    if (isUser) {
+      club.players.forEach((p) => {
+        maybeRevealPlayerPotential(M, p, true, true);
+      });
+    }
   }
 
   advanceCoachCourse(M);
@@ -1881,7 +1989,8 @@ function evaluateObjectiveProgressAndMeetings(M: ManagerCareerState, isSeasonClo
         objectiveLabel: obj.label,
         bonusFormatted: fmtMoney(bonusBudget),
         repGain: obj.rewardRep,
-        early
+        early,
+        managerName: getManagerTag(M.managerProfile)
       })
     );
     return;
@@ -1972,8 +2081,23 @@ function closeCurrentSeason(
 
   evaluateObjectiveProgressAndMeetings(M, true);
 
+  const db = useDbStore.getState();
+  const retiredPlayers: RetiredPlayerSummary[] = [];
+  const expiredUserPlayers: string[] = [];
+  let totalExpiredLeague = 0;
+
+  // Revelar potenciales pendientes del club del usuario al cerrar el año
+  M.clubs[M.userTeam].players.forEach((p) => {
+    if (p.potRevealed === false) {
+      p.potRevealed = true;
+      p.pot = Math.max(p.pot || calcPlayerOvr(p), calcPlayerOvr(p));
+    }
+  });
+
   for (const cName of Object.keys(M.clubs)) {
     const clubObj = M.clubs[cName];
+    const retiringHere: ManagerPlayer[] = [];
+
     clubObj.players.forEach((p) => {
       p.age = (p.age || 21) + 1;
       p.fatigue = clamp(p.fatigue - 50, 5, 30);
@@ -1984,9 +2108,57 @@ function closeCurrentSeason(
         p.entry = Math.max(65, p.entry - 1);
         p.deltas.aim = (p.deltas.aim || 0) - 1;
       }
+      const curOvr = calcPlayerOvr(p);
+      if (p.pot < curOvr) p.pot = curOvr;
+
       p.seasonMaps = 0;
       p.seasonRatingSum = 0;
       p.contractYears = (p.contractYears || 2) - 1;
+
+      // Retiros realistas de veteranos (29-30+ años)
+      if (p.age >= 29) {
+        const retireChance = p.age >= 31 ? 0.8 : p.age === 30 ? 0.5 : 0.24;
+        if (Math.random() < retireChance) {
+          retiringHere.push(p);
+        }
+      }
+    });
+
+    // Ejecutar retiros (protegiendo que los clubes IA no queden por debajo de 5 jugadores)
+    retiringHere.forEach((retP) => {
+      const idx = clubObj.players.indexOf(retP);
+      if (idx < 0) return;
+      if (cName === M.userTeam && clubObj.players.length <= 5 && M.freeAgents.length === 0) return;
+      clubObj.players.splice(idx, 1);
+
+      const summary: RetiredPlayerSummary = {
+        name: retP.n,
+        club: cName,
+        role: retP.r,
+        age: retP.age,
+        finalOvr: calcPlayerOvr(retP),
+        season: M.season,
+        titlesWon: retP.titlesWon || 0
+      };
+      retiredPlayers.push(summary);
+
+      if (cName === M.userTeam) {
+        addInbox(
+          M,
+          "RETIRO",
+          `Retiro oficial: ${retP.n} (${retP.age} años)`,
+          `Tras una carrera memorable en ${cName} (OVR final ${summary.finalOvr}), ${retP.n} anunció su retiro del VALORANT competitivo.`
+        );
+      }
+
+      // Si un club IA baja de 5 jugadores por retiro, promueve un juvenil automáticamente
+      if (cName !== M.userTeam && clubObj.players.length < 5) {
+        const used = collectUsedNames(M, db.teams);
+        const replacement = generateAcademyProspect(used, cName, db.academies, db.teamMeta, M.clubs);
+        replacement.sub = 0;
+        replacement.potRevealed = true;
+        clubObj.players.push(replacement);
+      }
     });
 
     const expired = clubObj.players.filter((p) => p.contractYears <= 0);
@@ -2002,7 +2174,9 @@ function closeCurrentSeason(
         expP.forSale = false;
         expP.contractYears = 2;
         M.freeAgents.unshift(expP);
+        totalExpiredLeague++;
         if (cName === M.userTeam) {
+          expiredUserPlayers.push(expP.n);
           addInbox(
             M,
             "CONTRATO",
@@ -2014,18 +2188,66 @@ function closeCurrentSeason(
     });
   }
 
-  M.freeAgents.forEach((p) => {
+  // Envejecer y retirar veteranos muy mayores en Agentes Libres
+  M.freeAgents = M.freeAgents.filter((p) => {
     p.age = (p.age || 22) + 1;
+    if (p.age >= 31 && Math.random() < 0.7) {
+      retiredPlayers.push({
+        name: p.n,
+        club: "Agente Libre",
+        role: p.r,
+        age: p.age,
+        finalOvr: calcPlayerOvr(p),
+        season: M.season,
+        titlesWon: p.titlesWon || 0
+      });
+      return false;
+    }
+    return true;
   });
 
-  const db = useDbStore.getState();
+  if (retiredPlayers.length > 0) {
+    M.retiredLegends = [...retiredPlayers, ...(M.retiredLegends || [])].slice(0, 40);
+    const headlineRetired = retiredPlayers
+      .slice()
+      .sort((a, b) => b.finalOvr - a.finalOvr)[0];
+    if (headlineRetired) {
+      pushNewsDraft(M, {
+        cat: "OFICIAL",
+        source: "GALA DE CIERRE VCT",
+        headline: `Adiós a una era: ${headlineRetired.name} encabeza los retiros de la temporada ${M.season}`,
+        body: `${retiredPlayers.length} veterano(s) colgaron el ratón al finalizar la campaña ${M.season}, encabezados por ${headlineRetired.name} (${headlineRetired.club}, ${headlineRetired.age} años, OVR ${headlineRetired.finalOvr}). La escena abre paso a la nueva generación del Rookie Draft.`,
+        teams: headlineRetired.club !== "Agente Libre" ? [headlineRetired.club] : [],
+        hot: headlineRetired.finalOvr >= 85
+      });
+    }
+  }
+
   M.academy = generateAcademyBatch(12, M.userTeam, M, db.teams, db.academies, db.teamMeta);
   M.rookieDraft = generateAnnualRookieDraft(M, db.teams, db.academies, db.teamMeta);
+
+  // Pre-calcular la rotación de Map Pool para mostrarla en el Resumen de Pretemporada / Roster Mania
+  const nextRot = rotateActiveMapPool(M.activeMapPool, 2);
+  M.pendingSeasonRecap = {
+    season: M.season,
+    userTeam: M.userTeam,
+    masters1Champ: sc.stage1.mastersChamp || "-",
+    masters2Champ: sc.stage2.mastersChamp || "-",
+    championsChamp: sc.championsChamp || "-",
+    awards: awardRec,
+    retiredPlayers,
+    expiredUserPlayers,
+    totalExpiredLeague,
+    nextMapsOut: nextRot.outMaps,
+    nextMapsIn: nextRot.inMaps,
+    nextActivePool: nextRot.activePool
+  };
+
   addInbox(
     M,
     "CIERRE",
-    `Fin de Temporada ${M.season} · Rookie Draft Abierto`,
-    `Masters 1: ${sc.stage1.mastersChamp} · Masters 2: ${sc.stage2.mastersChamp} · Champions: ${sc.championsChamp}. Ya está disponible el Rookie Draft (Pick #${M.rookieDraft.userPickNumber}) en Academia.`
+    `Fin de Temporada ${M.season} · Roster Mania & Rookie Draft`,
+    `Masters 1: ${sc.stage1.mastersChamp} · Masters 2: ${sc.stage2.mastersChamp} · Champions: ${sc.championsChamp}. Retiros: ${retiredPlayers.length} · Rookie Draft (Pick #${M.rookieDraft.userPickNumber}) abierto.`
   );
 }
 
@@ -2137,6 +2359,7 @@ interface ManagerStoreState {
   career: ManagerCareerState | null;
   activeTab: ManagerTabId;
   setupSettings: { difficulty: DifficultyId; marketPace: MarketPaceId };
+  setupProfile: ManagerProfile;
   tacticsMap: MapName;
   showMapPoolEditor: boolean;
   newsFilter: "ALL" | NewsCategory;
@@ -2161,9 +2384,12 @@ interface ManagerStoreState {
   challengeMedals: Record<string, ChallengeMedal>;
 
   setSetupOpt: <K extends "difficulty" | "marketPace">(key: K, val: ManagerStoreState["setupSettings"][K]) => void;
-  startCareer: (teamName: string) => void;
+  setSetupProfile: (profile: Partial<ManagerProfile>) => void;
+  updateManagerProfile: (profile: Partial<ManagerProfile>) => void;
+  startCareer: (teamName: string, profileOverride?: Partial<ManagerProfile>) => void;
   endCareer: () => void;
   resetToClubSelect: () => void;
+  dismissSeasonRecap: () => void;
   setActiveTab: (tab: ManagerTabId) => void;
   setTacticsMap: (map: MapName) => void;
   toggleMapPoolEditor: () => void;
@@ -2198,6 +2424,7 @@ interface ManagerStoreState {
   manualRotatePool: () => void;
 
   hireAcademy: (idx: number) => void;
+  refineAcademyProspect: (idx: number) => void;
   scoutMoreAcademy: () => void;
   launchScoutMission: (region: ScoutRegionId) => void;
   deepScoutProspect: (prospectId: string) => void;
@@ -2232,6 +2459,7 @@ interface ManagerStoreState {
   launchMatchChallenge: (challengeId: string) => void;
   launchCareerChallenge: (challengeId: string) => void;
 
+  getSaveJsonString: () => string | null;
   exportSave: () => void;
   importSave: (rawJson: unknown) => { ok: true; summary: string } | { ok: false; err: string };
 
@@ -2458,14 +2686,41 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
     viewerLastPromptedRound: -10,
     viewerChallengeUsedTimeout: false,
     challengeMedals: loadChallengeMedals(),
+    setupProfile: { ...DEFAULT_MANAGER_PROFILE },
 
     setSetupOpt: (key, val) =>
       set((s) => ({ setupSettings: { ...s.setupSettings, [key]: val } })),
 
-    startCareer: (teamName) => {
+    setSetupProfile: (profile) =>
+      set((s) => ({ setupProfile: normalizeManagerProfile({ ...s.setupProfile, ...profile }) })),
+
+    updateManagerProfile: (profile) => {
+      const cur = get().career;
+      const merged = normalizeManagerProfile({ ...(cur?.managerProfile || get().setupProfile), ...profile });
+      set({ setupProfile: merged });
+      if (!cur) return;
+      const M = cloneCareer(cur);
+      M.managerProfile = merged;
+      commit(M);
+      notify(`Perfil actualizado: ${merged.flag} ${merged.name}.`, "success");
+    },
+
+    dismissSeasonRecap: () => {
+      const cur = get().career;
+      if (!cur || !cur.pendingSeasonRecap) return;
+      const M = cloneCareer(cur);
+      M.pendingSeasonRecap = null;
+      commit(M);
+    },
+
+    startCareer: (teamName, profileOverride) => {
       const db = useDbStore.getState();
       if (!db.teams[teamName]) return;
-      const { setupSettings } = get();
+      const { setupSettings, setupProfile } = get();
+      const managerProfile = normalizeManagerProfile(
+        profileOverride ? { ...setupProfile, ...profileOverride } : setupProfile
+      );
+      set({ setupProfile: managerProfile });
       const diffCfg = DIFFICULTY_CFG[setupSettings.difficulty] || DIFFICULTY_CFG.normal;
       const mktCfg = MARKET_PACE_CFG[setupSettings.marketPace] || MARKET_PACE_CFG.normal;
 
@@ -2567,7 +2822,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         liveCoachingCalls: 0,
         clasicoWins: 0,
         activeChallenge: null,
-        budgetHistory: [{ s: 2027, w: 1, val: clubs[teamName].budget }]
+        budgetHistory: [{ s: 2027, w: 1, val: clubs[teamName].budget }],
+        managerProfile,
+        pendingSeasonRecap: null,
+        retiredLegends: []
       };
 
       M.academy = generateAcademyBatch(12, teamName, M, db.teams, db.academies, db.teamMeta);
@@ -2583,14 +2841,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           ovr: calcRosterOvr(clubs[teamName].players, clubs[teamName].coach),
           diffLabel: diffCfg.label,
           tier: M.schedule.objective.tier,
-          objectiveLabel: M.schedule.objective.label
+          objectiveLabel: M.schedule.objective.label,
+          managerName: managerProfile.name
         })
       );
       addInbox(
         M,
         "DIRECTIVA",
         `Contrato firmado con ${teamName} (${diffCfg.label} · Mercado ${mktCfg.label})`,
-        `Inicias con +${diffCfg.startConf} de confianza, ${diffCfg.graceWeeks} semanas de gracia y despido en <= ${diffCfg.fireThreshold}. Presupuesto inicial: ${fmtMoney(clubs[teamName].budget)}. Objetivo anual: ${M.schedule.objective.label}.`
+        `Bienvenido ${managerProfile.flag} ${managerProfile.name}. Inicias con +${diffCfg.startConf} de confianza, ${diffCfg.graceWeeks} semanas de gracia y despido en <= ${diffCfg.fireThreshold}. Presupuesto inicial: ${fmtMoney(clubs[teamName].budget)}. Objetivo anual: ${M.schedule.objective.label}.`
       );
 
       commit(M, {
@@ -2652,12 +2911,21 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const M = cloneCareer(cur);
 
       if (M.week >= 33) {
+        const recap = M.pendingSeasonRecap;
         M.season++;
         M.week = 1;
         M.pendingOffer = null;
         M.pendingSponsorOffer = null;
         M.pendingBoardMeeting = null;
-        const rot = rotateActiveMapPool(M.activeMapPool, 2);
+        M.pendingSeasonRecap = null;
+        const rot =
+          recap && recap.nextActivePool.length === 7
+            ? {
+                outMaps: recap.nextMapsOut,
+                inMaps: recap.nextMapsIn,
+                activePool: recap.nextActivePool
+              }
+            : rotateActiveMapPool(M.activeMapPool, 2);
         M.activeMapPool = rot.activePool;
         useDbStore.getState().setActiveMapPool(rot.activePool);
         pushNewsDraft(
@@ -2956,7 +3224,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             teamName: M.userTeam,
             outcome: "fired",
             reason: mt.reason,
-            giantNoTitle: true
+            giantNoTitle: true,
+            managerName: getManagerTag(M.managerProfile)
           })
         );
         triggerBoardSacking(
@@ -2978,7 +3247,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           buildBoardMeetingNews({
             teamName: M.userTeam,
             outcome: "resigned",
-            reason: mt.reason
+            reason: mt.reason,
+            managerName: getManagerTag(M.managerProfile)
           })
         );
         triggerBoardSacking(
@@ -3033,7 +3303,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           buildBoardMeetingNews({
             teamName: M.userTeam,
             outcome: "survived",
-            reason: mt.reason
+            reason: mt.reason,
+            managerName: getManagerTag(M.managerProfile)
           })
         );
         commit(M);
@@ -3045,7 +3316,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         buildBoardMeetingNews({
           teamName: M.userTeam,
           outcome: "fired",
-          reason: mt.reason
+          reason: mt.reason,
+          managerName: getManagerTag(M.managerProfile)
         })
       );
       triggerBoardSacking(
@@ -3317,9 +3589,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const M = cloneCareer(cur);
       const club = M.clubs[M.userTeam];
       const kid = M.academy[idx];
-      const cost = kid.hireCost || calcAcademyPriceByPot(kid.pot);
+      const estMid =
+        typeof kid.potEstMin === "number" && typeof kid.potEstMax === "number"
+          ? Math.round((kid.potEstMin + kid.potEstMax) / 2)
+          : kid.pot;
+      const cost = kid.hireCost || calcAcademyPriceByPot(estMid);
+      const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
       if (club.budget < cost) {
-        notify(`Necesitas ${fmtMoney(cost)} para contratar a ${kid.n} (POT ${kid.pot}).`, "error");
+        notify(`Necesitas ${fmtMoney(cost)} para contratar a ${kid.n} (POT ${potTxt}).`, "error");
         return;
       }
       club.budget -= cost;
@@ -3327,6 +3604,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const activeCount = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).length;
       kid.sub = activeCount >= 5 ? 1 : 0;
       kid.morale = 86;
+      if (isPlayerPotHidden(kid)) {
+        kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4); // 5-8 mapas oficiales
+        kid.potSignedSeason = M.season;
+        kid.potSignedWeek = M.week;
+      }
       club.players.push(kid);
       M.transferLog.unshift({
         s: M.season,
@@ -3340,17 +3622,54 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       M.financeLog.unshift({
         s: M.season,
         w: M.week,
-        concept: `Contrato Academia: ${kid.n} (POT ${kid.pot})`,
+        concept: `Contrato Academia: ${kid.n} (POT ${potTxt})`,
         amount: -cost
       });
       addInbox(
         M,
         "ACADEMIA",
         `Fichaje juvenil: ${kid.n}`,
-        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${kid.pot}) se incorpora al club.`
+        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt}) se incorpora al club.${
+          isPlayerPotHidden(kid)
+            ? ` Su techo real se revelará tras disputar ${kid.potRevealMapsTarget} mapas oficiales o completar 1 split.`
+            : ""
+        }`
       );
       commit(M);
       notify(`${kid.n} promovido al primer equipo.`, "success");
+    },
+
+    refineAcademyProspect: (idx) => {
+      const cur = get().career;
+      if (!cur || !cur.academy[idx]) return;
+      const M = cloneCareer(cur);
+      const club = M.clubs[M.userTeam];
+      const kid = M.academy[idx];
+      if (kid.potIndivScouted || kid.potRevealed !== false) return;
+      const cost = 5000;
+      if (club.budget < cost) {
+        notify(`Necesitas ${fmtMoney(cost)} para pedir un informe individual de ${kid.n}.`, "error");
+        return;
+      }
+      club.budget -= cost;
+      const acadLvl = clamp(club.facilities?.academyLab ?? 1, 1, 5);
+      const ovr = calcPlayerOvr(kid);
+      const refined = refineUncertainPotRange(kid.pot, ovr, acadLvl);
+      kid.potEstMin = refined.potEstMin;
+      kid.potEstMax = refined.potEstMax;
+      kid.potScoutTag = refined.potScoutTag;
+      kid.potIndivScouted = true;
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Informe individual de Academia: ${kid.n}`,
+        amount: -cost
+      });
+      commit(M);
+      notify(
+        `Informe afinado para ${kid.n}: proyección ajustada a ${refined.potEstMin}–${refined.potEstMax}? (${refined.potScoutTag}).`,
+        "success"
+      );
     },
 
     scoutMoreAcademy: () => {
@@ -4076,9 +4395,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       }
     },
 
-    exportSave: () => {
+    getSaveJsonString: () => {
       const M = get().career;
-      if (!M) return;
+      if (!M) return null;
       const academyAgentPools: Record<string, string[]> = {};
       for (const c of Object.keys(M.clubs)) {
         M.clubs[c].players.forEach((p) => {
@@ -4102,7 +4421,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         academyAgentPools,
         career: M
       };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      return JSON.stringify(payload, null, 2);
+    },
+
+    exportSave: () => {
+      const M = get().career;
+      const rawJson = get().getSaveJsonString();
+      if (!M || !rawJson) return;
+      const blob = new Blob([rawJson], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const slug = M.userTeam.replace(/[^a-z0-9]/gi, "").toLowerCase();
       const a = document.createElement("a");
@@ -4243,8 +4569,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       }
       club.budget -= cost;
       target.scoutedLevel = 2;
-      target.potMin = target.player.pot;
-      target.potMax = target.player.pot;
+      const acadLvl = clamp(club.facilities?.academyLab ?? 1, 1, 5);
+      const refined = refineUncertainPotRange(target.player.pot, calcPlayerOvr(target.player), acadLvl);
+      target.potMin = refined.potEstMin;
+      target.potMax = refined.potEstMax;
+      target.player.potEstMin = refined.potEstMin;
+      target.player.potEstMax = refined.potEstMax;
+      target.player.potScoutTag = refined.potScoutTag;
+      target.player.potIndivScouted = true;
       target.player.hireCost = Math.round(((target.player.hireCost || calcAcademyPriceByPot(target.player.pot)) * 0.85) / 1000) * 1000;
       M.financeLog.unshift({
         s: M.season,
@@ -4253,7 +4585,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         amount: -cost
       });
       commit(M);
-      notify(`Informe completo: ${target.player.n} tiene POT ${target.player.pot} y 15% de descuento.`, "success");
+      notify(
+        `Informe completo: ${target.player.n} proyecta ${refined.potEstMin}–${refined.potEstMax}? · ${target.trait} y 15% de descuento.`,
+        "success"
+      );
     },
 
     signScoutedProspect: (prospectId) => {
@@ -4265,7 +4600,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       if (idx < 0) return;
       const sp = M.scoutedPool[idx];
       const kid = sp.player;
-      const cost = kid.hireCost || calcAcademyPriceByPot(kid.pot);
+      const cost = kid.hireCost || calcAcademyPriceByPot(Math.round((sp.potMin + sp.potMax) / 2));
       if (club.budget < cost) {
         notify(`Necesitas ${fmtMoney(cost)} para fichar a ${kid.n}.`, "error");
         return;
@@ -4275,7 +4610,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const activeCount = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).length;
       kid.sub = activeCount >= 5 ? 1 : 0;
       kid.morale = 86;
+      kid.potRevealed = false;
+      kid.potEstMin = sp.potMin;
+      kid.potEstMax = sp.potMax;
+      kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4);
+      kid.potSignedSeason = M.season;
+      kid.potSignedWeek = M.week;
       club.players.push(kid);
+      const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
       M.transferLog.unshift({
         s: M.season,
         w: M.week,
@@ -4295,7 +4637,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "OJEO",
         `Prospecto fichado: ${kid.n}`,
-        `${kid.n} (${kid.r}, OVR ${calcPlayerOvr(kid)} / POT ${kid.pot} · ${sp.trait}) se suma a ${M.userTeam}.`
+        `${kid.n} (${kid.r}, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${sp.trait}) se suma a ${M.userTeam}. Su techo real se revelará en competición oficial.`
       );
       commit(M);
       notify(`${kid.n} fichado desde la Red de Ojeo.`, "success");
@@ -4331,12 +4673,19 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       kid.morale = 90;
       kid.salary = 1200;
       kid.contractYears = 3;
+      kid.potRevealed = false;
+      kid.potEstMin = target.potMin;
+      kid.potEstMax = target.potMax;
+      kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4);
+      kid.potSignedSeason = M.season;
+      kid.potSignedWeek = M.week;
       club.players.push(kid);
+      const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
 
       M.transferLog.unshift({
         s: M.season,
         w: M.week,
-        type: "ACADEMIA",
+        type: "DRAFT",
         player: kid.n,
         from: `Rookie Draft #${draft.userPickNumber}`,
         to: M.userTeam,
@@ -4346,7 +4695,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "DRAFT",
         `Pick #${draft.userPickNumber}: ${kid.n} elegido en el Rookie Draft`,
-        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${kid.pot} · ${target.trait}) firma contrato Rookie Scale de $1,200/sem por 3 temporadas.`
+        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${target.trait}) firma contrato Rookie Scale de $1,200/sem por 3 temporadas.`
       );
       pushNewsDraft(M, {
         cat: "OFICIAL",
@@ -4697,6 +5046,36 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
                 if (nextM) {
                   if (found.nextSlot === 0) nextM.teamA = found.winner;
                   else nextM.teamB = found.winner;
+                }
+              }
+              // Sincronizar snapshot de trofeo si esta final ya había sido registrada
+              const trophyToSync = M.trophies.find((t) => t.matchId === found.id);
+              if (trophyToSync && found.teamA && found.teamB) {
+                const userIsA = found.teamA === trophyToSync.club;
+                trophyToSync.score = userIsA
+                  ? `${newScore[0]}-${newScore[1]}`
+                  : `${newScore[1]}-${newScore[0]}`;
+                trophyToSync.mapsLine = updatedSeries.maps
+                  .map((mp) => {
+                    const uSc = userIsA ? mp.sc[0] : mp.sc[1];
+                    const oSc = userIsA ? mp.sc[1] : mp.sc[0];
+                    return `${mp.mapName.slice(0, 3).toUpperCase()} ${uSc}-${oSc}`;
+                  })
+                  .join(" · ");
+                const updStats = Object.values(
+                  computeSeriesStats(updatedSeries, updatedSeries.maps.length, true)
+                );
+                const winIdx: 0 | 1 = newScore[0] >= newScore[1] ? 0 : 1;
+                const champPool = updStats.filter((s) => s.ti === winIdx);
+                const pool = champPool.length > 0 ? champPool : updStats;
+                pool.sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating) || b.acs - a.acs);
+                const top = pool[0];
+                if (top) {
+                  trophyToSync.mvpName = top.u.p.n;
+                  trophyToSync.mvpRole = top.u.p.r;
+                  trophyToSync.mvpKda = `${top.k}/${top.d}/${top.a}`;
+                  trophyToSync.mvpRating = top.rating;
+                  trophyToSync.mvpAcs = top.acs;
                 }
               }
               break;

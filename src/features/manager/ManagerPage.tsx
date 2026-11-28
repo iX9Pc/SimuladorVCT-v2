@@ -1,5 +1,5 @@
-import { ArrowLeft, MessageSquare, Moon, Sun, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowLeft, FileJson, MessageSquare, Moon, Share2, Sun, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
@@ -14,6 +14,13 @@ import {
   fmtMoney,
   getWeekPhaseName
 } from "./managerHelpers.ts";
+import {
+  ManagerProfileModal,
+  SaveJsonModal,
+  SeasonRecapModal,
+  ShareCareerCardModal
+} from "./ManagerModals.tsx";
+import { formatManagerDisplay, normalizeManagerProfile } from "./managerProfile.ts";
 import {
   BoardMeetingScreen,
   CareerSummaryScreen,
@@ -37,12 +44,18 @@ export function ManagerPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const viewerRef = useRef<HTMLDivElement | null>(null);
 
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+
   const M = useManagerStore((s) => s.career);
   const activeTab = useManagerStore((s) => s.activeTab);
   const setActiveTab = useManagerStore((s) => s.setActiveTab);
-  const exportSave = useManagerStore((s) => s.exportSave);
+  const advanceWeek = useManagerStore((s) => s.advanceWeek);
   const importSave = useManagerStore((s) => s.importSave);
   const endCareer = useManagerStore((s) => s.endCareer);
+  const updateManagerProfile = useManagerStore((s) => s.updateManagerProfile);
+  const dismissSeasonRecap = useManagerStore((s) => s.dismissSeasonRecap);
 
   const viewerOpen = useManagerStore((s) => s.viewerOpen);
   const viewerPayload = useManagerStore((s) => s.viewerPayload);
@@ -261,7 +274,10 @@ export function ManagerPage() {
           /* Consola principal del Modo Manager */
           <section aria-label="Modo Manager VCT 2027" className="space-y-4">
             {!M ? (
-              <ClubSelectScreen onTriggerImport={triggerImport} />
+              <ClubSelectScreen
+                onTriggerImport={triggerImport}
+                onOpenSaveModal={() => setSaveModalOpen(true)}
+              />
             ) : M.ended ? (
               <CareerSummaryScreen />
             ) : (
@@ -277,9 +293,20 @@ export function ManagerPage() {
                             {getWeekPhaseName(M.week)}
                           </span>
                         </div>
-                        <h2 className="mgr-club-headline" style={{ color: club.color }}>
-                          {M.userTeam}
-                        </h2>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h2 className="mgr-club-headline" style={{ color: club.color }}>
+                            {M.userTeam}
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => setProfileModalOpen(true)}
+                            title="Editar perfil de Manager (Tag y País)"
+                            className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink hover:border-cyan-tac/60 transition-colors cursor-pointer"
+                          >
+                            <span className="text-ink-muted">MGR:</span>
+                            <span>{formatManagerDisplay(M.managerProfile)}</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
 
@@ -323,16 +350,19 @@ export function ManagerPage() {
                       <div className="btn-group">
                         <button
                           type="button"
-                          className="t-btn-sm mono t-btn-live"
-                          onClick={() => {
-                            exportSave();
-                            notify("Partida guardada en archivo .json.", "success");
-                          }}
+                          className="t-btn-sm mono t-btn-live inline-flex items-center gap-1"
+                          onClick={() => setSaveModalOpen(true)}
                         >
-                          Guardar partida
+                          <FileJson className="h-3 w-3" />
+                          <span>Guardar / JSON</span>
                         </button>
-                        <button type="button" className="t-btn-sm mono" onClick={triggerImport}>
-                          Cargar partida
+                        <button
+                          type="button"
+                          className="t-btn-sm mono inline-flex items-center gap-1"
+                          onClick={() => setShareModalOpen(true)}
+                        >
+                          <Share2 className="h-3 w-3" />
+                          <span>Compartir</span>
                         </button>
                         <button
                           type="button"
@@ -374,6 +404,53 @@ export function ManagerPage() {
           </section>
         )}
       </main>
+
+      {profileModalOpen && M && (
+        <ManagerProfileModal
+          mode="edit"
+          targetClubName={M.userTeam}
+          initialProfile={normalizeManagerProfile(M.managerProfile)}
+          onConfirm={(profile) => {
+            updateManagerProfile(profile);
+            setProfileModalOpen(false);
+          }}
+          onClose={() => setProfileModalOpen(false)}
+        />
+      )}
+
+      {saveModalOpen && (
+        <SaveJsonModal
+          hasCareer={Boolean(M)}
+          onClose={() => setSaveModalOpen(false)}
+          onTriggerFileImport={triggerImport}
+        />
+      )}
+
+      {shareModalOpen && M && (
+        <ShareCareerCardModal career={M} onClose={() => setShareModalOpen(false)} />
+      )}
+
+      {M &&
+        M.week === 33 &&
+        M.pendingSeasonRecap &&
+        !M.fired &&
+        !M.ended &&
+        !M.pendingBoardMeeting &&
+        !viewerOpen && (
+          <SeasonRecapModal
+            recap={M.pendingSeasonRecap}
+            career={M}
+            onClose={dismissSeasonRecap}
+            onGoToDraft={() => {
+              dismissSeasonRecap();
+              setActiveTab("academy");
+            }}
+            onStartNextSeason={() => {
+              dismissSeasonRecap();
+              advanceWeek(false);
+            }}
+          />
+        )}
     </div>
   );
 }

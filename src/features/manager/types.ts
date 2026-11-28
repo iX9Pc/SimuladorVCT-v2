@@ -82,6 +82,15 @@ export interface SellOnClause {
   pct: number;
 }
 
+export type PotScoutTag = "PROYECCIÓN ÉLITE?" | "TALENTO BRUTO?" | "PERFIL SÓLIDO";
+
+export interface ManagerProfile {
+  name: string;
+  countryCode: string;
+  countryName: string;
+  flag: string;
+}
+
 export interface ManagerPlayer extends Player {
   age: number;
   isAcademy: boolean;
@@ -115,6 +124,15 @@ export interface ManagerPlayer extends Player {
   trait?: string;
   titlesWon?: number;
   majorTitlesWon?: number;
+  /** Potencial incierto para juveniles de Academia / Ojeo / Draft */
+  potRevealed?: boolean;
+  potEstMin?: number;
+  potEstMax?: number;
+  potScoutTag?: PotScoutTag;
+  potIndivScouted?: boolean;
+  potRevealMapsTarget?: number;
+  potSignedSeason?: number;
+  potSignedWeek?: number;
 }
 
 export interface ManagerCoach extends Coach {
@@ -254,6 +272,7 @@ export interface TrophyEntry {
   season: number;
   title: string;
   club: string;
+  matchId?: string;
   tier?: "regional" | "masters" | "champions";
   opponent?: string;
   score?: string;
@@ -420,7 +439,7 @@ export interface SeasonAwardRecord {
 
 export interface HallOfFameEntry {
   id: string;
-  kind: "player" | "coach";
+  kind: "player" | "coach" | "manager";
   name: string;
   role: string;
   club: string;
@@ -430,6 +449,31 @@ export interface HallOfFameEntry {
   mapsPlayed: number;
   avgRating: string;
   blurb: string;
+}
+
+export interface RetiredPlayerSummary {
+  name: string;
+  club: string;
+  role: string;
+  age: number;
+  finalOvr: number;
+  season: number;
+  titlesWon: number;
+}
+
+export interface SeasonRecapData {
+  season: number;
+  userTeam: string;
+  masters1Champ: string;
+  masters2Champ: string;
+  championsChamp: string;
+  awards: SeasonAwardRecord;
+  retiredPlayers: RetiredPlayerSummary[];
+  expiredUserPlayers: string[];
+  totalExpiredLeague: number;
+  nextMapsOut: MapName[];
+  nextMapsIn: MapName[];
+  nextActivePool: MapName[];
 }
 
 export interface AchievementRecord {
@@ -522,6 +566,9 @@ export interface ManagerCareerState {
   clasicoWins: number;
   activeChallenge: ActiveChallengeState | null;
   budgetHistory?: BoardHistoryPoint[];
+  managerProfile?: ManagerProfile;
+  pendingSeasonRecap?: SeasonRecapData | null;
+  retiredLegends?: RetiredPlayerSummary[];
 }
 
 export interface ActiveNegotiation {

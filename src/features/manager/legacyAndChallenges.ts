@@ -1,7 +1,8 @@
 import { buildSeries, calcCoachOvr, getPrimaryRoleFromStr } from "../../core/index.ts";
 import type { Coach, MapName, Player, SeriesFormat, SeriesResult } from "../../core/index.ts";
-import { calcPlayerOvr, calcRosterOvr } from "./managerHelpers.ts";
+import { calcManagerReputation, calcPlayerOvr, calcRosterOvr } from "./managerHelpers.ts";
 import { calcClubSalaryCap } from "./economyRules.ts";
+import { formatManagerDisplay } from "./managerProfile.ts";
 import type {
   AchievementRecord,
   ChallengeMedal,
@@ -189,6 +190,32 @@ export function getHallOfFameCandidates(M: ManagerCareerState): HallOfFameEntry[
       mapsPlayed: M.career.wins + M.career.losses,
       avgRating: `OVR ${calcCoachOvr(c)}`,
       blurb: `Arquitecto táctico de ${M.userTeam} (MAC ${c.macro} · ADP ${c.adapt}).`
+    });
+  }
+
+  // El propio Manager puede entrar al Salón de la Fama al acumular 2+ títulos o ganar Champions
+  const mgrDisplay = formatManagerDisplay(M.managerProfile);
+  const totalMgrTitles = M.trophies.length;
+  const mgrEligible = totalMgrTitles >= 2 || M.career.championsTitles >= 1;
+  const alreadyInductedMgr = (M.hallOfFame || []).some(
+    (h) => h.kind === "manager" || h.name.toLowerCase() === mgrDisplay.toLowerCase()
+  );
+  if (mgrEligible && !alreadyInductedMgr) {
+    const rep = calcManagerReputation(M);
+    const totalMatches = M.career.wins + M.career.losses;
+    const wrPct = totalMatches > 0 ? Math.round((M.career.wins / totalMatches) * 100) : 0;
+    out.push({
+      id: `hof-mgr-${M.season}`,
+      kind: "manager",
+      name: mgrDisplay,
+      role: "Manager General",
+      club: M.userTeam,
+      inductedSeason: M.season,
+      peakOvr: rep,
+      titlesWon: totalMgrTitles,
+      mapsPlayed: totalMatches,
+      avgRating: `${M.career.wins}W-${M.career.losses}L (${wrPct}%)`,
+      blurb: `Leyenda de los despachos y banquillos con ${totalMgrTitles} trofeo(s) oficiales y Reputación ${rep}/99.`
     });
   }
 

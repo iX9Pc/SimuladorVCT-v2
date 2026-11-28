@@ -14,15 +14,20 @@ export function buildSeasonStartNews(params: {
   diffLabel: string;
   tier: BoardTierId;
   objectiveLabel: string;
+  managerName?: string;
 }): NewsDraft {
-  const { teamName, season, coachName, ovr, diffLabel, tier, objectiveLabel } = params;
+  const { teamName, season, coachName, ovr, diffLabel, tier, objectiveLabel, managerName } = params;
+  const mgrTag = managerName && managerName !== "Manager" ? managerName : null;
+  const mgrClause = mgrTag ? ` bajo la dirección deportiva de ${mgrTag}` : "";
 
   if (tier === "giant") {
     return {
       cat: "OFICIAL",
       source: "VLR.GG PORTADA",
-      headline: `${teamName} arranca ${season} bajo presión máxima: solo valen trofeos`,
-      body: `La directiva de ${teamName} (OVR ${ovr.toFixed(1)}) presentó oficialmente su proyecto ${season} en dificultad ${diffLabel} junto a DT ${coachName}. En un club de esta envergadura no existe margen para temporadas de transición: la cúpula fijó una hoja de ruta implacable (${objectiveLabel}). Analistas de la escena ya advierten que una campaña sin vitrina nueva dejaría al banquillo sin respaldo, sin importar el récord en fase regular.`,
+      headline: mgrTag
+        ? `${teamName} arranca ${season} con ${mgrTag} al mando: solo valen trofeos`
+        : `${teamName} arranca ${season} bajo presión máxima: solo valen trofeos`,
+      body: `La directiva de ${teamName} (OVR ${ovr.toFixed(1)}) presentó oficialmente su proyecto ${season}${mgrClause} en dificultad ${diffLabel} junto a DT ${coachName}. En un club de esta envergadura no existe margen para temporadas de transición: la cúpula fijó una hoja de ruta implacable (${objectiveLabel}). Analistas de la escena ya advierten que una campaña sin vitrina nueva dejaría al banquillo sin respaldo, sin importar el récord en fase regular.`,
       quote: `"Aquí no se celebra competir bien; si al cerrar el año no hay un trofeo en la vitrina, el proyecto habrá fracasado." — Mesa de Análisis VCT`,
       teams: [teamName],
       hot: true
@@ -33,8 +38,10 @@ export function buildSeasonStartNews(params: {
     return {
       cat: "OFICIAL",
       source: "VLR.GG PORTADA",
-      headline: `${teamName} apunta al salto internacional en la temporada ${season}`,
-      body: `Con un quinteto valorado en ${ovr.toFixed(1)} OVR y DT ${coachName} en el cuerpo técnico, ${teamName} abre la campaña ${season} (${diffLabel}) con el reto de consolidarse entre la élite global. La directiva trazó una exigencia concreta: ${objectiveLabel}. Hay margen para pulir el roster durante el año, pero quedar fuera de las citas internacionales pondrá a prueba la paciencia de los despachos.`,
+      headline: mgrTag
+        ? `La directiva de ${teamName} respalda el proyecto de ${mgrTag} para ${season}`
+        : `${teamName} apunta al salto internacional en la temporada ${season}`,
+      body: `Con un quinteto valorado en ${ovr.toFixed(1)} OVR${mgrClause} y DT ${coachName} en el cuerpo técnico, ${teamName} abre la campaña ${season} (${diffLabel}) con el reto de consolidarse entre la élite global. La directiva trazó una exigencia concreta: ${objectiveLabel}. Hay margen para pulir el roster durante el año, pero quedar fuera de las citas internacionales pondrá a prueba la paciencia de los despachos.`,
       quote: `"Tienen pólvora suficiente para pelear finales regionales; su verdadero examen será mantener la consistencia en cada Masters." — Panel Táctico VLR`,
       teams: [teamName],
       hot: false
@@ -44,8 +51,10 @@ export function buildSeasonStartNews(params: {
   return {
     cat: "OFICIAL",
     source: "SPIKE.GG ANÁLISIS",
-    headline: `${teamName} apuesta por reconstrucción inteligente y cantera en ${season}`,
-    body: `Lejos de las promesas irreales, ${teamName} (OVR ${ovr.toFixed(1)}) inauguró su proyecto ${season} (${diffLabel}) junto a DT ${coachName} con una hoja de ruta sostenible. La directiva exige paso firme sin hipotecar el futuro: ${objectiveLabel}. Varios ojeadores destacan que dar minutos de titular a una promesa de la Academia puede ser el diferencial que convierta a este proyecto en la revelación del año.`,
+    headline: mgrTag
+      ? `${teamName} confía su reconstrucción ${season} al proyecto de ${mgrTag}`
+      : `${teamName} apuesta por reconstrucción inteligente y cantera en ${season}`,
+    body: `Lejos de las promesas irreales, ${teamName} (OVR ${ovr.toFixed(1)}) inauguró su proyecto ${season}${mgrClause} (${diffLabel}) junto a DT ${coachName} con una hoja de ruta sostenible. La directiva exige paso firme sin hipotecar el futuro: ${objectiveLabel}. Varios ojeadores destacan que dar minutos de titular a una promesa de la Academia puede ser el diferencial que convierta a este proyecto en la revelación del año.`,
     quote: `"Si logran meterse en Playoffs cuidando la caja y fogueando a un juvenil, nadie querrá cruzarlos en Stage 2." — Scouting Desk`,
     teams: [teamName],
     hot: false
@@ -245,8 +254,10 @@ export function buildTitleNews(params: {
   prizeFormatted: string;
   coachName: string;
   tier: "regional" | "masters" | "champions";
+  managerName?: string;
 }): NewsDraft {
-  const { teamName, titleLabel, prizeFormatted, coachName, tier } = params;
+  const { teamName, titleLabel, prizeFormatted, coachName, tier, managerName } = params;
+  const mgrTag = managerName && managerName !== "Manager" ? managerName : null;
   const scopeText =
     tier === "champions"
       ? "la cima absoluta del VALORANT mundial"
@@ -258,7 +269,7 @@ export function buildTitleNews(params: {
     cat: "OFICIAL",
     source: tier === "champions" ? "ESPECIAL CHAMPIONS" : "DESPACHO OFICIAL VCT",
     headline: `${teamName.toUpperCase()} LEVANTA EL TROFEO DE ${titleLabel.toUpperCase()}`,
-    body: `Campaña para el recuerdo. ${teamName} conquistó ${scopeText} al coronarse en ${titleLabel}, asegurando un premio de ${prizeFormatted} y un impulso decisivo en prestigio deportivo. El planteamiento de DT ${coachName} y la templanza del quinteto en los momentos calientes terminaron imponiendo su ley. Los patrocinadores y clubes del circuito ya miran de cerca al cuerpo técnico campeón.`,
+    body: `Campaña para el recuerdo${mgrTag ? ` para el proyecto de ${mgrTag}` : ""}. ${teamName} conquistó ${scopeText} al coronarse en ${titleLabel}, asegurando un premio de ${prizeFormatted} y un impulso decisivo en prestigio deportivo. El planteamiento de DT ${coachName} y la templanza del quinteto en los momentos calientes terminaron imponiendo su ley. Los patrocinadores y clubes del circuito ya miran de cerca al cuerpo técnico campeón.`,
     quote: `"No ganaron por casualidad: dominaron el veto, los tiempos de rotación y la presión del escenario." — Crónica de Cierre`,
     teams: [teamName],
     hot: true
@@ -272,15 +283,21 @@ export function buildObjectiveCompletedNews(params: {
   bonusFormatted: string;
   repGain: number;
   early: boolean;
+  managerName?: string;
 }): NewsDraft {
-  const { teamName, tierLabel, objectiveLabel, bonusFormatted, repGain, early } = params;
+  const { teamName, tierLabel, objectiveLabel, bonusFormatted, repGain, early, managerName } = params;
+  const mgrTag = managerName && managerName !== "Manager" ? managerName : null;
   return {
     cat: "OFICIAL",
     source: "DIRECTIVA & NEGOCIOS",
     headline: early
-      ? `${teamName} cumple su objetivo antes de tiempo y libera bono de ${bonusFormatted}`
-      : `${teamName} cierra el objetivo anual y recibe respaldo total de la directiva`,
-    body: `La cúpula de ${teamName} (exigencia ${tierLabel}) dio por cumplida la misión de temporada: ${objectiveLabel}. En reconocimiento a la gestión, el club desbloqueó una inyección extra de ${bonusFormatted} para reforzar la plantilla y la reputación del manager escaló +${repGain} puntos en el circuito internacional.`,
+      ? mgrTag
+        ? `La directiva respalda el proyecto de ${mgrTag}: ${teamName} cumple objetivo y libera ${bonusFormatted}`
+        : `${teamName} cumple su objetivo antes de tiempo y libera bono de ${bonusFormatted}`
+      : mgrTag
+        ? `La directiva de ${teamName} respalda el proyecto de ${mgrTag} tras cumplir el objetivo anual`
+        : `${teamName} cierra el objetivo anual y recibe respaldo total de la directiva`,
+    body: `La cúpula de ${teamName} (exigencia ${tierLabel}) dio por cumplida la misión de temporada: ${objectiveLabel}. En reconocimiento a la gestión${mgrTag ? ` de ${mgrTag}` : ""}, el club desbloqueó una inyección extra de ${bonusFormatted} para reforzar la plantilla y la reputación del manager escaló +${repGain} puntos en el circuito internacional.`,
     quote: `"Cumplir la hoja de ruta con este margen te abre las puertas de las mejores franquicias del ecosistema VCT." — Analista de Gestión`,
     teams: [teamName],
     hot: true
@@ -309,17 +326,19 @@ export function buildBoardMeetingNews(params: {
   outcome: "survived" | "fired" | "resigned";
   reason: string;
   giantNoTitle?: boolean;
+  managerName?: string;
 }): NewsDraft {
-  const { teamName, outcome, reason, giantNoTitle } = params;
+  const { teamName, outcome, reason, giantNoTitle, managerName } = params;
+  const mgrTag = managerName && managerName !== "Manager" ? managerName : "el manager";
 
   if (outcome === "fired") {
     return {
       cat: "DRAMA",
       source: "ÚLTIMA HORA VCT",
-      headline: `TERREMOTO EN ${teamName.toUpperCase()}: la directiva destituye al manager`,
+      headline: `TERREMOTO EN ${teamName.toUpperCase()}: la directiva destituye a ${mgrTag}`,
       body: giantNoTitle
-        ? `La junta directiva de ${teamName} cumplió su amenaza y ejecutó el despido tras cerrar el año sin títulos oficiales (${reason}). Ni el balance de victorias ni los tramos de buen juego bastaron para frenar la decisión en un club obligado a ganar trofeos cada temporada.`
-        : `Tras una tensa reunión de evaluación a puerta cerrada, la directiva de ${teamName} decidió dar por terminado el ciclo del manager luego de no cumplir el objetivo pactado (${reason}). El club ya sondea el mercado mientras varias organizaciones menores tantean al técnico saliente.`,
+        ? `La junta directiva de ${teamName} cumplió su amenaza y ejecutó el despido de ${mgrTag} tras cerrar el año sin títulos oficiales (${reason}). Ni el balance de victorias ni los tramos de buen juego bastaron para frenar la decisión en un club obligado a ganar trofeos cada temporada.`
+        : `Tras una tensa reunión de evaluación a puerta cerrada, la directiva de ${teamName} decidió dar por terminado el ciclo de ${mgrTag} luego de no cumplir el objetivo pactado (${reason}). El club ya sondea el mercado mientras varias organizaciones menores tantean al técnico saliente.`,
       quote: `"En la franquicia la paciencia se agotó: cuando el objetivo se escapa, el primero en pagar es el banquillo." — VLR Insider`,
       teams: [teamName],
       hot: true
@@ -330,8 +349,8 @@ export function buildBoardMeetingNews(params: {
     return {
       cat: "OFICIAL",
       source: "COMUNICADO OFICIAL",
-      headline: `Salida pactada: el manager presenta su renuncia en ${teamName}`,
-      body: `Antes de someterse al desgaste de un cese formal tras no alcanzar la meta fijada (${reason}), el manager de ${teamName} dio un paso al costado de mutuo acuerdo. La salida ordenada mantiene su perfil atractivo para clubes que buscan iniciar un nuevo proyecto deportivo.`,
+      headline: `Salida pactada: ${mgrTag} presenta su renuncia en ${teamName}`,
+      body: `Antes de someterse al desgaste de un cese formal tras no alcanzar la meta fijada (${reason}), ${mgrTag} dio un paso al costado de mutuo acuerdo en ${teamName}. La salida ordenada mantiene su perfil atractivo para clubes que buscan iniciar un nuevo proyecto deportivo.`,
       teams: [teamName],
       hot: true
     };
@@ -340,8 +359,8 @@ export function buildBoardMeetingNews(params: {
   return {
     cat: "DRAMA",
     source: "VLR.GG INSIDER",
-    headline: `Voto de confianza bajo ultimátum: ${teamName} ratifica a su manager tras tensa cumbre`,
-    body: `Pese a incumplir la meta prevista (${reason}), la cúpula de ${teamName} decidió sostener al cuerpo técnico luego de una reunión decisiva. Sin embargo, fuentes internas confirman que el margen de error desapareció por completo: cualquier tropiezo prolongado a partir de ahora desencadenará un cambio inmediato.`,
+    headline: `Voto de confianza bajo ultimátum: la directiva respalda el proyecto de ${mgrTag} en ${teamName}`,
+    body: `Pese a incumplir la meta prevista (${reason}), la cúpula de ${teamName} decidió sostener a ${mgrTag} y su cuerpo técnico luego de una reunión decisiva. Sin embargo, fuentes internas confirman que el margen de error desapareció por completo: cualquier tropiezo prolongado a partir de ahora desencadenará un cambio inmediato.`,
     quote: `"Salvó el puesto en la mesa, pero ahora le toca responder en el servidor desde la próxima semana." — Columnista VCT`,
     teams: [teamName],
     hot: true
@@ -435,9 +454,11 @@ export function buildWeeklyDramaNews(params: {
   playerName?: string;
   playerMorale?: number;
   playerPot?: number;
+  playerPotDisplay?: string;
   lossStreak?: number;
   boardConfidence?: number;
   activeMapsSample?: string;
+  managerName?: string;
 }): NewsDraft {
   const {
     type,
@@ -446,17 +467,20 @@ export function buildWeeklyDramaNews(params: {
     playerName,
     playerMorale,
     playerPot,
+    playerPotDisplay,
     lossStreak,
     boardConfidence,
-    activeMapsSample
+    activeMapsSample,
+    managerName
   } = params;
+  const mgrTag = managerName && managerName !== "Manager" ? managerName : null;
 
   if (type === "unhappy_player" && playerName) {
     return {
       cat: "DRAMA",
       source: "VESTUARIO FILTRADO",
       headline: `Tensión interna en ${clubName}: ${playerName} medita forzar su salida`,
-      body: `El ambiente en el servidor de prácticas de ${clubName} atraviesa su punto más delicado. Fuentes próximas al roster filtran que ${playerName} (Moral ${playerMorale ?? 40}) no está conforme con su situación actual y ya deslizó a su entorno la posibilidad de escuchar ofertas. Si la gestión del vestuario no calma las aguas pronto, la fractura podría trasladarse a los partidos oficiales.`,
+      body: `El ambiente en el servidor de prácticas de ${clubName} atraviesa su punto más delicado. Fuentes próximas al roster filtran que ${playerName} (Moral ${playerMorale ?? 40}) no está conforme con su situación actual y ya deslizó a su entorno la posibilidad de escuchar ofertas. Si ${mgrTag ? `la gestión de ${mgrTag}` : "la gestión del vestuario"} no calma las aguas pronto, la fractura podría trasladarse a los partidos oficiales.`,
       quote: `"Cuando un jugador clave desconecta anímicamente, las comms se apagan en la primera ronda que se tuerce." — Ex-pro Analista`,
       teams: [clubName],
       hot: true
@@ -467,8 +491,10 @@ export function buildWeeklyDramaNews(params: {
     return {
       cat: "DRAMA",
       source: "TERTULIA VCT",
-      headline: `Crisis de resultados en ${clubName}: ${lossStreak} derrotas seguidas encienden las alarmas`,
-      body: `La mala racha de ${clubName} (${lossStreak} caídas al hilo) abrió un debate feroz sobre la dirección deportiva del club. Con la confianza de la junta en ${boardConfidence ?? 0}, comentaristas y aficionados cuestionan tanto el veto de mapas como la falta de reacción en los mid-rounds. La próxima semana aparece marcada en rojo en el calendario.`,
+      headline: mgrTag
+        ? `Polémica en redes por la gestión de ${mgrTag}: ${lossStreak} derrotas seguidas en ${clubName}`
+        : `Crisis de resultados en ${clubName}: ${lossStreak} derrotas seguidas encienden las alarmas`,
+      body: `La mala racha de ${clubName} (${lossStreak} caídas al hilo) abrió un debate feroz sobre la dirección deportiva${mgrTag ? ` de ${mgrTag}` : " del club"}. Con la confianza de la junta en ${boardConfidence ?? 0}, comentaristas y aficionados cuestionan tanto el veto de mapas como la falta de reacción en los mid-rounds. La próxima semana aparece marcada en rojo en el calendario.`,
       quote: `"Perder puede pasar, pero encadenar ${lossStreak} derrotas así deja señales preocupantes de desgaste táctico." — Panel Post-Jornada`,
       teams: [clubName],
       hot: true
@@ -479,8 +505,8 @@ export function buildWeeklyDramaNews(params: {
     return {
       cat: "OFICIAL",
       source: "SCOUTING CANTERA",
-      headline: `Foco sobre la joya de ${clubName}: ${playerName} impresiona en entrenamientos`,
-      body: `Varios ojeadores regionales destacan el salto de madurez de ${playerName} (POT ${playerPot ?? 90}) dentro del primer equipo de ${clubName}. Con hambre competitiva y nulo miedo escénico, el juvenil formado en cantera empieza a ganarse el respeto de rivales consolidados en el circuito.`,
+      headline: `Foco sobre la promesa de ${clubName}: ${playerName} impresiona en entrenamientos`,
+      body: `Varios ojeadores regionales destacan el salto de madurez de ${playerName} (POT ${playerPotDisplay || playerPot || "88+"}) dentro del primer equipo de ${clubName}. Con hambre competitiva y nulo miedo escénico, el juvenil formado en cantera empieza a ganarse el respeto de rivales consolidados en el circuito.`,
       quote: `"Juega los duelos con la soltura de alguien que lleva tres temporadas en franquicia." — Scouting VCT`,
       teams: [clubName],
       hot: false

@@ -38,6 +38,7 @@ import {
   getWeekPhaseName,
   isTravelWeek
 } from "./managerHelpers.ts";
+import { formatPlayerPotDisplay, isPlayerPotHidden } from "./managerProfile.ts";
 import type { PlayerPlanId } from "./types.ts";
 
 export function HubTab() {
@@ -271,10 +272,21 @@ export function HubTab() {
                 <b style={{ color: "var(--gold)" }}>{M.schedule.championsChamp || "-"}</b>.
               </p>
               {latestAward && latestAward.season === M.season && (
-                <p className="mono" style={{ margin: "0 0 10px", fontSize: "11.5px", color: "var(--mut)" }}>
+                <p className="mono" style={{ margin: "0 0 8px", fontSize: "11.5px", color: "var(--mut)" }}>
                   MVP: <b style={{ color: "var(--gold)" }}>{latestAward.mvp.name}</b> ({latestAward.mvp.club}) ·
                   Novato: <b style={{ color: "var(--fg)" }}>{latestAward.rookieOfYear.name}</b> ·
                   Coach: <b style={{ color: "var(--ok)" }}>{latestAward.coachOfYear.name}</b>
+                </p>
+              )}
+              {(M.retiredLegends || []).filter((r) => r.season === M.season).length > 0 && (
+                <p className="mono" style={{ margin: "0 0 10px", fontSize: "11px", color: "var(--mut)" }}>
+                  Retiros {M.season}:{" "}
+                  <b style={{ color: "var(--fg)" }}>
+                    {(M.retiredLegends || [])
+                      .filter((r) => r.season === M.season)
+                      .map((r) => `${r.name} (${r.age}a)`)
+                      .join(", ")}
+                  </b>
                 </p>
               )}
               <div className="btn-group">
@@ -855,8 +867,23 @@ export function SquadTab() {
                     {p.age}
                   </td>
                   <td className="mono">{p.matchesPlayed || 0}</td>
-                  <td className="mono">
-                    <b>{ovr}</b> <span style={{ color: "var(--mut)" }}>/ {p.pot}</span>
+                  <td
+                    className="mono"
+                    title={
+                      isPlayerPotHidden(p)
+                        ? `Potencial sin confirmar · Faltan ${Math.max(1, (p.potRevealMapsTarget || 6) - (p.matchesPlayed || 0))} mapa(s) oficiales (o completar 1 split) para revelar su techo real.`
+                        : undefined
+                    }
+                  >
+                    <b>{ovr}</b>{" "}
+                    <span
+                      style={{
+                        color: isPlayerPotHidden(p) ? "var(--vct-cyan)" : "var(--mut)",
+                        fontWeight: isPlayerPotHidden(p) ? 700 : undefined
+                      }}
+                    >
+                      / {formatPlayerPotDisplay(p, ovr)}
+                    </span>
                   </td>
                   <td className="mono">
                     <div className="mgr-meter">

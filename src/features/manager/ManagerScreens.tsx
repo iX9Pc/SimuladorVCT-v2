@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { getTeamOvr } from "../../core/index.ts";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -14,17 +15,29 @@ import {
   getClubAcademyInfo,
   getDiffCfg
 } from "./managerHelpers.ts";
+import { ManagerProfileModal, ShareCareerCardModal } from "./ManagerModals.tsx";
+import { formatManagerDisplay } from "./managerProfile.ts";
 import type { BoardHistoryPoint, PromisedRole } from "./types.ts";
 
-export function ClubSelectScreen({ onTriggerImport }: { onTriggerImport: () => void }) {
+export function ClubSelectScreen({
+  onTriggerImport,
+  onOpenSaveModal
+}: {
+  onTriggerImport: () => void;
+  onOpenSaveModal?: () => void;
+}) {
   const teams = useDbStore((s) => s.teams);
   const coaches = useDbStore((s) => s.coaches);
   const teamMeta = useDbStore((s) => s.teamMeta);
   const academies = useDbStore((s) => s.academies);
 
   const setupSettings = useManagerStore((s) => s.setupSettings);
+  const setupProfile = useManagerStore((s) => s.setupProfile);
   const setSetupOpt = useManagerStore((s) => s.setSetupOpt);
+  const setSetupProfile = useManagerStore((s) => s.setSetupProfile);
   const startCareer = useManagerStore((s) => s.startCareer);
+
+  const [pendingClub, setPendingClub] = useState<string | null>(null);
 
   const diffCfg = DIFFICULTY_CFG[setupSettings.difficulty] || DIFFICULTY_CFG.normal;
   const mktCfg = MARKET_PACE_CFG[setupSettings.marketPace] || MARKET_PACE_CFG.normal;
@@ -45,8 +58,12 @@ export function ClubSelectScreen({ onTriggerImport }: { onTriggerImport: () => v
           </small>
         </div>
         <div className="btn-group">
-          <button type="button" className="t-btn-sm mono t-btn-live" onClick={onTriggerImport}>
-            Cargar partida
+          <button
+            type="button"
+            className="t-btn-sm mono t-btn-live"
+            onClick={onOpenSaveModal || onTriggerImport}
+          >
+            Importar JSON / Archivo
           </button>
         </div>
       </div>
@@ -135,7 +152,7 @@ export function ClubSelectScreen({ onTriggerImport }: { onTriggerImport: () => v
                 type="button"
                 className="p mono"
                 style={{ width: "100%", justifyContent: "center", padding: "6px" }}
-                onClick={() => startCareer(name)}
+                onClick={() => setPendingClub(name)}
               >
                 Dirigir Club
               </button>
@@ -143,6 +160,26 @@ export function ClubSelectScreen({ onTriggerImport }: { onTriggerImport: () => v
           );
         })}
       </div>
+
+      {pendingClub && (
+        <ManagerProfileModal
+          mode="create"
+          targetClubName={pendingClub}
+          initialProfile={setupProfile}
+          onConfirm={(profile) => {
+            setSetupProfile(profile);
+            const clubTarget = pendingClub;
+            setPendingClub(null);
+            startCareer(clubTarget, profile);
+          }}
+          onQuickStart={() => {
+            const clubTarget = pendingClub;
+            setPendingClub(null);
+            startCareer(clubTarget);
+          }}
+          onClose={() => setPendingClub(null)}
+        />
+      )}
     </>
   );
 }
@@ -205,6 +242,7 @@ export function CareerSummaryScreen() {
   const M = useManagerStore((s) => s.career);
   const exportSave = useManagerStore((s) => s.exportSave);
   const resetToClubSelect = useManagerStore((s) => s.resetToClubSelect);
+  const [shareOpen, setShareOpen] = useState(false);
 
   if (!M) return null;
 
@@ -240,7 +278,8 @@ export function CareerSummaryScreen() {
           </span>
           <div>
             <span className="duel-badge">
-              RESUMEN FINAL DE CARRERA · {diffCfg.label.toUpperCase()}
+              RESUMEN FINAL DE CARRERA · {formatManagerDisplay(M.managerProfile)} ·{" "}
+              {diffCfg.label.toUpperCase()}
             </span>
             <h2 style={{ fontSize: "26px", margin: "4px 0 2px" }}>{verdict}</h2>
             <small className="mono" style={{ color: "var(--mut)" }}>
@@ -441,6 +480,13 @@ export function CareerSummaryScreen() {
       </div>
 
       <div className="deck-actions">
+        <button
+          type="button"
+          className="mono t-btn-live"
+          onClick={() => setShareOpen(true)}
+        >
+          Compartir Tarjeta de Carrera
+        </button>
         <button type="button" className="mono" onClick={exportSave}>
           Guardar Archivo de Carrera (.json)
         </button>
@@ -448,6 +494,10 @@ export function CareerSummaryScreen() {
           Iniciar Nueva Carrera
         </button>
       </div>
+
+      {shareOpen && (
+        <ShareCareerCardModal career={M} onClose={() => setShareOpen(false)} />
+      )}
     </>
   );
 }
