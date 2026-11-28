@@ -1,14 +1,15 @@
-import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { Bug, ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MatchResult, RoundResult } from "../../core/index.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 import {
-  buildRoundChoreography,
   drawRadarFrame,
   getCachedMapAsset,
+  sampleFrameAtTime,
+  simulateTacticalRound,
   subscribeMapAsset
 } from "./radar2dEngine.ts";
-import type { MapAssetEntry } from "./radar2dEngine.ts";
+import type { DebugLogKind, MapAssetEntry, RoundPhase } from "./radar2dEngine.ts";
 
 interface Radar2DCanvasProps {
   match: MatchResult;
@@ -16,6 +17,25 @@ interface Radar2DCanvasProps {
   selectedRound: number;
   onSelectRound: (roundNum: number) => void;
 }
+
+const PHASE_META: Record<RoundPhase, { label: string; cls: string }> = {
+  BUY_SPAWN: { label: "BUY / SPAWN", cls: "border-line text-ink-muted bg-elevated" },
+  EXECUTE: { label: "EXECUTE", cls: "border-orange-500/40 text-orange-400 bg-orange-500/10" },
+  PLANT: { label: "PLANTANDO", cls: "border-amber-500/40 text-amber-400 bg-amber-500/10" },
+  POST_PLANT: { label: "POST-PLANT", cls: "border-red-500/40 text-red-400 bg-red-500/10" },
+  RETAKE: { label: "RETAKE", cls: "border-sky-500/40 text-sky-400 bg-sky-500/10" },
+  ROUND_END: { label: "FINAL", cls: "border-emerald-500/40 text-emerald-400 bg-emerald-500/10" }
+};
+
+const DEBUG_TAG_CLS: Record<DebugLogKind, string> = {
+  DETECT: "text-amber-400",
+  SHOT: "text-orange-400",
+  KILL: "text-red-400",
+  STUCK: "text-purple-400",
+  GUARD: "text-rose-500",
+  ROTATE: "text-sky-400",
+  PHASE: "text-emerald-400"
+};
 
 export function Radar2DCanvas({
   match,
@@ -29,8 +49,10 @@ export function Radar2DCanvas({
     getCachedMapAsset(match.mapName)
   );
   const [playing, setPlaying] = useState(true);
-  const [speed, setSpeed] = useState<1 | 2>(1);
+  const [speed, setSpeed] = useState<0.5 | 1 | 2>(1);
   const [time, setTime] = useState(0);
+  const [debugMode, setDebugMode] = useState(false);
+  const [simSeed, setSimSeed] = useState(0);
 
   const clampedRoundNum = Math.max(1, Math.min(selectedRound, Math.max(1, shownRounds)));
   const round: RoundResult | undefined = match.rounds[clampedRoundNum - 1];
@@ -46,13 +68,13 @@ export function Radar2DCanvas({
 
   const plan = useMemo(() => {
     if (!round) return null;
-    return buildRoundChoreography(match, round, asset?.nav || null);
-  }, [match, round, asset]);
+    return simulateTacticalRound(match, round, asset?.nav || null, simSeed);
+  }, [match, round, asset, simSeed]);
 
   useEffect(() => {
     setTime(0);
     setPlaying(true);
-  }, [match.mapName, clampedRoundNum, match]);
+  }, [match.mapName, clampedRoundNum, match, simSeed]);
 
   useEffect(() => {
     if (!plan || !playing) return;
@@ -80,8 +102,8 @@ export function Radar2DCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !plan) return;
-    drawRadarFrame(canvas, plan, time);
-  }, [plan, time, theme, asset]);
+    drawRadarFrame(canvas, plan, time, { debug: debugMode });
+  }, [plan, time, theme, asset, debugMode]);
 
   if (!round || !plan) {
     return (
@@ -91,29 +113,69 @@ export function Radar2DCanvas({
     );
   }
 
+  const currentFrame = sampleFrameAtTime(plan, time);
+  const currentPhase: RoundPhase = currentFrame?.phase ?? "BUY_SPAWN";
+  const phaseInfo = PHASE_META[currentPhase];
+  const atkTeam = match.teams[plan.atkTi];
+  const defTeam = match.teams[plan.defTi];
   const recentEvents = plan.events.filter((e) => e.t <= time).slice(-4).reverse();
-  const winnerName = match.teams[round.win].name;
-  const winnerCol = round.win === 0 ? "var(--team-a)" : "var(--team-b)";
+  const visibleDebugLogs = debugMode
+    ? plan.debugLogs.filter((l) => l.t <= time).slice(-14).reverse()
+    : [];
+
+  const cycleSpeed = () => {
+    setSpeed((s) => (s === 0.5 ? 1 : s === 1 ? 2 : 0.5));
+  };
 
   return (
     <div className="rounded-xl border border-line bg-surface overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-2.5">
         <div className="min-w-0">
-          <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
-            Visor 2D · {match.mapName}
+          <div className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+            <span>Visor 2D · {match.mapName}</span>
+            <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${phaseInfo.cls}`}>
+              {phaseInfo.label}
+            </span>
           </div>
-          <div className="mt-0.5 flex items-center gap-2 font-mono text-xs">
+          <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] truncate">
             <span className="font-bold text-ink">R{round.n}</span>
             <span className="text-ink-muted">·</span>
-            <span className="truncate font-semibold" style={{ color: winnerCol }}>
-              {winnerName}
+            <span className="font-semibold text-orange-400 truncate" title={`Atacante: ${atkTeam.name}`}>
+              ATK {atkTeam.name.slice(0, 10)} ({currentFrame?.atkAlive ?? 5})
             </span>
-            <span className="text-ink-muted text-[11px] truncate">{plan.strategy}</span>
+            <span className="text-ink-muted">vs</span>
+            <span className="font-semibold text-sky-400 truncate" title={`Defensor: ${defTeam.name}`}>
+              DEF {defTeam.name.slice(0, 10)} ({currentFrame?.defAlive ?? 5})
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setDebugMode((d) => !d)}
+            title="Activar/Desactivar modo Debug (rutas A*, cono 103°, LOS, estados FSM y log)"
+            className={`flex items-center gap-1 rounded border px-2 py-1 font-mono text-[10px] font-semibold transition-colors cursor-pointer ${
+              debugMode
+                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-400"
+                : "border-line bg-elevated text-ink-secondary hover:text-ink"
+            }`}
+          >
+            <Bug className="h-3 w-3" />
+            <span>DBG</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSimSeed((s) => s + 1)}
+            title="Re-simular esta ronda con nueva semilla táctica"
+            className="rounded border border-line bg-elevated p-1 text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+            aria-label="Re-simular ronda"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+
           <button
             type="button"
             disabled={clampedRoundNum <= 1}
@@ -123,7 +185,7 @@ export function Radar2DCanvas({
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
-          <span className="px-1.5 font-mono text-[11px] text-ink-secondary">
+          <span className="px-1 font-mono text-[11px] text-ink-secondary">
             {clampedRoundNum}/{shownRounds}
           </span>
           <button
@@ -138,6 +200,18 @@ export function Radar2DCanvas({
         </div>
       </div>
 
+      {/* Tactical Meta Bar */}
+      <div className="flex items-center justify-between gap-2 border-b border-line/60 bg-elevated/40 px-3.5 py-1.5 font-mono text-[10px] text-ink-muted">
+        <span className="truncate">
+          {plan.strategy} → Site <strong className="text-orange-400">{plan.targetSite.id}</strong>
+        </span>
+        <span className="shrink-0">
+          <span className="text-orange-400">{plan.atkEcon}</span>
+          {" vs "}
+          <span className="text-sky-400">{plan.defEcon}</span>
+        </span>
+      </div>
+
       {/* Canvas Container */}
       <div className="relative bg-canvas p-2.5">
         <canvas ref={canvasRef} className="w-full block rounded-lg" />
@@ -145,11 +219,11 @@ export function Radar2DCanvas({
 
       {/* Scrubber & Playback Controls */}
       <div className="border-t border-line px-3.5 py-2.5 space-y-2.5">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              if (time >= plan.duration) setTime(0);
+              if (time >= plan.duration - 0.05) setTime(0);
               setPlaying((p) => !p);
             }}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-elevated border border-line-strong text-ink hover:bg-canvas transition-colors cursor-pointer"
@@ -172,14 +246,14 @@ export function Radar2DCanvas({
             aria-label="Línea de tiempo de ronda"
           />
 
-          <span className="font-mono text-[10px] text-ink-muted w-11 text-right">
-            {time.toFixed(1)}s
+          <span className="font-mono text-[10px] text-ink-muted w-16 text-right shrink-0">
+            {time.toFixed(1)}s/{plan.duration.toFixed(0)}s
           </span>
 
           <button
             type="button"
-            onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))}
-            className="rounded border border-line bg-elevated px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+            onClick={cycleSpeed}
+            className="rounded border border-line bg-elevated px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer shrink-0"
           >
             {speed}X
           </button>
@@ -197,24 +271,21 @@ export function Radar2DCanvas({
                   key={`${ev.k}-${ev.v}-${idx}`}
                   className="flex items-center justify-between gap-2 rounded bg-canvas px-2 py-1 font-mono text-[10.5px]"
                 >
-                  <div className="truncate">
-                    <span
-                      className="font-semibold"
-                      style={{ color: killer.ti === 0 ? "var(--team-a)" : "var(--team-b)" }}
-                    >
+                  <div className="truncate flex items-center gap-1">
+                    <span className={`font-semibold ${killer.isAtk ? "text-orange-400" : "text-sky-400"}`}>
                       {killer.name}
                     </span>
-                    <span className="mx-1.5 text-ink-muted">→</span>
-                    <span
-                      className="opacity-80"
-                      style={{ color: victim.ti === 0 ? "var(--team-a)" : "var(--team-b)" }}
-                    >
+                    <span className="text-[9px] text-ink-muted">[{ev.weapon}]</span>
+                    <span className="text-ink-muted">→</span>
+                    <span className={`opacity-85 ${victim.isAtk ? "text-orange-400" : "text-sky-400"}`}>
                       {victim.name}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 text-[9.5px] text-ink-muted">
+                    {ev.headshot && <span className="text-amber-400 font-bold">HS</span>}
                     {ev.fb && <span className="text-warn font-semibold">FB</span>}
                     {ev.tr && <span className="text-cyan-tac font-semibold">TR</span>}
+                    <span>{ev.dist.toFixed(0)}u</span>
                     <span>{ev.t.toFixed(1)}s</span>
                   </div>
                 </div>
@@ -222,10 +293,35 @@ export function Radar2DCanvas({
             })
           ) : (
             <div className="font-mono text-[10.5px] text-ink-muted py-2 text-center">
-              R{round.n} · {round.econ[0]} vs {round.econ[1]} ({round.score[0]}-{round.score[1]})
+              R{round.n} · {plan.winReason} · {match.teams[plan.simWinnerTi].name} ({round.score[0]}-{round.score[1]})
             </div>
           )}
         </div>
+
+        {/* Debug Event Log Panel */}
+        {debugMode && (
+          <div className="rounded-lg border border-emerald-500/30 bg-canvas/90 p-2 space-y-1">
+            <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-wider text-emerald-400 border-b border-line/60 pb-1">
+              <span>Debug Telemetry Log (20 Hz · 103° FOV · A*)</span>
+              <span className="text-ink-muted">{visibleDebugLogs.length} eventos</span>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-0.5 font-mono text-[10px]">
+              {visibleDebugLogs.length > 0 ? (
+                visibleDebugLogs.map((entry, idx) => (
+                  <div key={`${entry.t}-${entry.kind}-${idx}`} className="flex items-start gap-1.5 leading-tight">
+                    <span className="text-ink-muted shrink-0 w-9">{entry.t.toFixed(1)}s</span>
+                    <span className={`font-bold shrink-0 w-12 ${DEBUG_TAG_CLS[entry.kind]}`}>
+                      [{entry.kind}]
+                    </span>
+                    <span className="text-ink-secondary break-words">{entry.message}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="text-ink-muted py-1">Esperando eventos de simulación...</div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
