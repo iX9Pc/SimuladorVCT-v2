@@ -161,7 +161,7 @@ function drawVisionCone(
   sy: (gy: number) => number,
   debug: boolean
 ): void {
-  const rays = debug ? 21 : 13;
+  const rays = debug ? 36 : 24;
   const halfFov = FOV_RAD / 2;
   const startA = actor.aimAngle - halfFov;
 

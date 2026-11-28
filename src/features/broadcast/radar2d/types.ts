@@ -1,6 +1,7 @@
 import type { EconType, RoleName, RoundResult } from "../../../core/index.ts";
 
 export const GRID = 96;
+export const LOS_GRID = 256;
 export const TICK_RATE = 20;
 export const DT = 1 / TICK_RATE; // 0.05s fixed timestep
 export const MAX_RUN_SPEED = 5.6; // grid units / sec (~6.4 m/s Valorant run speed)
@@ -57,6 +58,7 @@ export interface NavSite {
 export interface NavMesh {
   walk: Uint8Array;
   wallDist: Int16Array;
+  losBlock: Uint8Array;
   wallSegments: WallSegment[];
   sites: NavSite[];
   atkPt: Point2D;

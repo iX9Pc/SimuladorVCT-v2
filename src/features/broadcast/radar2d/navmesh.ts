@@ -1,4 +1,4 @@
-import { GRID } from "./types.ts";
+import { GRID, LOS_GRID } from "./types.ts";
 import type {
   HoldSpot,
   MapAssetEntry,
@@ -131,7 +131,10 @@ export function isWalkable(nav: NavMesh, x: number, y: number, minWallDist = 1):
   const iy = Math.floor(y);
   if (ix < 1 || iy < 1 || ix >= GRID - 1 || iy >= GRID - 1) return false;
   const idx = iy * GRID + ix;
-  return nav.walk[idx] === 1 && nav.wallDist[idx] >= minWallDist;
+  if (nav.walk[idx] !== 1 || nav.wallDist[idx] < minWallDist) return false;
+  const lx = clamp(Math.floor((x / GRID) * LOS_GRID), 0, LOS_GRID - 1);
+  const ly = clamp(Math.floor((y / GRID) * LOS_GRID), 0, LOS_GRID - 1);
+  return nav.losBlock[ly * LOS_GRID + lx] === 0;
 }
 
 /**
@@ -187,8 +190,9 @@ function extractWallSegments(walk: Uint8Array): WallSegment[] {
 }
 
 /**
- * Exact Amanatides-Woo DDA grid raycast against solid wall cells (wallDist < minWallDist).
- * Guarantees zero tunneling through thin corners or diagonal wall boundaries.
+ * Exact Amanatides-Woo DDA raycast against the high-resolution 256x256 losBlock mask
+ * (blocking transparent voids, solid white walls/boxes/pillars, and active smokes).
+ * When minWallDist >= 2 (A* path string-pulling), also enforces 96x96 wall clearance.
  */
 export function hasLineOfSight(
   nav: NavMesh,
@@ -208,7 +212,7 @@ export function hasLineOfSight(
   const totalDist = Math.hypot(dx, dy);
   if (totalDist < 0.05) return true;
 
-  // Smoke cloud occlusion check (ray-circle intersection)
+  // 1. Smoke cloud occlusion check (ray-circle intersection)
   if (activeSmokes && activeSmokes.length > 0) {
     const ux = dx / totalDist;
     const uy = dy / totalDist;
@@ -223,41 +227,56 @@ export function hasLineOfSight(
       const cx = x0 + ux * clampedProj;
       const cy = y0 + uy * clampedProj;
       const d2 = (cx - sm.x) * (cx - sm.x) + (cy - sm.y) * (cy - sm.y);
-      // Effective smoke core radius blocks LOS cleanly
       const effR = sm.r * 0.85;
       if (d2 < effR * effR) return false;
     }
   }
 
-  let ix = Math.floor(x0);
-  let iy = Math.floor(y0);
-  const endX = Math.floor(x1);
-  const endY = Math.floor(y1);
+  // 2. High-resolution 256x256 DDA against walls, pillars, and site boxes
+  const scale = LOS_GRID / GRID;
+  const sx0 = x0 * scale;
+  const sy0 = y0 * scale;
+  const sx1 = x1 * scale;
+  const sy1 = y1 * scale;
+  const sdx = sx1 - sx0;
+  const sdy = sy1 - sy0;
 
-  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
-  const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+  let ix = Math.floor(sx0);
+  let iy = Math.floor(sy0);
+  const endX = Math.floor(sx1);
+  const endY = Math.floor(sy1);
 
-  const tDeltaX = stepX !== 0 ? Math.abs(1 / dx) : Infinity;
-  const tDeltaY = stepY !== 0 ? Math.abs(1 / dy) : Infinity;
+  const stepX = sdx > 0 ? 1 : sdx < 0 ? -1 : 0;
+  const stepY = sdy > 0 ? 1 : sdy < 0 ? -1 : 0;
+
+  const tDeltaX = stepX !== 0 ? Math.abs(1 / sdx) : Infinity;
+  const tDeltaY = stepY !== 0 ? Math.abs(1 / sdy) : Infinity;
 
   let tMaxX =
     stepX > 0
-      ? (Math.floor(x0) + 1 - x0) * tDeltaX
+      ? (Math.floor(sx0) + 1 - sx0) * tDeltaX
       : stepX < 0
-        ? (x0 - Math.floor(x0)) * tDeltaX
+        ? (sx0 - Math.floor(sx0)) * tDeltaX
         : Infinity;
   let tMaxY =
     stepY > 0
-      ? (Math.floor(y0) + 1 - y0) * tDeltaY
+      ? (Math.floor(sy0) + 1 - sy0) * tDeltaY
       : stepY < 0
-        ? (y0 - Math.floor(y0)) * tDeltaY
+        ? (sy0 - Math.floor(sy0)) * tDeltaY
         : Infinity;
 
+  const invScale = GRID / LOS_GRID;
   let guard = 0;
-  while (guard++ < GRID * 3) {
-    if (ix < 0 || iy < 0 || ix >= GRID || iy >= GRID) return false;
-    const idx = iy * GRID + ix;
-    if (nav.walk[idx] === 0 || nav.wallDist[idx] < minWallDist) return false;
+  while (guard++ < LOS_GRID * 3) {
+    if (ix < 0 || iy < 0 || ix >= LOS_GRID || iy >= LOS_GRID) return false;
+    if (nav.losBlock[iy * LOS_GRID + ix] !== 0) return false;
+
+    if (minWallDist >= 2) {
+      const gx = clamp(Math.floor((ix + 0.5) * invScale), 0, GRID - 1);
+      const gy = clamp(Math.floor((iy + 0.5) * invScale), 0, GRID - 1);
+      if (nav.wallDist[gy * GRID + gx] < minWallDist) return false;
+    }
+
     if (ix === endX && iy === endY) return true;
 
     if (tMaxX < tMaxY) {
@@ -267,16 +286,16 @@ export function hasLineOfSight(
       tMaxY += tDeltaY;
       iy += stepY;
     } else {
-      // Exact diagonal corner crossing: check both adjacent cells to avoid corner leaks
+      // Exact diagonal corner crossing: check both orthogonal neighbors to prevent leaks
       const nx = ix + stepX;
       const ny = iy + stepY;
       if (
         nx < 0 ||
-        nx >= GRID ||
+        nx >= LOS_GRID ||
         ny < 0 ||
-        ny >= GRID ||
-        nav.walk[iy * GRID + nx] === 0 ||
-        nav.walk[ny * GRID + ix] === 0
+        ny >= LOS_GRID ||
+        nav.losBlock[iy * LOS_GRID + nx] !== 0 ||
+        nav.losBlock[ny * LOS_GRID + ix] !== 0
       ) {
         return false;
       }
@@ -290,9 +309,9 @@ export function hasLineOfSight(
 }
 
 /**
- * Casts a single ray from (x0, y0) along `angle` up to `maxDist`,
- * returning the exact distance until a wall (or active smoke) is hit.
- * Used for realistic wall-clipped 103° FOV cones and hold-angle orientation.
+ * Casts a single ray from (x0, y0) along `angle` up to `maxDist` (in GRID units),
+ * returning the exact distance until a 256x256 wall/box (or active smoke) is hit.
+ * Used for razor-sharp wall-clipped 103° FOV cones and hold-angle orientation.
  */
 export function raycastDistance(
   nav: NavMesh,
@@ -323,9 +342,20 @@ export function raycastDistance(
     }
   }
 
-  let ix = Math.floor(x0);
-  let iy = Math.floor(y0);
-  if (ix < 0 || iy < 0 || ix >= GRID || iy >= GRID || nav.walk[iy * GRID + ix] === 0) {
+  const scale = LOS_GRID / GRID;
+  const sx0 = x0 * scale;
+  const sy0 = y0 * scale;
+  const sLimit = limit * scale;
+
+  let ix = Math.floor(sx0);
+  let iy = Math.floor(sy0);
+  if (
+    ix < 0 ||
+    iy < 0 ||
+    ix >= LOS_GRID ||
+    iy >= LOS_GRID ||
+    nav.losBlock[iy * LOS_GRID + ix] !== 0
+  ) {
     return 0;
   }
 
@@ -336,32 +366,56 @@ export function raycastDistance(
 
   let tMaxX =
     stepX > 0
-      ? (Math.floor(x0) + 1 - x0) * tDeltaX
+      ? (Math.floor(sx0) + 1 - sx0) * tDeltaX
       : stepX < 0
-        ? (x0 - Math.floor(x0)) * tDeltaX
+        ? (sx0 - Math.floor(sx0)) * tDeltaX
         : Infinity;
   let tMaxY =
     stepY > 0
-      ? (Math.floor(y0) + 1 - y0) * tDeltaY
+      ? (Math.floor(sy0) + 1 - sy0) * tDeltaY
       : stepY < 0
-        ? (y0 - Math.floor(y0)) * tDeltaY
+        ? (sy0 - Math.floor(sy0)) * tDeltaY
         : Infinity;
 
-  let dist = 0;
+  let sDist = 0;
   let guard = 0;
-  while (dist < limit && guard++ < GRID * 3) {
+  while (sDist < sLimit && guard++ < LOS_GRID * 3) {
     if (tMaxX < tMaxY) {
-      dist = tMaxX;
+      sDist = tMaxX;
       tMaxX += tDeltaX;
       ix += stepX;
-    } else {
-      dist = tMaxY;
+    } else if (tMaxY < tMaxX) {
+      sDist = tMaxY;
       tMaxY += tDeltaY;
       iy += stepY;
+    } else {
+      sDist = tMaxX;
+      const nx = ix + stepX;
+      const ny = iy + stepY;
+      if (
+        nx < 0 ||
+        ny < 0 ||
+        nx >= LOS_GRID ||
+        ny >= LOS_GRID ||
+        nav.losBlock[iy * LOS_GRID + nx] !== 0 ||
+        nav.losBlock[ny * LOS_GRID + ix] !== 0
+      ) {
+        return Math.min(limit, sDist / scale);
+      }
+      tMaxX += tDeltaX;
+      tMaxY += tDeltaY;
+      ix = nx;
+      iy = ny;
     }
-    if (dist >= limit) return limit;
-    if (ix < 0 || iy < 0 || ix >= GRID || iy >= GRID || nav.walk[iy * GRID + ix] === 0) {
-      return dist;
+    if (sDist >= sLimit) return limit;
+    if (
+      ix < 0 ||
+      iy < 0 ||
+      ix >= LOS_GRID ||
+      iy >= LOS_GRID ||
+      nav.losBlock[iy * LOS_GRID + ix] !== 0
+    ) {
+      return sDist / scale;
     }
   }
   return limit;
@@ -610,38 +664,84 @@ function buildNavFromImage(
   rotSteps: number,
   apiMeta: ApiMapMeta | null
 ): NavMesh | null {
+  // Rasterize at 512x512 and OR-fold each 2x2 block into 256x256 (LOS_GRID) so even
+  // thin 2-3px walls, doorway frames, and white site pillars/boxes remain 100% watertight.
+  const SAMPLE_SIZE = LOS_GRID * 2; // 512
   const off = document.createElement("canvas");
-  off.width = GRID;
-  off.height = GRID;
+  off.width = SAMPLE_SIZE;
+  off.height = SAMPLE_SIZE;
   const octx = off.getContext("2d", { willReadFrequently: true });
   if (!octx) return null;
 
-  octx.clearRect(0, 0, GRID, GRID);
+  octx.imageSmoothingEnabled = false;
+  octx.clearRect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
   octx.save();
-  octx.translate(GRID / 2, GRID / 2);
+  octx.translate(SAMPLE_SIZE / 2, SAMPLE_SIZE / 2);
   if (rotSteps) octx.rotate(rotSteps * (Math.PI / 2));
-  octx.drawImage(im, -GRID / 2, -GRID / 2, GRID, GRID);
+  octx.drawImage(im, -SAMPLE_SIZE / 2, -SAMPLE_SIZE / 2, SAMPLE_SIZE, SAMPLE_SIZE);
   octx.restore();
 
   let imgData: Uint8ClampedArray;
   try {
-    imgData = octx.getImageData(0, 0, GRID, GRID).data;
+    imgData = octx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
   } catch {
     return null;
   }
 
+  const losTotal = LOS_GRID * LOS_GRID;
+  const losBlock = new Uint8Array(losTotal);
+
+  for (let ly = 0; ly < LOS_GRID; ly++) {
+    for (let lx = 0; lx < LOS_GRID; lx++) {
+      let cellBlocked = 0;
+      for (let oy = 0; oy < 2 && !cellBlocked; oy++) {
+        const sy = ly * 2 + oy;
+        for (let ox = 0; ox < 2; ox++) {
+          const sx = lx * 2 + ox;
+          const p = (sy * SAMPLE_SIZE + sx) * 4;
+          const r = imgData[p];
+          const g = imgData[p + 1];
+          const b = imgData[p + 2];
+          const a = imgData[p + 3];
+          // Transparent void = solid wall; bright neutral white (>=195) = solid wall/box/pillar;
+          // green/teal = Bind teleporter connector lines
+          const isVoid = a < 185;
+          const isWhiteWall = r > 195 && g > 195 && b > 195;
+          const isTpLine = g > r + 40 && g > b + 15 && r < 70;
+          if (isVoid || isWhiteWall || isTpLine) {
+            cellBlocked = 1;
+            break;
+          }
+        }
+      }
+      losBlock[ly * LOS_GRID + lx] = cellBlocked;
+    }
+  }
+
+  // Derive 96x96 walkable grid conservatively from the 256x256 wall mask
   const total = GRID * GRID;
   const rawWalk = new Uint8Array(total);
+  for (let gy = 0; gy < GRID; gy++) {
+    const ly0 = Math.floor((gy / GRID) * LOS_GRID);
+    const ly1 = Math.max(ly0 + 1, Math.ceil(((gy + 1) / GRID) * LOS_GRID));
+    for (let gx = 0; gx < GRID; gx++) {
+      const lx0 = Math.floor((gx / GRID) * LOS_GRID);
+      const lx1 = Math.max(lx0 + 1, Math.ceil(((gx + 1) / GRID) * LOS_GRID));
+      const clx = clamp(Math.floor(((gx + 0.5) / GRID) * LOS_GRID), 0, LOS_GRID - 1);
+      const cly = clamp(Math.floor(((gy + 0.5) / GRID) * LOS_GRID), 0, LOS_GRID - 1);
+      if (losBlock[cly * LOS_GRID + clx] !== 0) continue;
 
-  for (let i = 0; i < total; i++) {
-    const r = imgData[i * 4];
-    const g = imgData[i * 4 + 1];
-    const b = imgData[i * 4 + 2];
-    const a = imgData[i * 4 + 3];
-    if (a > 110) {
-      // Filter out green teleporter lines (Bind)
-      const isTpLine = g > r + 40 && g > b + 15 && r < 70;
-      if (!isTpLine) rawWalk[i] = 1;
+      let blocked = 0;
+      let count = 0;
+      for (let ly = ly0; ly < ly1; ly++) {
+        for (let lx = lx0; lx < lx1; lx++) {
+          if (losBlock[ly * LOS_GRID + lx] !== 0) blocked++;
+          count++;
+        }
+      }
+      if (blocked / Math.max(1, count) < 0.45) {
+        rawWalk[gy * GRID + gx] = 1;
+      }
     }
   }
 
@@ -868,6 +968,7 @@ function buildNavFromImage(
   const baseNav: NavMesh = {
     walk,
     wallDist,
+    losBlock,
     wallSegments,
     sites: [],
     atkPt: finalAtk,

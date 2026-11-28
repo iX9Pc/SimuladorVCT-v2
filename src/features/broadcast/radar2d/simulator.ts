@@ -1056,6 +1056,12 @@ export function simulateTacticalRound(
         if (a.reactionTimer > 0) {
           a.reactionTimer = Math.max(0, a.reactionTimer - DT);
         } else if (a.fireCooldown <= 0 && a.ammo > 0) {
+          // Strict live LOS re-verification right at the exact firing instant (post-movement)
+          if (!hasLineOfSight(nav, a.x, a.y, bestTarget.x, bestTarget.y, 1, activeSmokes)) {
+            a.targetId = null;
+            continue;
+          }
+
           const w = a.meta.weapon;
           a.ammo--;
           a.fireCooldown = w.fireInterval * (0.92 + rng() * 0.16);
