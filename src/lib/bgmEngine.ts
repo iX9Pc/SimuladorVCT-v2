@@ -8,14 +8,111 @@ interface BgmSyncSnapshot {
   duckCount: number;
 }
 
-// Distinct warm low-pass tactical ambient chord voicings (Hz) for each of the 5 tracks
-// Used ONLY as a subtle atmospheric fallback if local MP3 files are missing
-const FALLBACK_CHORDS: readonly number[][] = [
-  [146.83, 220.0, 261.63, 329.63], // DIMENSIONAL — Dm9 tactical
-  [185.0, 220.0, 277.18, 369.99],  // LOCK IT IN — F#m tense
-  [130.81, 196.0, 233.08, 311.13], // NIGHTFALL — Cm9 dark broadcast
-  [110.0, 164.81, 220.0, 261.63],  // CLIMB — Am heroic fifths
-  [164.81, 246.94, 293.66, 392.0]  // VISIONS — Em7 calm ambient
+interface SynthTrackPattern {
+  bpm: number;
+  /** 16-step melody/arp frequencies (Hz), null = rest */
+  arp: readonly (number | null)[];
+  /** 4-bar chord root bass frequencies (changes every 8 steps) */
+  bass: readonly number[];
+  /** Soft chord stab frequencies per bar */
+  chords: readonly (readonly number[])[];
+  /** Step indices (0..15) where a soft kick/sub pulse triggers */
+  kickSteps: readonly number[];
+  /** Step indices (0..15) where a subtle hi-hat tick triggers */
+  hatSteps: readonly number[];
+  arpWave: OscillatorType;
+  filterCutoff: number;
+  noteDecay: number;
+}
+
+// 5 distinct musical ADSR patterns (ZERO continuous drone/hum)
+// Used ONLY as a clean fallback when the local MP3 files in /public/audio/ are absent
+const FALLBACK_PATTERNS: readonly SynthTrackPattern[] = [
+  // 0: DIMENSIONAL — 114 BPM Tactical Electronic (D minor)
+  {
+    bpm: 114,
+    arp: [293.66, null, 349.23, 440.0, null, 523.25, 440.0, null, 293.66, null, 392.0, 440.0, 587.33, null, 523.25, 440.0],
+    bass: [73.42, 58.27, 87.31, 65.41],
+    chords: [
+      [293.66, 349.23, 440.0],
+      [233.08, 293.66, 349.23],
+      [261.63, 349.23, 440.0],
+      [261.63, 329.63, 392.0]
+    ],
+    kickSteps: [0, 6, 8, 14],
+    hatSteps: [2, 4, 10, 12, 15],
+    arpWave: "triangle",
+    filterCutoff: 1450,
+    noteDecay: 0.22
+  },
+  // 1: LOCK IT IN — 126 BPM Agent Select Tension (F# minor)
+  {
+    bpm: 126,
+    arp: [369.99, 440.0, null, 554.37, 369.99, null, 493.88, 440.0, 369.99, 554.37, 659.25, null, 554.37, 493.88, 440.0, null],
+    bass: [92.5, 73.42, 82.41, 69.3],
+    chords: [
+      [369.99, 440.0, 554.37],
+      [293.66, 369.99, 440.0],
+      [329.63, 415.3, 493.88],
+      [277.18, 329.63, 415.3]
+    ],
+    kickSteps: [0, 3, 8, 11, 14],
+    hatSteps: [2, 6, 10, 12, 15],
+    arpWave: "sawtooth",
+    filterCutoff: 1150,
+    noteDecay: 0.16
+  },
+  // 2: NIGHTFALL — 94 BPM Dark Cinematic Broadcast (C minor)
+  {
+    bpm: 94,
+    arp: [261.63, null, null, 311.13, null, 392.0, null, 466.16, 392.0, null, 311.13, null, 293.66, null, null, 246.94],
+    bass: [65.41, 51.91, 87.31, 98.0],
+    chords: [
+      [261.63, 311.13, 392.0],
+      [207.65, 261.63, 311.13],
+      [174.61, 261.63, 349.23],
+      [196.0, 246.94, 293.66]
+    ],
+    kickSteps: [0, 8],
+    hatSteps: [4, 12],
+    arpWave: "sine",
+    filterCutoff: 950,
+    noteDecay: 0.42
+  },
+  // 3: CLIMB — 120 BPM Uplifting Open Qualifier Anthem (A minor / C major)
+  {
+    bpm: 120,
+    arp: [220.0, 261.63, 329.63, 440.0, 392.0, null, 329.63, 261.63, 349.23, 440.0, 523.25, null, 493.88, 392.0, 329.63, null],
+    bass: [110.0, 87.31, 65.41, 98.0],
+    chords: [
+      [220.0, 261.63, 329.63],
+      [174.61, 220.0, 261.63],
+      [261.63, 329.63, 392.0],
+      [196.0, 246.94, 293.66]
+    ],
+    kickSteps: [0, 4, 8, 12],
+    hatSteps: [2, 6, 10, 14],
+    arpWave: "triangle",
+    filterCutoff: 1850,
+    noteDecay: 0.24
+  },
+  // 4: VISIONS — 84 BPM Calm Ambient Rhodes/Bell (E minor)
+  {
+    bpm: 84,
+    arp: [329.63, null, null, 493.88, null, null, 392.0, null, 293.66, null, null, 392.0, null, 329.63, null, null],
+    bass: [82.41, 65.41, 98.0, 73.42],
+    chords: [
+      [164.81, 246.94, 293.66, 392.0],
+      [130.81, 196.0, 246.94, 329.63],
+      [196.0, 246.94, 293.66, 369.99],
+      [146.83, 220.0, 293.66, 369.99]
+    ],
+    kickSteps: [0, 10],
+    hatSteps: [6, 14],
+    arpWave: "sine",
+    filterCutoff: 1100,
+    noteDecay: 0.55
+  }
 ];
 
 const DUCK_MULTIPLIER = 0.4;
@@ -26,6 +123,7 @@ class BgmEngine {
   private audio: HTMLAudioElement | null = null;
   private loadedTrackIndex = -1;
   private candidateIdx = 0;
+  private loadSeq = 0;
   private failedTracks = new Set<number>();
 
   private unlocked = false;
@@ -38,12 +136,11 @@ class BgmEngine {
   private rampStartTs = 0;
   private rampFromVol = 0;
 
-  // Subtle Web Audio ambient fallback synth state
+  // Musical Web Audio ADSR fallback sequencer state
   private synthCtx: AudioContext | null = null;
   private synthMasterGain: GainNode | null = null;
-  private synthFilter: BiquadFilterNode | null = null;
-  private synthOscs: OscillatorNode[] = [];
-  private synthLfo: OscillatorNode | null = null;
+  private synthTimerId: number | null = null;
+  private synthStep = 0;
   private synthTrackIndex = -1;
   private synthActive = false;
 
@@ -69,7 +166,7 @@ class BgmEngine {
     });
 
     audio.addEventListener("error", () => {
-      this.handleAudioError();
+      this.handleAudioError(this.loadSeq);
     });
 
     this.audio = audio;
@@ -99,9 +196,10 @@ class BgmEngine {
     return Math.max(0, Math.min(1, snap.volume * duckFactor));
   }
 
-  private getCandidatesForTrack(trackIndex: number): string[] {
+  private getCandidatesForTrack(trackIndex: number): readonly string[] {
     const track = BGM_PLAYLIST[trackIndex];
     if (!track) return [];
+    if (track.candidates?.length) return track.candidates;
     return track.fallbackSrc && track.fallbackSrc !== track.src
       ? [track.src, track.fallbackSrc]
       : [track.src];
@@ -110,6 +208,8 @@ class BgmEngine {
   private loadTrack(trackIndex: number, candidateIndex = 0): void {
     if (!this.audio) return;
     const candidates = this.getCandidatesForTrack(trackIndex);
+    const seq = ++this.loadSeq;
+
     if (candidateIndex >= candidates.length) {
       this.failedTracks.add(trackIndex);
       this.loadedTrackIndex = trackIndex;
@@ -125,10 +225,15 @@ class BgmEngine {
     this.candidateIdx = candidateIndex;
     this.audio.src = candidates[candidateIndex];
     this.audio.load();
+
+    // Verify loadSeq stays tied to this load attempt
+    void seq;
   }
 
-  private handleAudioError(): void {
+  private handleAudioError(seqAtError: number): void {
+    if (seqAtError !== this.loadSeq) return;
     if (this.loadedTrackIndex < 0) return;
+
     const nextCandidate = this.candidateIdx + 1;
     const candidates = this.getCandidatesForTrack(this.loadedTrackIndex);
 
@@ -140,7 +245,7 @@ class BgmEngine {
       return;
     }
 
-    // Both primary and fallback MP3 paths failed -> switch cleanly to subtle ambient synth
+    // All MP3 candidate paths failed -> engage musical rhythmic ADSR fallback
     this.failedTracks.add(this.loadedTrackIndex);
     useAudioStore.getState().setUsingFallbackSynth(true);
     this.syncFallbackSynth(this.lastSnapshot);
@@ -153,26 +258,27 @@ class BgmEngine {
       return;
     }
 
+    const seq = this.loadSeq;
     const playPromise = this.audio.play();
     if (playPromise && typeof playPromise.catch === "function") {
       playPromise
         .then(() => {
+          if (seq !== this.loadSeq) return;
           this.unlocked = true;
           useAudioStore.getState().setUnlocked(true);
           useAudioStore.getState().setUsingFallbackSynth(false);
         })
         .catch((err: unknown) => {
+          if (seq !== this.loadSeq) return;
           const name = err instanceof DOMException ? err.name : "";
           if (name === "NotAllowedError") {
-            // Browser blocked autoplay before user gesture; re-arm unlock cleanly
             this.unlocked = false;
             this.bindGlobalUnlock();
             return;
           }
           if (name === "NotSupportedError") {
-            this.handleAudioError();
+            this.handleAudioError(seq);
           }
-          // AbortError happens naturally when switching tracks quickly — ignore silently
         });
     }
   }
@@ -188,7 +294,7 @@ class BgmEngine {
     if (immediate || typeof performance === "undefined") {
       this.currentEffectiveVol = target;
       if (this.audio) this.audio.volume = target;
-      this.updateSynthGain(target, immediate);
+      this.updateSynthGain(target, true);
       return;
     }
 
@@ -198,7 +304,6 @@ class BgmEngine {
     const step = (now: number) => {
       const elapsed = now - this.rampStartTs;
       const t = Math.min(1, elapsed / RAMP_DURATION_MS);
-      // Smooth cubic ease-out
       const eased = 1 - Math.pow(1 - t, 3);
       const nextVol = this.rampFromVol + (this.targetEffectiveVol - this.rampFromVol) * eased;
       this.currentEffectiveVol = Math.max(0, Math.min(1, nextVol));
@@ -235,6 +340,122 @@ class BgmEngine {
     return this.synthCtx;
   }
 
+  private playSynthStep(
+    ctx: AudioContext,
+    master: GainNode,
+    pattern: SynthTrackPattern,
+    globalStep: number
+  ): void {
+    const now = ctx.currentTime + 0.015;
+    const stepInBar = globalStep % 16;
+    const barIdx = Math.floor(globalStep / 16) % pattern.bass.length;
+
+    // 1. Melodic Arp / Pluck note (clean ADSR, fades to 0 — never drones)
+    const arpFreq = pattern.arp[stepInBar];
+    if (arpFreq) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const env = ctx.createGain();
+
+      osc.type = pattern.arpWave;
+      osc.frequency.setValueAtTime(arpFreq, now);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(pattern.filterCutoff * 1.4, now);
+      filter.frequency.exponentialRampToValueAtTime(
+        Math.max(220, pattern.filterCutoff * 0.45),
+        now + pattern.noteDecay
+      );
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.18, now + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + pattern.noteDecay);
+
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(master);
+
+      osc.start(now);
+      osc.stop(now + pattern.noteDecay + 0.03);
+    }
+
+    // 2. Soft chord pulse at beat 1 of each bar
+    if (stepInBar === 0) {
+      const chord = pattern.chords[barIdx] || pattern.chords[0];
+      const chordDur = Math.min(1.4, (60 / pattern.bpm) * 2.2);
+      chord.forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const filter = ctx.createBiquadFilter();
+        const env = ctx.createGain();
+
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now);
+
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(pattern.filterCutoff * 0.85, now);
+
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(0.075, now + 0.05);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + chordDur);
+
+        osc.connect(filter);
+        filter.connect(env);
+        env.connect(master);
+
+        osc.start(now);
+        osc.stop(now + chordDur + 0.04);
+      });
+    }
+
+    // 3. Rhythmic Bass / Kick pulse
+    if (pattern.kickSteps.includes(stepInBar)) {
+      const bassFreq = pattern.bass[barIdx] || 73.42;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(bassFreq * 1.5, now);
+      osc.frequency.exponentialRampToValueAtTime(bassFreq, now + 0.06);
+
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.28, now + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+      osc.connect(env);
+      env.connect(master);
+
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+
+    // 4. Subtle crisp hi-hat tick (short high-passed noise burst)
+    if (pattern.hatSteps.includes(stepInBar)) {
+      const bufSize = Math.floor(ctx.sampleRate * 0.03);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufSize);
+      }
+
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.setValueAtTime(7200, now);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.045, now);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
+
+      noise.connect(hp);
+      hp.connect(env);
+      env.connect(master);
+
+      noise.start(now);
+    }
+  }
+
   private startFallbackSynth(trackIndex: number, targetVol: number): void {
     const ctx = this.ensureSynthContext();
     if (!ctx) return;
@@ -246,58 +467,36 @@ class BgmEngine {
 
     this.stopFallbackSynth();
 
-    const chord = FALLBACK_CHORDS[trackIndex % FALLBACK_CHORDS.length] || FALLBACK_CHORDS[0];
+    const pattern = FALLBACK_PATTERNS[trackIndex % FALLBACK_PATTERNS.length] || FALLBACK_PATTERNS[0];
     const now = ctx.currentTime;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(520, now);
-    filter.Q.setValueAtTime(1.2, now);
 
     const masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, now);
-    const scaled = Math.max(0.0001, targetVol * 0.24);
-    masterGain.gain.linearRampToValueAtTime(scaled, now + 0.45);
-
-    filter.connect(masterGain);
+    const scaled = Math.max(0.0001, targetVol * 0.65);
+    masterGain.gain.linearRampToValueAtTime(scaled, now + 0.25);
     masterGain.connect(ctx.destination);
 
-    // Slow atmospheric filter breathing LFO
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    lfo.type = "sine";
-    lfo.frequency.setValueAtTime(0.09, now);
-    lfoGain.gain.setValueAtTime(160, now);
-    lfo.connect(lfoGain);
-    lfoGain.connect(filter.frequency);
-    lfo.start(now);
-
-    const oscs: OscillatorNode[] = [];
-    chord.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const voiceGain = ctx.createGain();
-      osc.type = idx === 0 ? "sine" : "triangle";
-      osc.frequency.setValueAtTime(freq, now);
-      osc.detune.setValueAtTime(idx % 2 === 0 ? -4 : 5, now);
-      voiceGain.gain.setValueAtTime(idx === 0 ? 0.34 : 0.16, now);
-      osc.connect(voiceGain);
-      voiceGain.connect(filter);
-      osc.start(now);
-      oscs.push(osc);
-    });
-
-    this.synthFilter = filter;
     this.synthMasterGain = masterGain;
-    this.synthOscs = oscs;
-    this.synthLfo = lfo;
     this.synthTrackIndex = trackIndex;
+    this.synthStep = 0;
     this.synthActive = true;
+
+    const sixteenthMs = Math.round((60 / pattern.bpm / 4) * 1000);
+
+    // Trigger first step immediately so feedback on Play/Next is instant
+    this.playSynthStep(ctx, masterGain, pattern, this.synthStep++);
+
+    this.synthTimerId = window.setInterval(() => {
+      if (!this.synthActive || !this.synthCtx || !this.synthMasterGain) return;
+      if (this.synthCtx.state === "suspended") return;
+      this.playSynthStep(this.synthCtx, this.synthMasterGain, pattern, this.synthStep++);
+    }, sixteenthMs);
   }
 
   private updateSynthGain(targetVol: number, immediate: boolean): void {
     if (!this.synthActive || !this.synthMasterGain || !this.synthCtx) return;
     const now = this.synthCtx.currentTime;
-    const scaled = Math.max(0.0001, targetVol * 0.24);
+    const scaled = Math.max(0.0001, targetVol * 0.65);
     this.synthMasterGain.gain.cancelScheduledValues(now);
     this.synthMasterGain.gain.setValueAtTime(this.synthMasterGain.gain.value, now);
     if (immediate) {
@@ -308,39 +507,21 @@ class BgmEngine {
   }
 
   private stopFallbackSynth(): void {
-    if (!this.synthActive) return;
+    if (this.synthTimerId !== null) {
+      window.clearInterval(this.synthTimerId);
+      this.synthTimerId = null;
+    }
     this.synthActive = false;
     this.synthTrackIndex = -1;
+    this.synthStep = 0;
 
-    try {
-      this.synthOscs.forEach((osc) => {
-        try {
-          osc.stop();
-          osc.disconnect();
-        } catch {
-          // noop
-        }
-      });
-      this.synthOscs = [];
-      if (this.synthLfo) {
-        try {
-          this.synthLfo.stop();
-          this.synthLfo.disconnect();
-        } catch {
-          // noop
-        }
-        this.synthLfo = null;
-      }
-      if (this.synthFilter) {
-        this.synthFilter.disconnect();
-        this.synthFilter = null;
-      }
-      if (this.synthMasterGain) {
+    if (this.synthMasterGain) {
+      try {
         this.synthMasterGain.disconnect();
-        this.synthMasterGain = null;
+      } catch {
+        // noop
       }
-    } catch {
-      // noop
+      this.synthMasterGain = null;
     }
   }
 
@@ -372,7 +553,6 @@ class BgmEngine {
       }
     }
 
-    // Handle play / pause state
     if (!snap.isPlaying || snap.volume <= 0) {
       this.rampAudioVolume(0, immediateVolume);
       if (this.audio && !this.audio.paused) {
@@ -382,7 +562,6 @@ class BgmEngine {
       return;
     }
 
-    // Smoothly ramp volume (ducking or mute transitions use smooth 350ms ramp; slider drag is immediate)
     const isDuckOrMuteChange =
       prev.duckCount !== snap.duckCount || prev.isMuted !== snap.isMuted;
     this.rampAudioVolume(targetVol, immediateVolume && !isDuckOrMuteChange);

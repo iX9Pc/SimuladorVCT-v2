@@ -6,6 +6,7 @@ export interface BgmTrack {
   artist: string;
   src: string;
   fallbackSrc: string;
+  candidates: readonly string[];
   tag: string;
   vibe: string;
 }
@@ -19,6 +20,12 @@ export const BGM_PLAYLIST: readonly BgmTrack[] = [
     artist: "VALORANT · Riot Games Music",
     src: "/audio/DIMENSIONAL.mp3",
     fallbackSrc: "/audio/dimensional.mp3",
+    candidates: [
+      "/audio/DIMENSIONAL.mp3",
+      "/audio/dimensional.mp3",
+      "/DIMENSIONAL.mp3",
+      "/dimensional.mp3"
+    ],
     tag: "Lobby / Táctico",
     vibe: "Electrónica táctica y moderna"
   },
@@ -28,6 +35,14 @@ export const BGM_PLAYLIST: readonly BgmTrack[] = [
     artist: "VALORANT · Riot Games Music",
     src: "/audio/LOCK%20IT%20IN.mp3",
     fallbackSrc: "/audio/lock-it-in.mp3",
+    candidates: [
+      "/audio/LOCK%20IT%20IN.mp3",
+      "/audio/lock-it-in.mp3",
+      "/audio/LOCK_IT_IN.mp3",
+      "/audio/lock%20it%20in.mp3",
+      "/LOCK%20IT%20IN.mp3",
+      "/lock-it-in.mp3"
+    ],
     tag: "Competitivo",
     vibe: "Tensión creciente previa a partidos y playoffs"
   },
@@ -37,6 +52,12 @@ export const BGM_PLAYLIST: readonly BgmTrack[] = [
     artist: "VALORANT · Riot Games Music",
     src: "/audio/NIGHTFALL.mp3",
     fallbackSrc: "/audio/nightfall.mp3",
+    candidates: [
+      "/audio/NIGHTFALL.mp3",
+      "/audio/nightfall.mp3",
+      "/NIGHTFALL.mp3",
+      "/nightfall.mp3"
+    ],
     tag: "Broadcast",
     vibe: "Oscura y cinematográfica de transmisión nocturna"
   },
@@ -46,6 +67,12 @@ export const BGM_PLAYLIST: readonly BgmTrack[] = [
     artist: "VALORANT · Riot Games Music",
     src: "/audio/CLIMB.mp3",
     fallbackSrc: "/audio/climb.mp3",
+    candidates: [
+      "/audio/CLIMB.mp3",
+      "/audio/climb.mp3",
+      "/CLIMB.mp3",
+      "/climb.mp3"
+    ],
     tag: "Torneo",
     vibe: "Épica y motivadora para escalar desde Open Qualifiers"
   },
@@ -55,6 +82,12 @@ export const BGM_PLAYLIST: readonly BgmTrack[] = [
     artist: "VALORANT · Riot Games Music",
     src: "/audio/VISIONS.mp3",
     fallbackSrc: "/audio/visions.mp3",
+    candidates: [
+      "/audio/VISIONS.mp3",
+      "/audio/visions.mp3",
+      "/VISIONS.mp3",
+      "/visions.mp3"
+    ],
     tag: "Ambiente",
     vibe: "Ambiental y calmada para revisar estadísticas, ofertas y entrenamientos"
   }
