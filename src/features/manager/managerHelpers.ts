@@ -38,11 +38,40 @@ import type {
   StageSchedule
 } from "./types.ts";
 
-// Inicializar pools de agentes de los Free Agents reales al cargar el módulo
+// Mapa de solo lectura con los pools de agentes de Free Agents reales (sin mutar PLAYER_AGENTS global)
+const FREE_AGENT_DEFAULT_POOLS: Record<string, string[]> = {};
 for (const fa of FREE_AGENTS_SEED) {
-  if (!PLAYER_AGENTS[fa.n] && fa.agents.length) {
-    PLAYER_AGENTS[fa.n] = [...fa.agents];
+  if (fa.agents.length) {
+    FREE_AGENT_DEFAULT_POOLS[fa.n] = [...fa.agents];
   }
+}
+
+function buildIsolatedAgentPool(
+  name: string,
+  role: string,
+  preferred?: string[],
+  learned?: string[],
+  hasFullHush = false
+): string[] {
+  const base =
+    Array.isArray(preferred) && preferred.length
+      ? preferred
+      : PLAYER_AGENTS[name]?.length
+        ? PLAYER_AGENTS[name]
+        : FREE_AGENT_DEFAULT_POOLS[name]?.length
+          ? FREE_AGENT_DEFAULT_POOLS[name]
+          : (ROLE_DEFAULT_AGENTS[getPrimaryRoleFromStr(role)] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
+  const merged: string[] = [];
+  if (hasFullHush && AGENTS.Hush) merged.push("Hush");
+  if (Array.isArray(learned)) {
+    for (const a of learned) {
+      if (AGENTS[a] && !merged.includes(a)) merged.push(a);
+    }
+  }
+  for (const a of base) {
+    if (AGENTS[a] && !merged.includes(a)) merged.push(a);
+  }
+  return merged;
 }
 
 export const clamp = (v: number, lo: number, hi: number): number =>
@@ -109,7 +138,7 @@ export function isRookiePlayer(p: ManagerPlayer): boolean {
 }
 
 export function enrichPlayer(
-  raw: Partial<ManagerPlayer> & Omit<Player, "sub"> & { sub?: number },
+  raw: Partial<ManagerPlayer> & Omit<Player, "sub"> & { sub?: number; agents?: string[] },
   isFreeAgent = false
 ): ManagerPlayer {
   const basePlayer: Player = {
@@ -132,6 +161,17 @@ export function enrichPlayer(
   const estAge =
     raw.age || clamp(24 - Math.round(gap * 0.55) + (raw.conf < 72 ? -2 : 0), 18, 28);
   const hushInit = HUSH_MASTERY[raw.n] ?? raw._hushMastery ?? 0;
+  const initialPool = buildIsolatedAgentPool(
+    raw.n,
+    raw.r,
+    Array.isArray(raw._agentPool) && raw._agentPool.length
+      ? raw._agentPool
+      : Array.isArray(raw.agents) && raw.agents.length
+        ? raw.agents
+        : undefined,
+    raw.learnedAgents,
+    hushInit >= 1.0
+  );
 
   const obj: ManagerPlayer = {
     ...basePlayer,
@@ -144,10 +184,11 @@ export function enrichPlayer(
     injuryType: "",
     plan: raw.plan || "balanced",
     learning: null,
-    learnedAgents: [],
-    learnedRoles: [],
+    learnedAgents: Array.isArray(raw.learnedAgents) ? [...raw.learnedAgents] : [],
+    learnedRoles: Array.isArray(raw.learnedRoles) ? [...raw.learnedRoles] : [],
     xp: 0,
     _hushMastery: hushInit,
+    _agentPool: initialPool,
     hushProgress: Math.round(hushInit * 100),
     deltas: { aim: 0, fd: 0, clutch: 0, entry: 0, util: 0, igl: 0, conf: 0, cons: 0 },
     seasonMaps: 0,
@@ -302,7 +343,7 @@ export function generateAcademyProspect(
         : isSent
           ? "Centinela"
           : "Flex";
-  PLAYER_AGENTS[nick] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex)
+  const prospectPool = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex)
     .slice()
     .sort(() => Math.random() - 0.5)
     .slice(0, 4);
@@ -322,6 +363,7 @@ export function generateAcademyProspect(
       pot,
       age,
       isAcademy: true,
+      _agentPool: prospectPool,
       sub: 0
     },
     true
@@ -391,7 +433,9 @@ export function getPlayerRoleDistance(player: Pick<Player, "r">, targetRole: Rol
 }
 
 export function getKnownAgentsForPlayer(p: ManagerPlayer): string[] {
-  const base = PLAYER_AGENTS[p.n] || [];
+  const base = Array.isArray(p._agentPool)
+    ? p._agentPool
+    : PLAYER_AGENTS[p.n] || FREE_AGENT_DEFAULT_POOLS[p.n] || [];
   const learned = Array.isArray(p.learnedAgents) ? p.learnedAgents : [];
   return Array.from(new Set([...learned, ...base])).filter((a) => Boolean(AGENTS[a]));
 }
@@ -423,42 +467,33 @@ export function calcLearningWeeks(
   return clamp(dist === 0 ? 1 : dist === 1 ? 2 : 4, 2, 4);
 }
 
-export function syncLearnedPoolsFromCareer(career: ManagerCareerState): void {
+export function syncLearnedPoolsFromCareer(
+  career: ManagerCareerState,
+  legacyAcademyPools?: Record<string, string[]>
+): void {
+  const hydratePlayerPool = (p: ManagerPlayer) => {
+    const preferred =
+      Array.isArray(p._agentPool) && p._agentPool.length
+        ? p._agentPool
+        : legacyAcademyPools && Array.isArray(legacyAcademyPools[p.n]) && legacyAcademyPools[p.n].length
+          ? legacyAcademyPools[p.n]
+          : undefined;
+    p._agentPool = buildIsolatedAgentPool(
+      p.n,
+      p.r,
+      preferred,
+      p.learnedAgents,
+      (p._hushMastery || 0) >= 1.0
+    );
+  };
+
   for (const cName of Object.keys(career.clubs)) {
-    career.clubs[cName].players.forEach((p) => {
-      if (!PLAYER_AGENTS[p.n]) {
-        const prim = getPrimaryRoleFromStr(p.r);
-        PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
-      }
-      if (Array.isArray(p.learnedAgents) && p.learnedAgents.length) {
-        const cur = PLAYER_AGENTS[p.n] ? PLAYER_AGENTS[p.n].slice() : [];
-        p.learnedAgents.forEach((a) => {
-          if (!cur.includes(a)) cur.unshift(a);
-        });
-        PLAYER_AGENTS[p.n] = cur;
-      }
-    });
+    career.clubs[cName].players.forEach(hydratePlayerPool);
   }
-  (career.academy || []).forEach((p) => {
-    if (!PLAYER_AGENTS[p.n]) {
-      const prim = getPrimaryRoleFromStr(p.r);
-      PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
-    }
-  });
-  (career.scoutedPool || []).forEach((sp) => {
-    const p = sp.player;
-    if (!PLAYER_AGENTS[p.n]) {
-      const prim = getPrimaryRoleFromStr(p.r);
-      PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
-    }
-  });
-  (career.rookieDraft?.prospects || []).forEach((rp) => {
-    const p = rp.player;
-    if (!PLAYER_AGENTS[p.n]) {
-      const prim = getPrimaryRoleFromStr(p.r);
-      PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
-    }
-  });
+  (career.freeAgents || []).forEach(hydratePlayerPool);
+  (career.academy || []).forEach(hydratePlayerPool);
+  (career.scoutedPool || []).forEach((sp) => hydratePlayerPool(sp.player));
+  (career.rookieDraft?.prospects || []).forEach((rp) => hydratePlayerPool(rp.player));
 }
 
 export function calcManagerReputation(career: ManagerCareerState | null): number {

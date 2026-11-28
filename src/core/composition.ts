@@ -224,7 +224,8 @@ export function draftTeamComp(teamObj: TeamInput, mapName: MapName): TeamCompDra
       const forcedAg = customMap[p.n];
       if (forcedAg && AGENTS[forcedAg] && !used.has(forcedAg)) {
         const agObj = AGENTS[forcedAg];
-        const sigList = (PLAYER_AGENTS[p.n] || []).filter((a) => Boolean(AGENTS[a]));
+        const rawSig = Array.isArray(p._agentPool) ? p._agentPool : PLAYER_AGENTS[p.n] || [];
+        const sigList = rawSig.filter((a) => Boolean(AGENTS[a]));
         used.add(forcedAg);
         roleCount[agObj.role] = (roleCount[agObj.role] || 0) + 1;
         if (agObj.smokeType === "pure") hasPureSmoker = true;
@@ -256,7 +257,8 @@ export function draftTeamComp(teamObj: TeamInput, mapName: MapName): TeamCompDra
     .sort((a, b) => a.prio - b.prio);
 
   priorityOrder.forEach(({ p, origIdx, pr }) => {
-    const sigList = (PLAYER_AGENTS[p.n] || []).filter((a) => Boolean(AGENTS[a]));
+    const rawSig = Array.isArray(p._agentPool) ? p._agentPool : PLAYER_AGENTS[p.n] || [];
+    const sigList = rawSig.filter((a) => Boolean(AGENTS[a]));
     const candidates = getPlayerAgents(p);
     let bestAg = candidates[0] || "Omen";
     let bestScore = -Infinity;

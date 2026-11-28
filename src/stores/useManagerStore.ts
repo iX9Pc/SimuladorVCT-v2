@@ -2,7 +2,6 @@ import { create } from "zustand";
 import {
   ALL_MAPS,
   DEFAULT_ACTIVE_MAPS,
-  PLAYER_AGENTS,
   ROLE_DEFAULT_AGENTS,
   STORAGE_KEYS,
   generateCoachTimeoutPrompt,
@@ -101,6 +100,7 @@ import {
   getClubPersonality,
   getClubRequiredRep,
   getDiffCfg,
+  getKnownAgentsForPlayer,
   getMarketCfg,
   getMatchesForWeek,
   isRookiePlayer,
@@ -194,9 +194,6 @@ function loadInitialCareer(): ManagerCareerState | null {
     if (!parsed?.userTeam || !parsed?.clubs?.[parsed.userTeam]) return null;
     const migrated = migrateCareerState(parsed);
     syncLearnedPoolsFromCareer(migrated);
-    if (migrated.activeMapPool?.length === 7) {
-      useDbStore.getState().setActiveMapPool(migrated.activeMapPool);
-    }
     return migrated;
   } catch {
     return null;
@@ -465,8 +462,9 @@ function grantPlayerProgression(
     p.hushProgress = clamp((p.hushProgress || 0) + gain, 0, 100);
     if (p.hushProgress >= 100 && p._hushMastery < 1.0) {
       p._hushMastery = 1.0;
-      const curPool = PLAYER_AGENTS[p.n] || [];
-      if (!curPool.includes("Hush")) PLAYER_AGENTS[p.n] = ["Hush", ...curPool];
+      const curPool = getKnownAgentsForPlayer(p);
+      if (!curPool.includes("Hush")) p._agentPool = ["Hush", ...curPool];
+      if (!p.learnedAgents.includes("Hush")) p.learnedAgents.unshift("Hush");
       if (isUser) {
         addInbox(
           M,
@@ -530,8 +528,8 @@ function advancePlayerLearning(M: ManagerCareerState, p: ManagerPlayer, club: Ma
 
   if (type === "agent") {
     if (!p.learnedAgents.includes(target)) p.learnedAgents.unshift(target);
-    const cur = PLAYER_AGENTS[p.n] ? PLAYER_AGENTS[p.n].slice() : [];
-    if (!cur.includes(target)) PLAYER_AGENTS[p.n] = [target, ...cur];
+    const cur = getKnownAgentsForPlayer(p);
+    p._agentPool = cur.includes(target) ? cur : [target, ...cur];
     if (target === "Hush") {
       p._hushMastery = 1.0;
       p.hushProgress = 100;
@@ -555,7 +553,7 @@ function advancePlayerLearning(M: ManagerCareerState, p: ManagerPlayer, club: Ma
       }
     } else {
       if (primary.toLowerCase() !== target.toLowerCase()) p.r = `${primary}/${target}`;
-      const cur = PLAYER_AGENTS[p.n] ? PLAYER_AGENTS[p.n].slice() : [];
+      const cur = getKnownAgentsForPlayer(p);
       const starterAgents = (
         ROLE_DEFAULT_AGENTS[target as keyof typeof ROLE_DEFAULT_AGENTS] || []
       ).slice(0, 2);
@@ -563,7 +561,7 @@ function advancePlayerLearning(M: ManagerCareerState, p: ManagerPlayer, club: Ma
         if (!cur.includes(a)) cur.push(a);
         if (!p.learnedAgents.includes(a)) p.learnedAgents.push(a);
       });
-      PLAYER_AGENTS[p.n] = cur;
+      p._agentPool = cur;
       const roleStatKey: DeltaStatKey =
         target === "Duelista"
           ? "entry"
@@ -2888,7 +2886,6 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       M.academy = generateAcademyBatch(12, teamName, M, db.teams, db.academies, db.teamMeta);
       M.rookieDraft = generateAnnualRookieDraft(M, db.teams, db.academies, db.teamMeta);
-      db.setActiveMapPool(M.activeMapPool);
 
       pushNewsDraft(
         M,
@@ -2985,7 +2982,6 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
               }
             : rotateActiveMapPool(M.activeMapPool, 2);
         M.activeMapPool = rot.activePool;
-        useDbStore.getState().setActiveMapPool(rot.activePool);
         pushNewsDraft(
           M,
           buildMapPoolNews({
@@ -3605,7 +3601,6 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       }
       if (M.activeMapPool.length >= 7) M.activeMapPool.shift();
       M.activeMapPool.push(mapName);
-      useDbStore.getState().setActiveMapPool(M.activeMapPool);
       const nextTac = M.activeMapPool.includes(get().tacticsMap)
         ? get().tacticsMap
         : M.activeMapPool[0];
@@ -3618,7 +3613,6 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const M = cloneCareer(cur);
       const rot = rotateActiveMapPool(M.activeMapPool, 2);
       M.activeMapPool = rot.activePool;
-      useDbStore.getState().setActiveMapPool(rot.activePool);
       pushNewsDraft(
         M,
         buildMapPoolNews({
@@ -4459,17 +4453,23 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const academyAgentPools: Record<string, string[]> = {};
       for (const c of Object.keys(M.clubs)) {
         M.clubs[c].players.forEach((p) => {
-          if (p.isAcademy && PLAYER_AGENTS[p.n]) academyAgentPools[p.n] = PLAYER_AGENTS[p.n];
+          if (p.isAcademy) {
+            const pool = getKnownAgentsForPlayer(p);
+            if (pool.length) academyAgentPools[p.n] = pool;
+          }
         });
       }
       M.academy.forEach((p) => {
-        if (PLAYER_AGENTS[p.n]) academyAgentPools[p.n] = PLAYER_AGENTS[p.n];
+        const pool = getKnownAgentsForPlayer(p);
+        if (pool.length) academyAgentPools[p.n] = pool;
       });
       (M.scoutedPool || []).forEach((sp) => {
-        if (PLAYER_AGENTS[sp.player.n]) academyAgentPools[sp.player.n] = PLAYER_AGENTS[sp.player.n];
+        const pool = getKnownAgentsForPlayer(sp.player);
+        if (pool.length) academyAgentPools[sp.player.n] = pool;
       });
       (M.rookieDraft?.prospects || []).forEach((rp) => {
-        if (PLAYER_AGENTS[rp.player.n]) academyAgentPools[rp.player.n] = PLAYER_AGENTS[rp.player.n];
+        const pool = getKnownAgentsForPlayer(rp.player);
+        if (pool.length) academyAgentPools[rp.player.n] = pool;
       });
 
       const payload: ManagerSaveV3Payload = {
@@ -4505,12 +4505,12 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       if (!careerData?.userTeam || !careerData?.clubs?.[careerData.userTeam]) {
         return { ok: false, err: "El archivo no corresponde a una partida válida de VCT Manager." };
       }
-      if (parsed.academyAgentPools && typeof parsed.academyAgentPools === "object") {
-        Object.assign(PLAYER_AGENTS, parsed.academyAgentPools);
-      }
+      const legacyPools =
+        parsed.academyAgentPools && typeof parsed.academyAgentPools === "object"
+          ? parsed.academyAgentPools
+          : undefined;
       const migrated = migrateCareerState(careerData as ManagerCareerState);
-      syncLearnedPoolsFromCareer(migrated);
-      useDbStore.getState().setActiveMapPool(migrated.activeMapPool);
+      syncLearnedPoolsFromCareer(migrated, legacyPools);
 
       commit(migrated, {
         activeTab: "hub",
@@ -4811,14 +4811,19 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       let userName = cur?.userTeam || Object.keys(db.teams)[0];
       let userPlayers = cur
-        ? cur.clubs[userName].players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).slice(0, 5)
-        : db.teams[userName].slice(0, 5);
+        ? cur.clubs[userName].players
+            .filter((p) => !p.sub && !(p.injuredWeeks > 0))
+            .slice(0, 5)
+            .map((p) => ({ ...p }))
+        : db.teams[userName].slice(0, 5).map((p) => ({ ...p }));
       if (userPlayers.length < 5 && db.teams[userName]) {
-        userPlayers = db.teams[userName].slice(0, 5);
+        userPlayers = db.teams[userName].slice(0, 5).map((p) => ({ ...p }));
       }
       const userCoach = cur
-        ? cur.clubs[userName].coach
-        : db.coaches[userName] || { n: "Head Coach", macro: 86, micro: 85, adapt: 87, dev: 84, disc: 84 };
+        ? { ...cur.clubs[userName].coach }
+        : db.coaches[userName]
+          ? { ...db.coaches[userName] }
+          : { n: "Head Coach", macro: 86, micro: 85, adapt: 87, dev: 84, disc: 84 };
 
       // Pick strongest rival team from DB for epic challenge tension
       const allTeams = Object.keys(db.teams).filter((t) => t !== userName);
@@ -4828,9 +4833,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         return ob - oa;
       });
       const oppName = rankedOpp[Math.floor(Math.random() * Math.min(4, rankedOpp.length))] || allTeams[0];
-      const oppPlayers = db.teams[oppName].slice(0, 5);
-      const oppCoach = db.coaches[oppName] || { n: "Rival Coach", macro: 88, micro: 86, adapt: 88, dev: 85, disc: 85 };
-      const pool = cur?.activeMapPool?.length === 7 ? cur.activeMapPool : DEFAULT_ACTIVE_MAPS;
+      const oppPlayers = db.teams[oppName].slice(0, 5).map((p) => ({ ...p }));
+      const oppCoach = db.coaches[oppName]
+        ? { ...db.coaches[oppName] }
+        : { n: "Rival Coach", macro: 88, micro: 86, adapt: 88, dev: 85, disc: 85 };
+      const pool = cur?.activeMapPool?.length === 7 ? [...cur.activeMapPool] : [...DEFAULT_ACTIVE_MAPS];
 
       const series = buildMatchChallengeSeries(
         ch,

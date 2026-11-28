@@ -272,8 +272,9 @@ export function getPrimaryRoleFromStr(roleStr?: string): RoleName {
   return parsePlayerRoles(roleStr).primary;
 }
 
-export function getPlayerAgents(player: Pick<Player, "n" | "r">): string[] {
-  const sig = (PLAYER_AGENTS[player.n] || []).filter((a) => Boolean(AGENTS[a]));
+export function getPlayerAgents(player: Pick<Player, "n" | "r" | "_agentPool">): string[] {
+  const rawSig = Array.isArray(player._agentPool) ? player._agentPool : PLAYER_AGENTS[player.n] || [];
+  const sig = rawSig.filter((a) => Boolean(AGENTS[a]));
   const primary = getPrimaryRoleFromStr(player.r);
   const base = ROLE_DEFAULT_AGENTS[primary] || ROLE_DEFAULT_AGENTS.Flex;
   const merged = [...sig];

@@ -40,6 +40,8 @@ export interface Player {
   _mgrMod?: number;
   /** Maestría aprendida de Hush en Modo Manager (0 a 1) */
   _hushMastery?: number;
+  /** Pool de agentes específico de este jugador en Modo Manager (aislado de PLAYER_AGENTS global) */
+  _agentPool?: string[];
 }
 
 export interface Coach {
