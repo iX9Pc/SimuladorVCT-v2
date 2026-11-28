@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Lock,
   MapPin,
-  Newspaper,
   Search,
   Trophy
 } from "lucide-react";
@@ -27,7 +26,8 @@ import {
   checkResidencyCompliance,
   fmtMoney
 } from "./legendHelpers.ts";
-import type { LegendNewsItem, LegendPhaseOutcome } from "./types.ts";
+import { normalizeLegendNewsItem } from "./legendNewsEngine.ts";
+import type { LegendNewsCategory, LegendPhaseOutcome } from "./types.ts";
 
 function phaseStatusMeta(status: LegendPhaseOutcome["status"]): { label: string; cls: string } {
   switch (status) {
@@ -492,9 +492,108 @@ export function OffersTab() {
   );
 }
 
+export function LegendNewsTab() {
+  const career = useLegendStore((s) => s.career);
+  const [catFilter, setCatFilter] = useState<"ALL" | LegendNewsCategory>("ALL");
+
+  const normalizedNews = useMemo(() => {
+    if (!career) return [];
+    return (career.news || []).map((n) =>
+      normalizeLegendNewsItem(n, career.club.name, career.season)
+    );
+  }, [career]);
+
+  if (!career) return null;
+
+  const list = normalizedNews.filter((n) => catFilter === "ALL" || n.cat === catFilter);
+
+  const filterButtons: Array<{ id: "ALL" | LegendNewsCategory; label: string }> = [
+    { id: "ALL", label: `TODOS (${normalizedNews.length})` },
+    { id: "RUMOR", label: "RUMORES" },
+    { id: "UPSET", label: "UPSETS" },
+    { id: "DRAMA", label: "DRAMA" },
+    { id: "OFICIAL", label: "OFICIAL" }
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* Broadcast Filter Bar + Active Map Pool (Manager Parity) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filterButtons.map((btn) => {
+            const active = catFilter === btn.id;
+            return (
+              <button
+                key={btn.id}
+                type="button"
+                onClick={() => setCatFilter(btn.id)}
+                className={`rounded-md border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? "border-ink bg-ink text-canvas"
+                    : "border-line-strong bg-canvas text-ink-secondary hover:border-vct/50 hover:text-ink"
+                }`}
+              >
+                {btn.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="font-mono text-[11px] text-ink-muted">
+          MAP POOL ACTIVO (T{career.season}):{" "}
+          <strong className="text-ink">{career.activeMapPool.join(" · ")}</strong>
+        </div>
+      </div>
+
+      {/* 4-Column Editorial News Grid */}
+      <div className="news-grid">
+        {list.length ? (
+          list.map((n) => (
+            <article
+              key={n.id}
+              className={`news-card ${n.hot ? "is-hot" : ""}`}
+            >
+              <div className="news-head">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>{n.cat}</span>
+                  <span className="news-source font-mono uppercase tracking-wider truncate">
+                    {n.source}
+                  </span>
+                </div>
+                <span className="font-mono text-[10.5px] text-ink-muted whitespace-nowrap shrink-0">
+                  T{n.season} · {n.phaseLabel}
+                </span>
+              </div>
+
+              <h3>{n.headline}</h3>
+              <p>{n.body}</p>
+
+              {n.quote && <blockquote className="news-quote">{n.quote}</blockquote>}
+
+              {n.teams && n.teams.length > 0 && (
+                <div className="news-teams mt-auto pt-1">
+                  {n.teams.map((teamName) => (
+                    <span key={`${n.id}-${teamName}`} className="news-team-pill">
+                      <TeamLogo teamName={teamName} className="news-team-logo" />
+                      <span>{teamName}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))
+        ) : (
+          <div className="col-span-full rounded-lg border border-line bg-surface px-6 py-10 text-center font-mono text-xs text-ink-muted">
+            No hay noticias en esta categoría todavía. Avanza tu siguiente partido o semana competitiva para recibir cobertura del circuito VCT {career.season}.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function LegacyTab() {
   const career = useLegendStore((s) => s.career);
-  const [newsFilter, setNewsFilter] = useState<LegendNewsItem["tag"] | "ALL">("ALL");
 
   if (!career) return null;
   const p = career.player;
@@ -502,9 +601,6 @@ export function LegacyTab() {
   const avgRating = p.careerMaps > 0 ? (p.careerRatingSum / p.careerMaps).toFixed(2) : "—";
   const avgAcs = p.careerMaps > 0 ? Math.round(p.careerAcsSum / p.careerMaps) : 0;
   const kd = p.careerMaps > 0 ? (p.careerKills / Math.max(1, p.careerDeaths)).toFixed(2) : "—";
-
-  const filteredNews =
-    newsFilter === "ALL" ? career.news : career.news.filter((n) => n.tag === newsFilter);
 
   return (
     <div className="space-y-6">
@@ -692,49 +788,6 @@ export function LegacyTab() {
               </div>
             ))}
           </div>
-        </div>
-      </div>
-
-      {/* News & Social Feed */}
-      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-          <div className="flex items-center gap-2">
-            <Newspaper className="h-4 w-4 text-vct" />
-            <h3 className="font-display-vct text-xl font-bold text-ink">
-              Noticias & Redes ({career.news.length})
-            </h3>
-          </div>
-          <div className="flex flex-wrap items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
-            {(["ALL", "OFICIAL", "PLAY-INS", "TROFEO", "FICHAJE", "SCOUTING", "DRAMA"] as const).map(
-              (tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setNewsFilter(tag)}
-                  className={`rounded px-2 py-1 font-mono text-[10.5px] transition-colors cursor-pointer ${
-                    newsFilter === tag
-                      ? "bg-elevated text-ink font-semibold"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {tag === "ALL" ? "Todas" : tag}
-                </button>
-              )
-            )}
-          </div>
-        </div>
-
-        <div className="divide-y divide-line">
-          {filteredNews.map((item) => (
-            <div key={item.id} className="py-3 space-y-1">
-              <div className="font-mono text-[11px] text-ink-muted">
-                <span className="font-semibold text-vct">{item.tag}</span> · T{item.season} ·{" "}
-                {item.phaseLabel}
-              </div>
-              <div className="text-sm font-semibold text-ink">{item.headline}</div>
-              <p className="text-xs text-ink-secondary leading-relaxed">{item.body}</p>
-            </div>
-          ))}
         </div>
       </div>
     </div>

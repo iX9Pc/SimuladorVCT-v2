@@ -1,7 +1,9 @@
 import { ArrowLeft, FileJson, MessageSquare, Moon, Share2, Sun, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import { BgmControls } from "../../components/BgmControls.tsx";
 import { ErrorBoundary } from "../../components/ErrorBoundary.tsx";
+import { LegalFooter } from "../../components/LegalFooter.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
 import { FeedbackBoard } from "../feedback/FeedbackBoard.tsx";
@@ -219,6 +221,8 @@ export function ManagerPage() {
               <span className="sm:hidden">Simulador</span>
             </button>
 
+            <BgmControls />
+
             <button
               type="button"
               onClick={toggleSfx}
@@ -404,6 +408,8 @@ export function ManagerPage() {
           </section>
         )}
       </main>
+
+      <LegalFooter />
 
       {profileModalOpen && M && (
         <ManagerProfileModal

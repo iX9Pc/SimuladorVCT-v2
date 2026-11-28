@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import { BgmControls } from "../../components/BgmControls.tsx";
+import { LegalFooter } from "../../components/LegalFooter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
@@ -28,7 +30,7 @@ import {
   getPhaseMeta
 } from "./legendHelpers.ts";
 import { ProfileTab, WeekTab } from "./LegendTabsMain.tsx";
-import { CircuitTab, LegacyTab, OffersTab } from "./LegendTabsWorld.tsx";
+import { CircuitTab, LegacyTab, LegendNewsTab, OffersTab } from "./LegendTabsWorld.tsx";
 import type { LegendTabId } from "./types.ts";
 
 export function LegendPage() {
@@ -108,7 +110,8 @@ export function LegendPage() {
           id: "offers",
           label: `Ofertas & Contratos${career.offers.length > 0 ? ` (${career.offers.length})` : ""}`
         },
-        { id: "legacy", label: "Legado & Noticias" }
+        { id: "news", label: `Noticias (${career.news.length})` },
+        { id: "legacy", label: "Legado & Finanzas" }
       ]
     : [];
 
@@ -122,6 +125,8 @@ export function LegendPage() {
         return <CircuitTab />;
       case "offers":
         return <OffersTab />;
+      case "news":
+        return <LegendNewsTab />;
       case "legacy":
         return <LegacyTab />;
     }
@@ -186,6 +191,8 @@ export function LegendPage() {
               <span className="hidden sm:inline">Simulador Principal</span>
               <span className="sm:hidden">Simulador</span>
             </button>
+
+            <BgmControls />
 
             <button
               type="button"
@@ -360,6 +367,8 @@ export function LegendPage() {
           )
         )}
       </main>
+
+      <LegalFooter />
 
       <LegendSaveModal
         open={saveModalOpen}
