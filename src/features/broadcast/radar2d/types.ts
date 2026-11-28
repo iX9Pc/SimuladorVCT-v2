@@ -38,6 +38,36 @@ export interface WallSegment {
   y2: number;
 }
 
+export type DoorState = "CLOSED" | "OPENING" | "OPEN" | "CLOSING";
+
+export interface NavDoor {
+  id: string;
+  label: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  cx: number;
+  cy: number;
+  halfLen: number;
+  baseAngle: number;
+  nx: number;
+  ny: number;
+}
+
+export interface DoorSnapshot {
+  id: string;
+  label: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  cx: number;
+  cy: number;
+  openProgress: number; // 0 = closed, 1 = rotated 90° open
+  state: DoorState;
+}
+
 export interface HoldSpot {
   pt: Point2D;
   lookAngle: number;
@@ -60,6 +90,7 @@ export interface NavMesh {
   wallDist: Int16Array;
   losBlock: Uint8Array;
   wallSegments: WallSegment[];
+  doors: NavDoor[];
   sites: NavSite[];
   atkPt: Point2D;
   defPt: Point2D;
@@ -175,7 +206,8 @@ export type DebugLogKind =
   | "STUCK"
   | "GUARD"
   | "PHASE"
-  | "ROTATE";
+  | "ROTATE"
+  | "DOOR";
 
 export interface DebugLogEntry {
   t: number;
@@ -195,6 +227,7 @@ export interface SimFrame {
   phase: RoundPhase;
   actors: Record<string, ActorSnapshot>;
   losPairs: LosPair[];
+  doors?: DoorSnapshot[];
   spikePos: Point2D;
   spikePlanted: boolean;
   spikeDefused: boolean;

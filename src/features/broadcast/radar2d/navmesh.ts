@@ -2,12 +2,149 @@ import { GRID, LOS_GRID } from "./types.ts";
 import type {
   HoldSpot,
   MapAssetEntry,
+  NavDoor,
   NavMesh,
   NavSite,
   Point2D,
   RadarUtility,
   WallSegment
 } from "./types.ts";
+
+export const DOOR_LOS_OPEN_THRESHOLD = 0.35;
+export const DOOR_PASS_OPEN_THRESHOLD = 0.45;
+const DOOR_END_PAD = 0.4; // Extends blocking segment slightly into adjacent walls to guarantee zero corner leaks
+
+interface DoorSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+function getPaddedDoorEndpoints(door: DoorSegment, pad = DOOR_END_PAD): [number, number, number, number] {
+  const dx = door.x2 - door.x1;
+  const dy = door.y2 - door.y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-5) return [door.x1, door.y1, door.x2, door.y2];
+  const ux = dx / len;
+  const uy = dy / len;
+  return [door.x1 - ux * pad, door.y1 - uy * pad, door.x2 + ux * pad, door.y2 + uy * pad];
+}
+
+/**
+ * Checks whether line segment AB intersects line segment CD (including touching endpoints).
+ */
+export function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): boolean {
+  const rX = bx - ax;
+  const rY = by - ay;
+  const sX = dx - cx;
+  const sY = dy - cy;
+  const denom = rX * sY - rY * sX;
+  const qpx = cx - ax;
+  const qpy = cy - ay;
+
+  if (Math.abs(denom) < 1e-7) {
+    // Collinear check
+    const cross = qpx * rY - qpy * rX;
+    if (Math.abs(cross) > 1e-4) return false;
+    const rr = rX * rX + rY * rY;
+    if (rr < 1e-7) return false;
+    const t0 = (qpx * rX + qpy * rY) / rr;
+    const t1 = ((dx - ax) * rX + (dy - ay) * rY) / rr;
+    return Math.max(Math.min(t0, t1), 0) <= Math.min(Math.max(t0, t1), 1);
+  }
+
+  const t = (qpx * sY - qpy * sX) / denom;
+  const u = (qpx * rY - qpy * rX) / denom;
+  return t >= -1e-4 && t <= 1 + 1e-4 && u >= -1e-4 && u <= 1 + 1e-4;
+}
+
+/**
+ * Shortest Euclidean distance from point (px, py) to line segment (x1, y1)-(x2, y2).
+ */
+export function pointToSegmentDist(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-7) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2));
+  const cx = x1 + t * dx;
+  const cy = y1 + t * dy;
+  return Math.hypot(px - cx, py - cy);
+}
+
+/**
+ * Ray-segment intersection distance along unit direction (ux, uy) from (x0, y0).
+ */
+export function raySegmentDistance(
+  x0: number,
+  y0: number,
+  ux: number,
+  uy: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number | null {
+  const sx = x2 - x1;
+  const sy = y2 - y1;
+  const denom = ux * sy - uy * sx;
+  if (Math.abs(denom) < 1e-7) return null;
+  const qpx = x1 - x0;
+  const qpy = y1 - y0;
+  const t = (qpx * sy - qpy * sx) / denom;
+  const u = (qpx * uy - qpy * ux) / denom;
+  if (t >= 0 && u >= -1e-4 && u <= 1 + 1e-4) {
+    return t;
+  }
+  return null;
+}
+
+/**
+ * Canonical unrotated UV endpoints for dynamic rotating doors per map.
+ * Lotus:
+ *  - C Door (Link B–C): vertical revolving stone door between B Main/C Link and C Mound/Main
+ *  - A Door (A Tree): horizontal revolving stone door between A Tree and A Main/Rubble
+ */
+const MAP_DOOR_DEFS: Record<
+  string,
+  ReadonlyArray<{ id: string; label: string; u1: number; v1: number; u2: number; v2: number }>
+> = {
+  lotus: [
+    {
+      id: "LOTUS_C_DOOR",
+      label: "Puerta C (Link B-C)",
+      u1: 32.15 / GRID,
+      v1: 52.15 / GRID,
+      u2: 32.15 / GRID,
+      v2: 56.95 / GRID
+    },
+    {
+      id: "LOTUS_A_DOOR",
+      label: "Puerta A (Árbol)",
+      u1: 77.15 / GRID,
+      v1: 49.2 / GRID,
+      u2: 81.85 / GRID,
+      v2: 49.2 / GRID
+    }
+  ]
+};
 
 interface ApiCallout {
   regionName?: string;
@@ -198,7 +335,8 @@ export function hasLineOfSight(
   x1: number,
   y1: number,
   minWallDist = 1,
-  activeSmokes?: RadarUtility[]
+  activeSmokes?: RadarUtility[],
+  blockingDoors?: ReadonlyArray<DoorSegment>
 ): boolean {
   if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) {
     return false;
@@ -208,6 +346,16 @@ export function hasLineOfSight(
   const dy = y1 - y0;
   const totalDist = Math.hypot(dx, dy);
   if (totalDist < 0.05) return true;
+
+  // 0. Closed dynamic door occlusion check (e.g., Lotus revolving stone doors)
+  if (blockingDoors && blockingDoors.length > 0) {
+    for (let i = 0; i < blockingDoors.length; i++) {
+      const [px1, py1, px2, py2] = getPaddedDoorEndpoints(blockingDoors[i]);
+      if (segmentsIntersect(x0, y0, x1, y1, px1, py1, px2, py2)) {
+        return false;
+      }
+    }
+  }
 
   // 1. Smoke cloud occlusion check (ray-circle intersection)
   if (activeSmokes && activeSmokes.length > 0) {
@@ -316,11 +464,23 @@ export function raycastDistance(
   y0: number,
   angle: number,
   maxDist: number,
-  activeSmokes?: RadarUtility[]
+  activeSmokes?: RadarUtility[],
+  blockingDoors?: ReadonlyArray<DoorSegment>
 ): number {
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
   let limit = maxDist;
+
+  // Closed dynamic doors clip raycasts identically to solid walls
+  if (blockingDoors && blockingDoors.length > 0) {
+    for (let i = 0; i < blockingDoors.length; i++) {
+      const [px1, py1, px2, py2] = getPaddedDoorEndpoints(blockingDoors[i]);
+      const hitD = raySegmentDistance(x0, y0, ux, uy, px1, py1, px2, py2);
+      if (hitD !== null && hitD < limit) {
+        limit = hitD;
+      }
+    }
+  }
 
   if (activeSmokes && activeSmokes.length > 0) {
     for (let i = 0; i < activeSmokes.length; i++) {
@@ -428,7 +588,7 @@ function computeTacticalLookAngle(
   targetBias: Point2D
 ): number {
   const baseAngle = Math.atan2(targetBias[1] - pt[1], targetBias[0] - pt[0]);
-  if (hasLineOfSight(nav, pt[0], pt[1], targetBias[0], targetBias[1], 1)) {
+  if (hasLineOfSight(nav, pt[0], pt[1], targetBias[0], targetBias[1], 1, undefined, nav.doors)) {
     return baseAngle;
   }
   // Probe angles around baseAngle to align with the clearest corridor
@@ -436,7 +596,7 @@ function computeTacticalLookAngle(
   let bestScore = -1e9;
   for (let i = -8; i <= 8; i++) {
     const a = baseAngle + i * (Math.PI / 18);
-    const d = raycastDistance(nav, pt[0], pt[1], a, 28);
+    const d = raycastDistance(nav, pt[0], pt[1], a, 28, undefined, nav.doors);
     const alignBonus = Math.cos(i * (Math.PI / 18)) * 6;
     const score = d + alignBonus;
     if (score > bestScore) {
@@ -472,9 +632,18 @@ function buildTacticalSpots(
       if (!nav.walk[idx] || nav.wallDist[idx] < 2) continue;
       const d = Math.hypot(x - anchor[0], y - anchor[1]);
       if (d < minRad || d > maxRad) continue;
-      const hasDirectLos = hasLineOfSight(nav, x + 0.5, y + 0.5, watchTarget[0], watchTarget[1], 1);
+      const hasDirectLos = hasLineOfSight(
+        nav,
+        x + 0.5,
+        y + 0.5,
+        watchTarget[0],
+        watchTarget[1],
+        1,
+        undefined,
+        nav.doors
+      );
       const lookAngle = computeTacticalLookAngle(nav, [x + 0.5, y + 0.5], watchTarget);
-      const sightLen = raycastDistance(nav, x + 0.5, y + 0.5, lookAngle, 26);
+      const sightLen = raycastDistance(nav, x + 0.5, y + 0.5, lookAngle, 26, undefined, nav.doors);
       const coverBonus = nav.wallDist[idx] <= 3 ? 6 : 1;
       const score = (hasDirectLos ? 18 : 0) + coverBonus + Math.min(14, sightLen * 0.6) - d * 0.25;
       candidates.push({ pt: [x + 0.5, y + 0.5], score, lookAngle });
@@ -659,7 +828,8 @@ export function astarPath(nav: NavMesh, startPt: Point2D, endPt: Point2D): Point
 function buildNavFromImage(
   im: HTMLImageElement,
   rotSteps: number,
-  apiMeta: ApiMapMeta | null
+  apiMeta: ApiMapMeta | null,
+  mapKey = ""
 ): NavMesh | null {
   // Rasterize at 512x512 and OR-fold each 2x2 block into 256x256 (LOS_GRID) so even
   // thin 2-3px walls, doorway frames, and white site pillars/boxes remain 100% watertight.
@@ -959,12 +1129,43 @@ function buildNavFromImage(
     rawSites.push({ id: "A", pt: snap(GRID * 0.78, GRID * 0.36, 2) });
   }
 
+  // Build rotated dynamic doors (e.g., Lotus revolving stone doors at A Tree & C Link)
+  const rawDoorDefs = MAP_DOOR_DEFS[mapKey.toLowerCase()] || [];
+  const doors: NavDoor[] = rawDoorDefs.map((d) => {
+    const [ru1, rv1] = rotateUV(d.u1, d.v1, rotSteps);
+    const [ru2, rv2] = rotateUV(d.u2, d.v2, rotSteps);
+    const x1 = ru1 * GRID;
+    const y1 = rv1 * GRID;
+    const x2 = ru2 * GRID;
+    const y2 = rv2 * GRID;
+    const cx = (x1 + x2) / 2;
+    const cy = (y1 + y2) / 2;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.max(0.1, Math.hypot(dx, dy));
+    return {
+      id: d.id,
+      label: d.label,
+      x1,
+      y1,
+      x2,
+      y2,
+      cx,
+      cy,
+      halfLen: len / 2,
+      baseAngle: Math.atan2(dy, dx),
+      nx: -dy / len,
+      ny: dx / len
+    };
+  });
+
   // Build temporary NavMesh shell to compute LOS-verified HoldSpots & Post-Plant Spots
   const baseNav: NavMesh = {
     walk,
     wallDist,
     losBlock,
     wallSegments,
+    doors,
     sites: [],
     atkPt: finalAtk,
     defPt: finalDef,
@@ -1075,7 +1276,7 @@ export function subscribeMapAsset(
     im.onload = () => {
       entry.img = im;
       entry.rotSteps = rotSteps;
-      entry.nav = buildNavFromImage(im, rotSteps, meta);
+      entry.nav = buildNavFromImage(im, rotSteps, meta, key);
       entry.ready = true;
       notify();
     };

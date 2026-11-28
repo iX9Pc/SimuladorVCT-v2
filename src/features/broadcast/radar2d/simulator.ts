@@ -1,5 +1,13 @@
 import type { EconType, MatchResult, RoleName, RoundResult } from "../../../core/index.ts";
-import { astarPath, hasLineOfSight, isWalkable } from "./navmesh.ts";
+import {
+  astarPath,
+  DOOR_LOS_OPEN_THRESHOLD,
+  DOOR_PASS_OPEN_THRESHOLD,
+  hasLineOfSight,
+  isWalkable,
+  pointToSegmentDist,
+  segmentsIntersect
+} from "./navmesh.ts";
 import {
   DT,
   ENGAGE_SPEED,
@@ -15,7 +23,10 @@ import type {
   BulletTrace,
   DebugLogEntry,
   DebugLogKind,
+  DoorSnapshot,
+  DoorState,
   LosPair,
+  NavDoor,
   NavMesh,
   NavSite,
   Point2D,
@@ -272,8 +283,17 @@ interface SimAgent {
   rotationTier: 0 | 1 | 2;
   infoProbed: boolean;
   repositionCooldown: number;
+  waitingDoorId: string | null;
   plantProgress: number;
   defuseProgress: number;
+}
+
+interface SimDoor extends NavDoor {
+  openProgress: number;
+  state: DoorState;
+  openHoldTimer: number;
+  cooldown: number;
+  activatedBy: string | null;
 }
 
 export function simulateTacticalRound(
@@ -503,6 +523,7 @@ export function simulateTacticalRound(
         rotationTier: 0,
         infoProbed: false,
         repositionCooldown: 2.0 + rng() * 2.5,
+        waitingDoorId: null,
         plantProgress: 0,
         defuseProgress: 0
       };
@@ -516,6 +537,16 @@ export function simulateTacticalRound(
   const events: RadarEvent[] = [];
   const traces: BulletTrace[] = [];
   const frames: SimFrame[] = [];
+
+  // Dynamic rotating doors (e.g., Lotus C Link & A Tree doors) start CLOSED every round
+  const simDoors: SimDoor[] = (nav.doors || []).map((d) => ({
+    ...d,
+    openProgress: 0,
+    state: "CLOSED",
+    openHoldTimer: 0,
+    cooldown: 0,
+    activatedBy: null
+  }));
 
   let phase: RoundPhase = "BUY_SPAWN";
   let spikePos: Point2D = [
@@ -580,15 +611,85 @@ export function simulateTacticalRound(
     a.repathCooldown = 0.6;
   };
 
+  const triggerDoorOpen = (door: SimDoor, actor: SimAgent, t: number) => {
+    if (door.state === "OPENING" || door.state === "OPEN") return;
+    if (door.state === "CLOSED" && door.cooldown > 0) return;
+
+    door.state = "OPENING";
+    door.activatedBy = actor.meta.id;
+    logDebug(t, "DOOR", `${actor.meta.name} abre ${door.label}`, actor.meta.id);
+
+    // Authentic Lotus stone door audio cue: nearby enemies hear the door rotating
+    for (const other of agents) {
+      if (other.state === "DEAD" || other.ti === actor.ti) continue;
+      if (Math.hypot(other.x - door.cx, other.y - door.cy) <= 24) {
+        other.lastHeardPos = [door.cx, door.cy];
+        other.lastHeardAt = t;
+      }
+    }
+    if (actor.isAtk) {
+      const nearSite = findNearestSite([door.cx, door.cy]);
+      raiseDefAlert(
+        nearSite,
+        1,
+        [door.cx, door.cy],
+        t,
+        `Sonido de ${door.label} activada cerca de Site ${nearSite.id}`,
+        actor.meta.id
+      );
+    }
+  };
+
+  const segmentCrossesDoor = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    door: SimDoor,
+    pad = 0.4
+  ): boolean => {
+    const ux = Math.cos(door.baseAngle);
+    const uy = Math.sin(door.baseAngle);
+    return segmentsIntersect(
+      x0,
+      y0,
+      x1,
+      y1,
+      door.x1 - ux * pad,
+      door.y1 - uy * pad,
+      door.x2 + ux * pad,
+      door.y2 + uy * pad
+    );
+  };
+
+  const findBlockingDoorForStep = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number
+  ): SimDoor | null => {
+    for (let i = 0; i < simDoors.length; i++) {
+      const d = simDoors[i];
+      if (d.openProgress >= DOOR_PASS_OPEN_THRESHOLD) continue;
+      if (segmentCrossesDoor(x0, y0, x1, y1, d, 0.45)) return d;
+      const distBefore = pointToSegmentDist(x0, y0, d.x1, d.y1, d.x2, d.y2);
+      const distAfter = pointToSegmentDist(x1, y1, d.x1, d.y1, d.x2, d.y2);
+      if (distAfter < 0.65 && distAfter < distBefore) return d;
+    }
+    return null;
+  };
+
   /**
    * Strict movement commit with:
    * - max speed clamp
    * - NaN check
    * - anti-teleport distance ceiling (MAX_RUN_SPEED * DT * 1.5)
+   * - closed dynamic door blocking & automatic switch activation
    * - wall collision + axis sliding
    * - nearest-walkable recovery (never map center)
    */
   const commitMove = (a: SimAgent, desiredVx: number, desiredVy: number, maxSpeed: number, t: number) => {
+    a.waitingDoorId = null;
     if (!Number.isFinite(desiredVx) || !Number.isFinite(desiredVy)) {
       logDebug(t, "GUARD", `${a.meta.name}: velocidad NaN descartada`, a.meta.id);
       a.vx = 0;
@@ -603,6 +704,18 @@ export function simulateTacticalRound(
 
     let nx = a.x + vx * DT;
     let ny = a.y + vy * DT;
+
+    // Closed dynamic door check: trigger button & hold on current side until door rotates open
+    if (simDoors.length > 0 && spd > 1e-4) {
+      const blockedDoor = findBlockingDoorForStep(a.x, a.y, nx, ny);
+      if (blockedDoor) {
+        triggerDoorOpen(blockedDoor, a, t);
+        a.waitingDoorId = blockedDoor.id;
+        a.vx = 0;
+        a.vy = 0;
+        return;
+      }
+    }
 
     // Wall collision with smooth axis-slide + ±45° corner-glide fallback
     if (!isWalkable(nav, nx, ny, 1)) {
@@ -669,12 +782,13 @@ export function simulateTacticalRound(
    * Checks whether `observer` sees `target` based on:
    * 1. Distance <= weapon/role vision range
    * 2. Inside 103° FOV (or mutual-awareness override if already exchanging fire / heard nearby)
-   * 3. Unobstructed raycast LOS (walls + active smokes)
+   * 3. Unobstructed raycast LOS (walls + active smokes + closed dynamic doors)
    */
   const evaluateVisibility = (
     observer: SimAgent,
     target: SimAgent,
     activeSmokes: RadarUtility[],
+    blockingDoors: SimDoor[],
     ignoreFov = false
   ): { visible: boolean; hasLos: boolean; dist: number; angleToTarget: number } => {
     const dx = target.x - observer.x;
@@ -694,7 +808,8 @@ export function simulateTacticalRound(
       target.x,
       target.y,
       1,
-      activeSmokes
+      activeSmokes,
+      blockingDoors
     );
     if (!hasLos) {
       return { visible: false, hasLos: false, dist, angleToTarget };
@@ -715,6 +830,58 @@ export function simulateTacticalRound(
   for (let tick = 0; tick <= MAX_TICKS; tick++) {
     const t = tick * DT;
     const activeSmokes = utilities.filter((u) => u.type === "smoke" && t >= u.start && t <= u.end);
+
+    // 0. Update dynamic rotating doors (Lotus C Link & A Tree)
+    for (let di = 0; di < simDoors.length; di++) {
+      const d = simDoors[di];
+      if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - DT);
+
+      if (d.state === "OPENING") {
+        d.openProgress = Math.min(1, d.openProgress + DT / 1.15);
+        if (d.openProgress >= 1) {
+          d.state = "OPEN";
+          d.openHoldTimer = 4.2;
+        }
+      } else if (d.state === "OPEN") {
+        d.openHoldTimer -= DT;
+        if (d.openHoldTimer <= 0) {
+          const someoneInside = agents.some(
+            (ag) =>
+              ag.state !== "DEAD" &&
+              pointToSegmentDist(ag.x, ag.y, d.x1, d.y1, d.x2, d.y2) < 1.35
+          );
+          if (someoneInside) {
+            d.openHoldTimer = 0.45;
+          } else {
+            d.state = "CLOSING";
+          }
+        }
+      } else if (d.state === "CLOSING") {
+        d.openProgress = Math.max(0, d.openProgress - DT / 1.15);
+        if (d.openProgress < DOOR_PASS_OPEN_THRESHOLD) {
+          // Gently push any agent straddling the closing door onto their nearest side
+          for (const ag of agents) {
+            if (ag.state === "DEAD") continue;
+            if (pointToSegmentDist(ag.x, ag.y, d.x1, d.y1, d.x2, d.y2) < 0.85) {
+              const side = (ag.x - d.cx) * d.nx + (ag.y - d.cy) * d.ny >= 0 ? 1 : -1;
+              const px = ag.x + d.nx * side * 0.95;
+              const py = ag.y + d.ny * side * 0.95;
+              if (isWalkable(nav, px, py, 1)) {
+                ag.x = px;
+                ag.y = py;
+              }
+            }
+          }
+        }
+        if (d.openProgress <= 0) {
+          d.openProgress = 0;
+          d.state = "CLOSED";
+          d.cooldown = 0.65;
+          d.activatedBy = null;
+        }
+      }
+    }
+    const losBlockingDoors = simDoors.filter((d) => d.openProgress < DOOR_LOS_OPEN_THRESHOLD);
 
     const aliveAtk = agents.filter((a) => a.isAtk && a.state !== "DEAD");
     const aliveDef = agents.filter((a) => !a.isAtk && a.state !== "DEAD");
@@ -846,8 +1013,8 @@ export function simulateTacticalRound(
         const b = agents[j];
         if (b.state === "DEAD" || a.ti === b.ti) continue;
 
-        const visA = evaluateVisibility(a, b, activeSmokes, false);
-        const visB = evaluateVisibility(b, a, activeSmokes, false);
+        const visA = evaluateVisibility(a, b, activeSmokes, losBlockingDoors, false);
+        const visB = evaluateVisibility(b, a, activeSmokes, losBlockingDoors, false);
 
         // If clear LOS exists between A and B:
         if (visA.hasLos) {
@@ -1202,8 +1369,8 @@ export function simulateTacticalRound(
         if (a.reactionTimer > 0) {
           a.reactionTimer = Math.max(0, a.reactionTimer - DT);
         } else if (a.fireCooldown <= 0 && a.ammo > 0) {
-          // Strict live LOS re-verification right at the exact firing instant (post-movement)
-          if (!hasLineOfSight(nav, a.x, a.y, bestTarget.x, bestTarget.y, 1, activeSmokes)) {
+          // Strict live LOS re-verification right at the exact firing instant (post-movement + closed doors)
+          if (!hasLineOfSight(nav, a.x, a.y, bestTarget.x, bestTarget.y, 1, activeSmokes, losBlockingDoors)) {
             a.targetId = null;
             continue;
           }
@@ -1398,6 +1565,23 @@ export function simulateTacticalRound(
           }
         }
 
+        // If holding right next to a closed door and hearing an enemy right on the other side, open to contest
+        if (simDoors.length > 0 && a.lastHeardPos && t - a.lastHeardAt < 2.2) {
+          for (let di = 0; di < simDoors.length; di++) {
+            const d = simDoors[di];
+            if (
+              d.state === "CLOSED" &&
+              d.cooldown <= 0 &&
+              Math.hypot(a.x - d.cx, a.y - d.cy) <= 4.0 &&
+              segmentCrossesDoor(a.x, a.y, a.lastHeardPos[0], a.lastHeardPos[1], d, 0.45) &&
+              (phase === "POST_PLANT" || phase === "RETAKE" || t > 8.5)
+            ) {
+              triggerDoorOpen(d, a, t);
+              break;
+            }
+          }
+        }
+
         // Orient toward recently heard sound or best tactical sightline
         let desiredLook = a.holdLookAngle;
         if (a.lastHeardPos && t - a.lastHeardAt < 3.2) {
@@ -1479,18 +1663,39 @@ export function simulateTacticalRound(
           dirY /= norm;
         }
 
+        // Proactive door switch activation when upcoming A* path crosses a closed door within reach
+        if (simDoors.length > 0) {
+          const nextWp2 = a.path[a.waypointIdx + 1] || wp;
+          for (let di = 0; di < simDoors.length; di++) {
+            const d = simDoors[di];
+            if (d.state === "CLOSED" && d.cooldown <= 0 && Math.hypot(a.x - d.cx, a.y - d.cy) <= 3.8) {
+              if (
+                segmentCrossesDoor(a.x, a.y, wp[0], wp[1], d, 0.45) ||
+                segmentCrossesDoor(wp[0], wp[1], nextWp2[0], nextWp2[1], d, 0.45)
+              ) {
+                triggerDoorOpen(d, a, t);
+              }
+            }
+          }
+        }
+
         commitMove(a, dirX * desiredSpeed, dirY * desiredSpeed, desiredSpeed, t);
 
-        // Aim along movement direction (or toward recent gunshot if heard nearby!)
+        // Aim along movement direction (pre-aim opening door if waiting, or toward recent gunshot)
+        const waitingDoor = a.waitingDoorId
+          ? simDoors.find((d) => d.id === a.waitingDoorId) || null
+          : null;
         let moveLook = norm > 0.05 ? Math.atan2(dirY, dirX) : a.aimAngle;
-        if (a.lastHeardPos && t - a.lastHeardAt < 1.8) {
+        if (waitingDoor) {
+          moveLook = Math.atan2(waitingDoor.cy - a.y, waitingDoor.cx - a.x);
+        } else if (a.lastHeardPos && t - a.lastHeardAt < 1.8) {
           moveLook = Math.atan2(a.lastHeardPos[1] - a.y, a.lastHeardPos[0] - a.x);
         }
         a.aimAngle = turnTowards(a.aimAngle, moveLook, 7.5 * DT);
 
-        // Stuck detection: no progress over STUCK_WINDOW_SEC -> glide to next waypoint & re-route
+        // Stuck detection: pause while patiently waiting for an opening door
         const movedFromAnchor = Math.hypot(a.x - a.stuckAnchorX, a.y - a.stuckAnchorY);
-        if (movedFromAnchor >= STUCK_MIN_PROGRESS) {
+        if (waitingDoor || movedFromAnchor >= STUCK_MIN_PROGRESS) {
           a.stuckAnchorX = a.x;
           a.stuckAnchorY = a.y;
           a.stuckTimer = 0;
@@ -1556,11 +1761,28 @@ export function simulateTacticalRound(
       };
     }
 
+    const doorSnaps: DoorSnapshot[] | undefined =
+      simDoors.length > 0
+        ? simDoors.map((d) => ({
+            id: d.id,
+            label: d.label,
+            x1: d.x1,
+            y1: d.y1,
+            x2: d.x2,
+            y2: d.y2,
+            cx: d.cx,
+            cy: d.cy,
+            openProgress: d.openProgress,
+            state: d.state
+          }))
+        : undefined;
+
     frames.push({
       t,
       phase,
       actors: actorSnaps,
       losPairs,
+      doors: doorSnaps,
       spikePos: [spikePos[0], spikePos[1]],
       spikePlanted,
       spikeDefused,

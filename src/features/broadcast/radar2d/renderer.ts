@@ -1,8 +1,9 @@
-import { getCachedMapAsset, raycastDistance } from "./navmesh.ts";
+import { DOOR_LOS_OPEN_THRESHOLD, getCachedMapAsset, raycastDistance } from "./navmesh.ts";
 import { FOV_RAD, GRID } from "./types.ts";
 import type {
   ActorSnapshot,
   AgentState,
+  DoorSnapshot,
   NavMesh,
   Point2D,
   RadarThemeColors,
@@ -110,10 +111,22 @@ export function sampleFrameAtTime(plan: RoundPlan, time: number): SimFrame | nul
       ? [lerp(f0.spikePos[0], f1.spikePos[0], alpha), lerp(f0.spikePos[1], f1.spikePos[1], alpha)]
       : f0.spikePos;
 
+  const doors: DoorSnapshot[] | undefined = f0.doors
+    ? f0.doors.map((d0, idx) => {
+        const d1 = f1.doors?.[idx];
+        if (!d1 || d1.id !== d0.id) return d0;
+        return {
+          ...d0,
+          openProgress: lerp(d0.openProgress, d1.openProgress, alpha)
+        };
+      })
+    : undefined;
+
   return {
     ...f0,
     t: clampedT,
     actors,
+    doors,
     spikePos
   };
 }
@@ -157,6 +170,7 @@ function drawVisionCone(
   maxDist: number,
   color: string,
   activeSmokes: RadarUtility[],
+  blockingDoors: DoorSnapshot[],
   sx: (gx: number) => number,
   sy: (gy: number) => number,
   debug: boolean
@@ -170,7 +184,7 @@ function drawVisionCone(
   ctx.moveTo(sx(actor.x), sy(actor.y));
   for (let i = 0; i <= rays; i++) {
     const ang = startA + (FOV_RAD * i) / rays;
-    const hitD = raycastDistance(nav, actor.x, actor.y, ang, maxDist, activeSmokes);
+    const hitD = raycastDistance(nav, actor.x, actor.y, ang, maxDist, activeSmokes, blockingDoors);
     const ex = actor.x + Math.cos(ang) * hitD;
     const ey = actor.y + Math.sin(ang) * hitD;
     ctx.lineTo(sx(ex), sy(ey));
@@ -264,6 +278,9 @@ export function drawRadarFrame(
   const activeSmokes = plan.utilities.filter(
     (u) => u.type === "smoke" && time >= u.start && time <= u.end
   );
+  const losBlockingDoors = (frame.doors || []).filter(
+    (d) => d.openProgress < DOOR_LOS_OPEN_THRESHOLD
+  );
 
   // 1. Site Markers (A / B / C) + Debug Hold Spots
   nav.sites.forEach((s) => {
@@ -300,6 +317,88 @@ export function drawRadarFrame(
       });
     }
   });
+
+  // 1.5 Dynamic Rotating Doors (e.g., Lotus C Link & A Tree revolving stone doors)
+  if (frame.doors && frame.doors.length > 0) {
+    frame.doors.forEach((d) => {
+      const x1 = sx(d.x1);
+      const y1 = sy(d.y1);
+      const x2 = sx(d.x2);
+      const y2 = sy(d.y2);
+      const cx = sx(d.cx);
+      const cy = sy(d.cy);
+      const halfLenPx = Math.hypot(x2 - x1, y2 - y1) / 2;
+      const baseAng = Math.atan2(y2 - y1, x2 - x1);
+      const isBlocking = d.openProgress < DOOR_LOS_OPEN_THRESHOLD;
+      const isMoving = d.state === "OPENING" || d.state === "CLOSING";
+      const curAng = baseAng + d.openProgress * (Math.PI / 2);
+
+      ctx.save();
+
+      // Subtle circular revolving track footprint
+      ctx.beginPath();
+      ctx.arc(cx, cy, halfLenPx, 0, Math.PI * 2);
+      ctx.strokeStyle = isBlocking ? "rgba(245,158,11,0.22)" : "rgba(16,185,129,0.25)";
+      ctx.lineWidth = 0.85;
+      ctx.setLineDash([2, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Animated activation pulse while rotating
+      if (isMoving) {
+        const pulse = (time * 2.4) % 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, halfLenPx * (0.65 + pulse * 0.65), 0, Math.PI * 2);
+        ctx.strokeStyle = C.gold;
+        ctx.globalAlpha = (1 - pulse) * 0.65;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      // Rotating stone door slab
+      const dx = Math.cos(curAng) * halfLenPx;
+      const dy = Math.sin(curAng) * halfLenPx;
+
+      // Outer glow / frame contrast
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "rgba(9,11,14,0.85)";
+      ctx.lineWidth = isBlocking ? 5.2 : 3.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - dx, cy - dy);
+      ctx.lineTo(cx + dx, cy + dy);
+      ctx.stroke();
+
+      // Core door bar (Amber when sealed/blocking LOS, Emerald when rotated open)
+      ctx.strokeStyle = isBlocking ? "#F59E0B" : C.ok;
+      ctx.lineWidth = isBlocking ? 2.8 : 1.9;
+      ctx.globalAlpha = isBlocking ? 0.95 : 0.78;
+      ctx.beginPath();
+      ctx.moveTo(cx - dx, cy - dy);
+      ctx.lineTo(cx + dx, cy + dy);
+      ctx.stroke();
+
+      // Center pivot hub
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = isBlocking ? "#F59E0B" : C.ok;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#090B0E";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      if (debug) {
+        ctx.fillStyle = isBlocking ? C.gold : C.ok;
+        ctx.font = '700 7.5px "JetBrains Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(isBlocking ? "CLOSED" : "OPEN", cx, cy - halfLenPx - 2);
+      }
+
+      ctx.restore();
+    });
+  }
 
   // 2. Active Utilities (Smokes, Flashes, Recon)
   plan.utilities.forEach((u) => {
@@ -511,7 +610,7 @@ export function drawRadarFrame(
     if (!meta) return;
     const col = meta.isAtk ? C.atk : C.def;
     const coneRange = debug ? (meta.isOpBoost ? 28 : 22) : 13;
-    drawVisionCone(ctx, nav, snap, coneRange, col, activeSmokes, sx, sy, debug);
+    drawVisionCone(ctx, nav, snap, coneRange, col, activeSmokes, losBlockingDoors, sx, sy, debug);
   });
 
   // 10. Alive Players: Circles, Initials, Aim Tick, HP Bar, Spike/Plant/Defuse, Debug FSM Tag

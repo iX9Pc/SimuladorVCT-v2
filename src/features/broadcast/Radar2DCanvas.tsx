@@ -34,7 +34,8 @@ const DEBUG_TAG_CLS: Record<DebugLogKind, string> = {
   STUCK: "text-purple-400",
   GUARD: "text-rose-500",
   ROTATE: "text-sky-400",
-  PHASE: "text-emerald-400"
+  PHASE: "text-emerald-400",
+  DOOR: "text-amber-300"
 };
 
 export function Radar2DCanvas({
