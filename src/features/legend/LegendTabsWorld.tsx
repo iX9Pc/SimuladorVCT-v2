@@ -1,0 +1,751 @@
+import {
+  Award,
+  Briefcase,
+  CheckCircle2,
+  Lock,
+  MapPin,
+  Newspaper,
+  Search,
+  Trophy
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { TeamLogo } from "../../components/TeamLogo.tsx";
+import type { Region } from "../../core/index.ts";
+import { useDbStore } from "../../stores/useDbStore.ts";
+import { useLegendStore } from "../../stores/useLegendStore.ts";
+import {
+  LEGEND_ACHIEVEMENTS_CATALOG,
+  PARTNER_MIN_SALARY,
+  REGION_OPEN_PAYOUTS,
+  SUBREGIONS,
+  TERRITORY_LABELS,
+  VCT_2027_PHASES
+} from "./constants.ts";
+import {
+  calcClubAvgOvr,
+  calcLegendOvr,
+  checkResidencyCompliance,
+  fmtMoney
+} from "./legendHelpers.ts";
+import type { LegendNewsItem, LegendPhaseOutcome } from "./types.ts";
+
+function phaseStatusMeta(status: LegendPhaseOutcome["status"]): { label: string; cls: string } {
+  switch (status) {
+    case "ACTIVE":
+      return { label: "EN CURSO", cls: "text-vct font-bold" };
+    case "CHAMPION":
+      return { label: "CAMPEÓN", cls: "text-warn font-bold" };
+    case "QUALIFIED":
+      return { label: "CLASIFICADO", cls: "text-win font-semibold" };
+    case "RELEGATED_PLAYIN":
+      return { label: "CAÍDA A PLAY-INS", cls: "text-warn font-bold" };
+    case "ELIMINATED":
+      return { label: "ELIMINADO", cls: "text-loss font-semibold" };
+    case "SKIPPED":
+      return { label: "OMITIDO", cls: "text-ink-muted" };
+    default:
+      return { label: "PENDIENTE", cls: "text-ink-muted" };
+  }
+}
+
+export function CircuitTab() {
+  const career = useLegendStore((s) => s.career);
+  if (!career) return null;
+
+  return (
+    <div className="space-y-6">
+      {/* 12-Phase VCT 2027 Season Ladder */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
+          <div>
+            <h2 className="font-display-vct text-2xl font-bold text-ink">
+              Ruta Competitiva VCT {career.season} · {TERRITORY_LABELS[career.club.territory]}
+            </h2>
+            <p className="text-xs text-ink-secondary">
+              Sistema abierto 2027: los Partners solo tienen Kickoff asegurado; sin Top 3 hacia
+              Masters, caen obligatoriamente a Play-Ins contra equipos del circuito abierto.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-ink-muted whitespace-nowrap">
+            Club: {career.club.name} ({career.club.tier})
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {VCT_2027_PHASES.map((ph, idx) => {
+            const out = career.phaseLog[ph.id] || {
+              phase: ph.id,
+              status: "PENDING",
+              note: ph.desc
+            };
+            const st = phaseStatusMeta(out.status);
+            const isCurrent = career.phase === ph.id;
+            return (
+              <div
+                key={ph.id}
+                className={`rounded-lg border p-3.5 space-y-1.5 ${
+                  isCurrent
+                    ? "border-vct bg-vct/10"
+                    : "border-line bg-canvas"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                  <span className="text-ink-muted">
+                    {String(idx + 1).padStart(2, "0")} · {ph.tierLabel}
+                  </span>
+                  <span className={st.cls}>{st.label}</span>
+                </div>
+                <div className="text-sm font-semibold text-ink">{ph.label}</div>
+                <p className="text-xs text-ink-secondary leading-snug">{out.note || ph.desc}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Bottom Split: Championship Points Table + Open Payouts & Map Pool */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-7 rounded-lg border border-line bg-surface overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <div>
+              <h3 className="font-display-vct text-lg font-bold text-ink">
+                Championship Points · {TERRITORY_LABELS[career.club.territory]}
+              </h3>
+              <p className="font-mono text-[11px] text-ink-muted">
+                Los puntos pertenecen al quinteto (regla de continuidad 3/5). Top 3 entra a Champions.
+              </p>
+            </div>
+            <span className="font-mono text-xs text-warn font-semibold tabular-nums">
+              Tus CP: {career.club.championshipPoints}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-line bg-canvas/60 font-mono text-[10.5px] text-ink-muted">
+                  <th className="px-4 py-2 text-left font-medium">#</th>
+                  <th className="px-3 py-2 text-left font-medium">Equipo</th>
+                  <th className="px-3 py-2 text-left font-medium">Estatus</th>
+                  <th className="px-4 py-2 text-right font-medium">Puntos CP</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line font-mono tabular-nums">
+                {career.cpTable.map((row, i) => (
+                  <tr key={row.clubName} className={row.isUser ? "bg-vct/10" : undefined}>
+                    <td className="px-4 py-2.5 text-ink-muted">{i + 1}</td>
+                    <td className="px-3 py-2.5 font-sans font-semibold text-ink">
+                      {row.clubName} {row.isUser ? "(Tú)" : ""}
+                    </td>
+                    <td className="px-3 py-2.5 text-[11px]">
+                      <span className="text-ink-secondary">{row.tier}</span>
+                      {row.inPlayIns && (
+                        <span className="ml-2 text-warn font-semibold">· En Play-Ins</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-bold text-ink">{row.points}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 space-y-5">
+          {/* Open Circuit Guaranteed Payouts */}
+          <div className="rounded-lg border border-line bg-surface p-5 space-y-3">
+            <h3 className="font-display-vct text-lg font-bold text-ink">
+              Pagos Fijos Garantizados (Equipos Open)
+            </h3>
+            <p className="text-xs text-ink-secondary">
+              En VCT 2027, los equipos del circuito abierto reciben un pago fijo garantizado al
+              clasificar a cada nivel LAN (repartido equitativamente entre los 5 jugadores).
+            </p>
+            <div className="divide-y divide-line rounded-md border border-line bg-canvas text-xs font-mono tabular-nums">
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-ink-secondary">Kickoff / VCT Cup LAN</span>
+                <span className={career.openPayoutsEarned.kickoffOrCup ? "text-win font-bold" : "text-ink"}>
+                  {fmtMoney(REGION_OPEN_PAYOUTS.KICKOFF_OR_CUP)} ({fmtMoney(20000)}/jug)
+                  {career.openPayoutsEarned.kickoffOrCup ? " ✓" : ""}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-ink-secondary">VCT Masters Internacional</span>
+                <span className={career.openPayoutsEarned.masters ? "text-win font-bold" : "text-ink"}>
+                  {fmtMoney(REGION_OPEN_PAYOUTS.MASTERS)} ({fmtMoney(40000)}/jug)
+                  {career.openPayoutsEarned.masters ? " ✓" : ""}
+                </span>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-ink-secondary">VALORANT Champions</span>
+                <span className={career.openPayoutsEarned.champions ? "text-win font-bold" : "text-ink"}>
+                  {fmtMoney(REGION_OPEN_PAYOUTS.CHAMPIONS)} ({fmtMoney(80000)}/jug)
+                  {career.openPayoutsEarned.champions ? " ✓" : ""}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Isolated Map Pool */}
+          <div className="rounded-lg border border-line bg-surface p-5 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-cyan-tac" />
+              <h3 className="font-display-vct text-lg font-bold text-ink">
+                Map Pool Activo · T{career.season}
+              </h3>
+            </div>
+            <div className="font-mono text-xs text-ink-secondary">
+              {career.activeMapPool.join(" · ")}
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              Aislado de la Base de Datos principal. Rota 2 mapas automáticamente cada Off-Season.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function OffersTab() {
+  const career = useLegendStore((s) => s.career);
+  const acceptOffer = useLegendStore((s) => s.acceptOffer);
+  const requestPartnerTryout = useLegendStore((s) => s.requestPartnerTryout);
+
+  const dbTeams = useDbStore((s) => s.teams);
+  const dbCoaches = useDbStore((s) => s.coaches);
+  const dbMeta = useDbStore((s) => s.teamMeta);
+
+  const [regionFilter, setRegionFilter] = useState<Region | "ALL">("ALL");
+  const [search, setSearch] = useState("");
+
+  const partnerDirectory = useMemo(() => {
+    if (!career) return [];
+    return Object.keys(dbTeams)
+      .filter((name) => name !== career.club.name)
+      .map((name) => {
+        const meta = dbMeta[name];
+        const territory: Region = meta?.reg || "AMERICAS";
+        const clubOvr = calcClubAvgOvr(dbTeams[name] || [], dbCoaches[name]);
+        const residency = checkResidencyCompliance(
+          career.player.territory,
+          territory,
+          territory === "CHINA" ? 1 : 0
+        );
+        return { name, territory, clubOvr, residency };
+      })
+      .filter((item) => {
+        if (regionFilter !== "ALL" && item.territory !== regionFilter) return false;
+        if (search.trim() && !item.name.toLowerCase().includes(search.trim().toLowerCase())) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const aLocal = a.territory === career.player.territory ? 1 : 0;
+        const bLocal = b.territory === career.player.territory ? 1 : 0;
+        if (aLocal !== bLocal) return bLocal - aLocal;
+        return b.clubOvr - a.clubOvr;
+      });
+  }, [career, dbCoaches, dbMeta, dbTeams, regionFilter, search]);
+
+  if (!career) return null;
+  const { player, club, offers } = career;
+  const userOvr = calcLegendOvr(player);
+
+  return (
+    <div className="space-y-6">
+      {/* Current Contract Strip + Roster Lock */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Briefcase className="h-4 w-4 text-cyan-tac" />
+            <div>
+              <h2 className="font-display-vct text-2xl font-bold text-ink">
+                Contrato Actual · {club.name}
+              </h2>
+              <p className="font-mono text-xs text-ink-muted">
+                {player.contractType === "PARTNER_PROTECTED"
+                  ? `Partner Protegido · ${fmtMoney(player.annualSalary)}/año (Mínimo VCT ${fmtMoney(PARTNER_MIN_SALARY)})`
+                  : player.contractType === "VISITOR"
+                    ? `Visitor VCT China · ${fmtMoney(player.annualSalary)}/año + premios`
+                    : "Circuito Abierto · Reparto de pagos fijos LAN ($100k/$200k/$400k)"}{" "}
+                · Residencia: {TERRITORY_LABELS[player.territory]}
+              </p>
+            </div>
+          </div>
+
+          <div className="font-mono text-xs">
+            {career.rosterLocked ? (
+              <span className="inline-flex items-center gap-1.5 text-warn font-semibold">
+                <Lock className="h-3.5 w-3.5" />
+                <span>Roster Lock Activo</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-win font-semibold">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>Ventana de Fichajes Abierta</span>
+              </span>
+            )}
+          </div>
+        </div>
+        {career.rosterLocked && (
+          <p className="text-xs text-warn">{career.rosterLockReason}</p>
+        )}
+      </div>
+
+      {/* Active Offers */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-line pb-3">
+          <div>
+            <h3 className="font-display-vct text-xl font-bold text-ink">
+              Ofertas Activas ({offers.length})
+            </h3>
+            <p className="text-xs text-ink-secondary">
+              Destaca en series (Rating 1.12+, MVPs), usa el Escaparate en Receso o solicita
+              pruebas privadas a franquicias Partner.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-ink-muted tabular-nums">
+            Tu OVR: {userOvr} · Hype: {player.hype}
+          </span>
+        </div>
+
+        {offers.length === 0 ? (
+          <div className="rounded-md bg-canvas px-4 py-6 text-center text-xs text-ink-muted">
+            No tienes ofertas sobre la mesa en este momento. Sigue sumando buenas actuaciones o
+            solicita un Tryout abajo.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {offers.map((off) => (
+              <div
+                key={off.id}
+                className="flex flex-col justify-between gap-3 rounded-lg border border-line-strong bg-canvas p-4"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {off.tier === "PARTNER" ? (
+                        <TeamLogo teamName={off.clubName} className="h-8 w-8" />
+                      ) : (
+                        <span
+                          className="flex h-8 w-8 items-center justify-center rounded-md border bg-surface font-display-vct text-xs font-bold text-ink"
+                          style={{ borderColor: off.clubColor }}
+                        >
+                          {off.clubCode}
+                        </span>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-ink truncate">
+                          {off.clubName}
+                        </div>
+                        <div className="font-mono text-[11px] text-ink-muted">
+                          {off.tier} · {TERRITORY_LABELS[off.territory]} · OVR {off.clubOvr}
+                          {off.isEmergency ? " · EMERGENCIA" : ""}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[11px] text-ink-muted whitespace-nowrap">
+                      Expira en {off.expiresInSteps}s
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-ink-secondary">{off.reason}</p>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px] tabular-nums">
+                    <div>
+                      <span className="text-ink-muted">Salario: </span>
+                      <span className="font-semibold text-win">
+                        {off.annualSalary > 0 ? `${fmtMoney(off.annualSalary)}/año` : "Reparto LAN"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-ink-muted">Rol: </span>
+                      <span className="font-semibold text-ink">
+                        {off.rosterRole === "STAR"
+                          ? "Estrella"
+                          : off.rosterRole === "STARTER"
+                            ? "Titular"
+                            : "6to Hombre"}
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    className={`font-mono text-[11px] ${
+                      off.residencyOk ? "text-win" : "text-loss"
+                    }`}
+                  >
+                    {off.residencyNote}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={career.rosterLocked || !off.residencyOk}
+                  onClick={() => acceptOffer(off.id)}
+                  className="w-full rounded-md bg-vct px-3.5 py-2 text-xs font-semibold text-white hover:bg-vct-hover disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  {career.rosterLocked
+                    ? "Bloqueado por Roster Lock"
+                    : !off.residencyOk
+                      ? "Incumple Regla 3/5"
+                      : `Firmar por ${off.clubName}`}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Partner Tryouts Directory */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
+          <div>
+            <h3 className="font-display-vct text-xl font-bold text-ink">
+              Solicitar Pruebas (Tryouts) en Franquicias Partner
+            </h3>
+            <p className="text-xs text-ink-secondary">
+              Envía tu dossier a organizaciones Tier 1. Requiere buen OVR/Hype y cumplir la regla
+              de residencia 3/5.
+              {career.tryoutCooldownSteps > 0
+                ? ` Cooldown activo: ${career.tryoutCooldownSteps} semana(s).`
+                : ""}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar club..."
+                className="w-40 rounded-md border border-line-strong bg-canvas pl-8 pr-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-vct focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
+              {(["ALL", "AMERICAS", "EMEA", "PACIFIC", "CHINA"] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setRegionFilter(r)}
+                  className={`rounded px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    regionFilter === r
+                      ? "bg-elevated text-ink"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {r === "ALL" ? "Todas" : r}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-line bg-canvas/60 font-mono text-[10.5px] text-ink-muted">
+                <th className="px-3 py-2 text-left font-medium">Franquicia Partner</th>
+                <th className="px-3 py-2 text-left font-medium">Región</th>
+                <th className="px-3 py-2 text-right font-medium">OVR Club</th>
+                <th className="px-3 py-2 text-left font-medium">Residencia 3/5</th>
+                <th className="px-3 py-2 text-right font-medium">Acción</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {partnerDirectory.map((item) => (
+                <tr key={item.name} className="hover:bg-elevated/40">
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <TeamLogo teamName={item.name} className="h-6 w-6" />
+                      <span className="font-semibold text-ink">{item.name}</span>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-ink-secondary">
+                    {TERRITORY_LABELS[item.territory]}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums font-semibold text-ink">
+                    {item.clubOvr}
+                  </td>
+                  <td
+                    className={`px-3 py-2.5 font-mono text-[11px] ${
+                      item.residency.ok ? "text-win" : "text-loss"
+                    }`}
+                  >
+                    {item.residency.note}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <button
+                      type="button"
+                      disabled={
+                        career.rosterLocked ||
+                        career.tryoutCooldownSteps > 0 ||
+                        !item.residency.ok
+                      }
+                      onClick={() => requestPartnerTryout(item.name)}
+                      className="rounded-md border border-line-strong bg-canvas px-3 py-1.5 font-mono text-[11px] font-semibold text-ink hover:border-vct hover:bg-elevated disabled:opacity-35 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Solicitar Tryout
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function LegacyTab() {
+  const career = useLegendStore((s) => s.career);
+  const [newsFilter, setNewsFilter] = useState<LegendNewsItem["tag"] | "ALL">("ALL");
+
+  if (!career) return null;
+  const p = career.player;
+  const sub = SUBREGIONS[p.subregionId];
+  const avgRating = p.careerMaps > 0 ? (p.careerRatingSum / p.careerMaps).toFixed(2) : "—";
+  const avgAcs = p.careerMaps > 0 ? Math.round(p.careerAcsSum / p.careerMaps) : 0;
+  const kd = p.careerMaps > 0 ? (p.careerKills / Math.max(1, p.careerDeaths)).toFixed(2) : "—";
+
+  const filteredNews =
+    newsFilter === "ALL" ? career.news : career.news.filter((n) => n.tag === newsFilter);
+
+  return (
+    <div className="space-y-6">
+      {/* Career Aggregate Strip */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+          <div>
+            <h2 className="font-display-vct text-2xl font-bold text-ink">
+              Legado de {p.flag} {p.username}
+            </h2>
+            <p className="font-mono text-xs text-ink-muted">
+              {p.countryName} ({sub.label}) · Debut: {p.initialRankLabel} · Club actual: {career.club.name}
+            </p>
+          </div>
+          <span className="font-mono text-xs text-warn font-semibold">
+            {career.trophies.length} Trofeos · {p.careerMvps} MVPs
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-6 font-mono tabular-nums text-xs">
+          <div className="rounded-md bg-canvas p-3">
+            <div className="text-ink-muted">Series W-L</div>
+            <div className="text-lg font-bold text-ink mt-0.5">
+              {p.careerWins}-{p.careerLosses}
+            </div>
+          </div>
+          <div className="rounded-md bg-canvas p-3">
+            <div className="text-ink-muted">Mapas</div>
+            <div className="text-lg font-bold text-ink mt-0.5">{p.careerMaps}</div>
+          </div>
+          <div className="rounded-md bg-canvas p-3">
+            <div className="text-ink-muted">Rating 2.0</div>
+            <div className="text-lg font-bold text-win mt-0.5">{avgRating}</div>
+          </div>
+          <div className="rounded-md bg-canvas p-3">
+            <div className="text-ink-muted">ACS Medio</div>
+            <div className="text-lg font-bold text-ink mt-0.5">{avgAcs || "—"}</div>
+          </div>
+          <div className="rounded-md bg-canvas p-3">
+            <div className="text-ink-muted">K/D</div>
+            <div className="text-lg font-bold text-cyan-tac mt-0.5">{kd}</div>
+          </div>
+          <div className="rounded-md bg-canvas p-3">
+            <div className="text-ink-muted">Ganancias</div>
+            <div className="text-lg font-bold text-warn mt-0.5">
+              {fmtMoney(p.careerEarnings)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Trophies & Achievements */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-6 rounded-lg border border-line bg-surface p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 text-warn" />
+            <h3 className="font-display-vct text-xl font-bold text-ink">
+              Vitrina de Trofeos ({career.trophies.length})
+            </h3>
+          </div>
+          {career.trophies.length === 0 ? (
+            <p className="text-xs text-ink-muted py-3">
+              Aún no has levantado un trofeo oficial. Conquista Qualifier Playoffs, Kickoff, VCT
+              Cups, Masters o Champions para llenar tu vitrina.
+            </p>
+          ) : (
+            <div className="divide-y divide-line rounded-md border border-line bg-canvas">
+              {career.trophies.map((t) => (
+                <div key={t.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+                  <div>
+                    <div className="font-semibold text-ink">{t.title}</div>
+                    <div className="font-mono text-[11px] text-ink-muted">
+                      {t.season} · {t.club} · Final {t.score} vs {t.opponent}
+                    </div>
+                  </div>
+                  <span className="font-mono text-[11px] font-bold text-warn">
+                    {t.wasMvp ? "MVP ★" : t.tier}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-6 rounded-lg border border-line bg-surface p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Award className="h-4 w-4 text-cyan-tac" />
+              <h3 className="font-display-vct text-xl font-bold text-ink">
+                Logros ({career.achievements.length}/{LEGEND_ACHIEVEMENTS_CATALOG.length})
+              </h3>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {LEGEND_ACHIEVEMENTS_CATALOG.map((ach) => {
+              const done = career.achievements.includes(ach.id);
+              return (
+                <div
+                  key={ach.id}
+                  className={`rounded-md border px-3 py-2.5 text-xs ${
+                    done
+                      ? "border-win/40 bg-win/5 text-ink"
+                      : "border-line bg-canvas text-ink-muted opacity-70"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">{ach.title}</span>
+                    {done && <span className="font-mono text-[10px] text-win">OK</span>}
+                  </div>
+                  <p className="text-[11px] text-ink-secondary mt-0.5">{ach.desc}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Season History + Personal Finance Ledger */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-7 rounded-lg border border-line bg-surface overflow-hidden">
+          <div className="border-b border-line px-4 py-3">
+            <h3 className="font-display-vct text-lg font-bold text-ink">
+              Historial por Temporada
+            </h3>
+          </div>
+          {career.seasonHistory.length === 0 ? (
+            <div className="px-4 py-6 text-center text-xs text-ink-muted">
+              Al finalizar tu primera temporada (T{career.season}) aparecerá aquí tu registro anual.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-line bg-canvas/60 font-mono text-[10.5px] text-ink-muted">
+                    <th className="px-3 py-2 text-left font-medium">Año</th>
+                    <th className="px-3 py-2 text-left font-medium">Club</th>
+                    <th className="px-2 py-2 text-right font-medium">OVR</th>
+                    <th className="px-2 py-2 text-right font-medium">R2.0</th>
+                    <th className="px-2 py-2 text-right font-medium">ACS</th>
+                    <th className="px-3 py-2 text-left font-medium">Mejor Fase</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line font-mono tabular-nums">
+                  {career.seasonHistory.map((s) => (
+                    <tr key={s.season}>
+                      <td className="px-3 py-2 text-ink font-semibold">{s.season}</td>
+                      <td className="px-3 py-2 font-sans text-ink">{s.clubName}</td>
+                      <td className="px-2 py-2 text-right text-ink">{s.ovrEnd}</td>
+                      <td className="px-2 py-2 text-right text-win">{s.avgRating.toFixed(2)}</td>
+                      <td className="px-2 py-2 text-right text-ink-secondary">{s.avgAcs}</td>
+                      <td className="px-3 py-2 font-sans text-ink-secondary">{s.bestPhase}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 rounded-lg border border-line bg-surface overflow-hidden">
+          <div className="border-b border-line px-4 py-3 flex items-center justify-between">
+            <h3 className="font-display-vct text-lg font-bold text-ink">
+              Movimientos de Patrimonio
+            </h3>
+            <span className="font-mono text-xs text-win font-semibold tabular-nums">
+              {fmtMoney(p.balance)}
+            </span>
+          </div>
+          <div className="max-h-72 overflow-y-auto divide-y divide-line text-xs">
+            {career.financeLog.slice(0, 18).map((entry) => (
+              <div key={entry.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <div className="truncate text-ink">{entry.concept}</div>
+                  <div className="font-mono text-[10.5px] text-ink-muted">
+                    T{entry.season} · {entry.phaseLabel}
+                  </div>
+                </div>
+                <span
+                  className={`font-mono font-semibold tabular-nums whitespace-nowrap ${
+                    entry.amount >= 0 ? "text-win" : "text-loss"
+                  }`}
+                >
+                  {entry.amount > 0 ? `+${fmtMoney(entry.amount)}` : fmtMoney(entry.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* News & Social Feed */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+          <div className="flex items-center gap-2">
+            <Newspaper className="h-4 w-4 text-vct" />
+            <h3 className="font-display-vct text-xl font-bold text-ink">
+              Noticias & Redes ({career.news.length})
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 rounded-md border border-line bg-canvas p-0.5">
+            {(["ALL", "OFICIAL", "PLAY-INS", "TROFEO", "FICHAJE", "SCOUTING", "DRAMA"] as const).map(
+              (tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setNewsFilter(tag)}
+                  className={`rounded px-2 py-1 font-mono text-[10.5px] transition-colors cursor-pointer ${
+                    newsFilter === tag
+                      ? "bg-elevated text-ink font-semibold"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {tag === "ALL" ? "Todas" : tag}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        <div className="divide-y divide-line">
+          {filteredNews.map((item) => (
+            <div key={item.id} className="py-3 space-y-1">
+              <div className="font-mono text-[11px] text-ink-muted">
+                <span className="font-semibold text-vct">{item.tag}</span> · T{item.season} ·{" "}
+                {item.phaseLabel}
+              </div>
+              <div className="text-sm font-semibold text-ink">{item.headline}</div>
+              <p className="text-xs text-ink-secondary leading-relaxed">{item.body}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

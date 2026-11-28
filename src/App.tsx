@@ -8,6 +8,7 @@ import { BroadcastViewer } from "./features/broadcast/BroadcastViewer.tsx";
 import { MatchPreview } from "./features/broadcast/MatchPreview.tsx";
 import { DatabaseSection } from "./features/database/DatabaseSection.tsx";
 import { FeedbackBoard } from "./features/feedback/FeedbackBoard.tsx";
+import { LegendPage } from "./features/legend/LegendPage.tsx";
 import { ManagerPage } from "./features/manager/ManagerPage.tsx";
 import { QuickMatchConsole } from "./features/quickmatch/QuickMatchConsole.tsx";
 import { SharedResultCard } from "./features/social/SharedResultCard.tsx";
@@ -53,6 +54,8 @@ export default function App() {
     <div className="min-h-screen bg-canvas text-ink">
       {activeSection === "manager" ? (
         <ManagerPage />
+      ) : activeSection === "leyenda" ? (
+        <LegendPage />
       ) : (
         <>
           <Sidebar />

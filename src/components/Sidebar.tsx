@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  Award,
   Briefcase,
   Crosshair,
   Database,
@@ -35,6 +36,14 @@ const NAV_ITEMS: NavItem[] = [
     label: "Modo Manager",
     sublabel: "Ruta dedicada /manager",
     icon: Briefcase,
+    separateRoute: true
+  },
+  {
+    id: "leyenda",
+    index: "06",
+    label: "Modo Leyenda",
+    sublabel: "Carrera jugador /leyenda",
+    icon: Award,
     separateRoute: true
   }
 ];
@@ -101,7 +110,7 @@ export function Sidebar() {
                     isActive
                       ? "bg-elevated text-ink"
                       : item.separateRoute
-                        ? "mt-3 border border-line bg-surface/70 text-ink hover:border-vct/50 hover:bg-elevated"
+                        ? `${item.id === "manager" ? "mt-3" : "mt-1.5"} border border-line bg-surface/70 text-ink hover:border-vct/50 hover:bg-elevated`
                         : "text-ink-secondary hover:bg-surface hover:text-ink"
                   }`}
                 >

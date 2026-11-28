@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { STORAGE_KEYS } from "../core/index.ts";
 import { VCTSound } from "../lib/sound.ts";
 
-export type AppSectionId = "sim" | "torneo" | "social" | "database" | "manager";
+export type AppSectionId = "sim" | "torneo" | "social" | "database" | "manager" | "leyenda";
 export type ThemeMode = "dark" | "light";
 
 export interface UiToast {
@@ -47,6 +47,7 @@ function readInitialSection(): AppSectionId {
   if (typeof window === "undefined") return "sim";
   const path = window.location.pathname.replace(/\/+$/, "");
   if (path === "/manager" || path.endsWith("/manager")) return "manager";
+  if (path === "/leyenda" || path.endsWith("/leyenda")) return "leyenda";
   return "sim";
 }
 
@@ -55,9 +56,12 @@ function syncUrlForSection(section: AppSectionId): void {
   try {
     const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
     const isManagerPath = currentPath === "/manager" || currentPath.endsWith("/manager");
+    const isLegendPath = currentPath === "/leyenda" || currentPath.endsWith("/leyenda");
     if (section === "manager" && !isManagerPath) {
       window.history.pushState({ section: "manager" }, "", "/manager");
-    } else if (section !== "manager" && isManagerPath) {
+    } else if (section === "leyenda" && !isLegendPath) {
+      window.history.pushState({ section: "leyenda" }, "", "/leyenda");
+    } else if (section !== "manager" && section !== "leyenda" && (isManagerPath || isLegendPath)) {
       window.history.pushState({ section }, "", `/${window.location.hash || ""}`);
     }
   } catch {
@@ -133,9 +137,9 @@ export const useUiStore = create<UiState>((set, get) => ({
 
   syncFromLocation: () => {
     const next = readInitialSection();
-    if (next === "manager") {
-      set({ activeSection: "manager", mobileNavOpen: false });
-    } else if (get().activeSection === "manager") {
+    if (next === "manager" || next === "leyenda") {
+      set({ activeSection: next, mobileNavOpen: false });
+    } else if (get().activeSection === "manager" || get().activeSection === "leyenda") {
       set({ activeSection: "sim", mobileNavOpen: false });
     }
   },

@@ -46,6 +46,7 @@ export interface BroadcastViewerProps {
   onExternalToggleAutoPlay?: () => void;
   onExternalClose?: () => void;
   showShareBar?: boolean;
+  highlightPlayerName?: string | null;
 }
 
 const HL_META: Record<
@@ -103,7 +104,8 @@ function PlayerBoxscoreTable({
   rows,
   isSeriesView,
   showForm,
-  mvpName
+  mvpName,
+  highlightPlayerName
 }: {
   teamName: string;
   teamColorVar: string;
@@ -111,6 +113,7 @@ function PlayerBoxscoreTable({
   isSeriesView: boolean;
   showForm: boolean;
   mvpName: string | null;
+  highlightPlayerName?: string | null;
 }) {
   const maxAcs = Math.max(280, ...rows.map((r) => r.acs));
 
@@ -160,15 +163,28 @@ function PlayerBoxscoreTable({
                   : "text-ink";
             const agentsTxt = isSeriesView ? s.agents.slice(0, 3).join(", ") : s.u.agent;
             const isMvp = mvpName === s.u.p.n;
+            const isHighlighted = Boolean(
+              highlightPlayerName && s.u.p.n.toLowerCase() === highlightPlayerName.toLowerCase()
+            );
             const formPct = Math.round(s.u.form * 100);
             const acsWidth = Math.min(100, Math.round((s.acs / maxAcs) * 100));
 
             return (
-              <tr key={s.u.p.n}>
+              <tr
+                key={s.u.p.n}
+                className={isHighlighted ? "bg-vct/10" : undefined}
+              >
                 <td style={{ textAlign: "left" }}>
                   <div className="flex items-center gap-1.5">
                     <RoleIcon roleStr={s.u.p.r} className="h-3.5 w-3.5 shrink-0" />
-                    <span className="font-semibold text-ink">{s.u.p.n}</span>
+                    <span className={`font-semibold ${isHighlighted ? "text-vct" : "text-ink"}`}>
+                      {s.u.p.n}
+                    </span>
+                    {isHighlighted && (
+                      <span className="rounded border border-vct/45 bg-vct/15 px-1 py-0.5 font-mono text-[9px] font-bold text-vct leading-none">
+                        TÚ
+                      </span>
+                    )}
                     {s.u.p.r.toLowerCase().includes("igl") && (
                       <span className="rounded border border-cyan-tac/40 bg-cyan-tac/10 px-1 py-0.5 font-mono text-[9px] font-bold text-cyan-tac leading-none">
                         IGL
@@ -1021,6 +1037,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
             isSeriesView={isSeriesView}
             showForm={showFormCol}
             mvpName={mvpName}
+            highlightPlayerName={props.highlightPlayerName}
           />
           <PlayerBoxscoreTable
             teamName={teamBName}
@@ -1029,6 +1046,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
             isSeriesView={isSeriesView}
             showForm={showFormCol}
             mvpName={mvpName}
+            highlightPlayerName={props.highlightPlayerName}
           />
 
           {/* Story Summary */}

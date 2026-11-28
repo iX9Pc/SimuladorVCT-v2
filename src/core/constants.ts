@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   FORM_ENABLED: "vct_sim_form_enabled_v1",
   CUSTOM_TEAMS: "vct_sim_custom_teams_v1",
   MANAGER_CAREER: "vct_sim_manager_career_v3",
+  LEGEND_CAREER: "vct_sim_legend_career_v1",
   ACTIVE_DATAPACK: "vct_sim_active_datapack_v1"
 } as const;
 

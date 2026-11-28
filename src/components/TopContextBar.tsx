@@ -9,7 +9,8 @@ const SECTION_META: Record<AppSectionId, { num: string; title: string }> = {
   torneo: { num: "02", title: "Torneos VCT" },
   social: { num: "03", title: "Historial y Forma" },
   database: { num: "04", title: "Base de Datos y Packs" },
-  manager: { num: "05", title: "Modo Manager 2027" }
+  manager: { num: "05", title: "Modo Manager 2027" },
+  leyenda: { num: "06", title: "Modo Leyenda 2027" }
 };
 
 export function TopContextBar() {

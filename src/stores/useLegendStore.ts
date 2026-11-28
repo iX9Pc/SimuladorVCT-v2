@@ -1,0 +1,2420 @@
+import { create } from "zustand";
+import {
+  AGENTS,
+  ALL_MAPS,
+  DEFAULT_ACTIVE_MAPS,
+  ROLE_DEFAULT_AGENTS,
+  STORAGE_KEYS,
+  resimulateMapFromCheckpoint,
+  rotateActiveMapPool,
+  runCoachVeto,
+  simMatch
+} from "../core/index.ts";
+import type {
+  Coach,
+  MapName,
+  MatchResult,
+  Player,
+  Region,
+  RoleName,
+  SeriesResult,
+  TeamInput,
+  TeamMeta
+} from "../core/index.ts";
+import { applyTeamColorsForPair, computeSeriesStats } from "../features/broadcast/stats.ts";
+import {
+  LEGEND_ACHIEVEMENTS_CATALOG,
+  LEGEND_COUNTRIES,
+  LEGEND_DILEMMAS,
+  LEGEND_TRAININGS,
+  MATCH_FOCUS_MODES,
+  OPEN_CIRCUIT_CLUBS,
+  PARTNER_MIN_SALARY,
+  PERSONAL_INVESTMENTS,
+  REGION_OPEN_PAYOUTS,
+  SCOUTING_ORIGINS,
+  SUBREGIONS
+} from "../features/legend/constants.ts";
+import {
+  buildLegendMatchMeta,
+  buildOpponentFixture,
+  buildUserTeamInputForEngine,
+  calcClubAvgOvr,
+  calcLegendOvr,
+  calcStatUpgradeCost,
+  checkResidencyCompliance,
+  clamp,
+  cloneDbRosterIsolated,
+  computeInitialLegendStats,
+  createInitialPhaseLog,
+  evaluateLegendAchievements,
+  fmtMoney,
+  generateLegendOffers,
+  generateLivePlayerDecision,
+  generateOpenSquadTeammates,
+  getPhaseMeta,
+  resolveLivePlayerDecision
+} from "../features/legend/legendHelpers.ts";
+import type {
+  LegendCareerState,
+  LegendCircuitLeaderboardRow,
+  LegendClubState,
+  LegendContractOffer,
+  LegendDecisionOutcome,
+  LegendDecisionPrompt,
+  LegendInvestmentKey,
+  LegendMatchFixture,
+  LegendMatchFocusId,
+  LegendNewsItem,
+  LegendPhaseId,
+  LegendRecessActivityId,
+  LegendSavePayload,
+  LegendStatKey,
+  LegendTabId,
+  LegendTrainingId,
+  LegendViewerPayload,
+  ScoutingOriginId
+} from "../features/legend/types.ts";
+import { useDbStore } from "./useDbStore.ts";
+import { useUiStore } from "./useUiStore.ts";
+
+let legendLiveTimer: number | null = null;
+
+function clearLegendLiveTimer(): void {
+  if (legendLiveTimer !== null) {
+    window.clearInterval(legendLiveTimer);
+    legendLiveTimer = null;
+  }
+}
+
+function nowTimeStr(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function cloneLegendCareer(c: LegendCareerState): LegendCareerState {
+  return JSON.parse(JSON.stringify(c)) as LegendCareerState;
+}
+
+function persistLegendCareer(career: LegendCareerState | null): void {
+  try {
+    if (career) {
+      career.lastSavedAt = nowTimeStr();
+      localStorage.setItem(STORAGE_KEYS.LEGEND_CAREER, JSON.stringify(career));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.LEGEND_CAREER);
+    }
+  } catch {
+    // noop
+  }
+}
+
+function loadInitialLegendCareer(): LegendCareerState | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.LEGEND_CAREER);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LegendCareerState;
+    if (!parsed?.player?.username || !parsed?.club?.name) return null;
+    if (!Array.isArray(parsed.activeMapPool) || parsed.activeMapPool.length !== 7) {
+      parsed.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function pushNews(
+  C: LegendCareerState,
+  tag: LegendNewsItem["tag"],
+  headline: string,
+  body: string
+): void {
+  const phaseMeta = getPhaseMeta(C.phase);
+  C.news = [
+    {
+      id: `LN-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      season: C.season,
+      phaseLabel: phaseMeta.short,
+      tag,
+      headline,
+      body
+    },
+    ...(C.news || [])
+  ].slice(0, 45);
+}
+
+function pushFinance(C: LegendCareerState, concept: string, amount: number): void {
+  if (amount === 0) return;
+  const phaseMeta = getPhaseMeta(C.phase);
+  C.player.balance += Math.round(amount);
+  if (amount > 0) C.player.careerEarnings += Math.round(amount);
+  C.financeLog = [
+    {
+      id: `LF-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      season: C.season,
+      phaseLabel: phaseMeta.short,
+      concept,
+      amount: Math.round(amount)
+    },
+    ...(C.financeLog || [])
+  ].slice(0, 60);
+}
+
+function buildInitialCpTable(
+  userClub: LegendClubState,
+  dbTeams: Record<string, Player[]>,
+  dbMeta: Record<string, TeamMeta>
+): LegendCircuitLeaderboardRow[] {
+  const rows: LegendCircuitLeaderboardRow[] = [
+    {
+      clubName: userClub.name,
+      code: userClub.code,
+      color: userClub.color,
+      tier: userClub.tier,
+      points: userClub.championshipPoints,
+      isUser: true,
+      inPlayIns: false
+    }
+  ];
+
+  const regionPartners = Object.keys(dbTeams)
+    .filter((t) => dbMeta[t]?.reg === userClub.territory && t !== userClub.name)
+    .slice(0, 8);
+
+  regionPartners.forEach((name) => {
+    const meta = dbMeta[name];
+    rows.push({
+      clubName: name,
+      code: meta?.code || name.slice(0, 3).toUpperCase(),
+      color: meta?.color || "#38BDF8",
+      tier: "PARTNER",
+      points: 0,
+      isUser: false,
+      inPlayIns: false
+    });
+  });
+
+  const openPeers = OPEN_CIRCUIT_CLUBS.filter(
+    (c) => c.territory === userClub.territory && c.name !== userClub.name
+  ).slice(0, 3);
+  openPeers.forEach((oc) => {
+    rows.push({
+      clubName: oc.name,
+      code: oc.code,
+      color: oc.color,
+      tier: oc.tier,
+      points: 0,
+      isUser: false,
+      inPlayIns: false
+    });
+  });
+
+  return rows;
+}
+
+function tickCpTableRivals(C: LegendCareerState, phase: LegendPhaseId): void {
+  const isPointsPhase =
+    phase === "KICKOFF" ||
+    phase === "MASTERS_1" ||
+    phase === "CUP_1" ||
+    phase === "MASTERS_2" ||
+    phase === "CUP_2";
+
+  C.cpTable = C.cpTable
+    .map((row) => {
+      if (row.isUser) {
+        return {
+          ...row,
+          clubName: C.club.name,
+          code: C.club.code,
+          color: C.club.color,
+          tier: C.club.tier,
+          points: C.club.championshipPoints,
+          inPlayIns: C.partnerDroppedToPlayIns
+        };
+      }
+      const gain = isPointsPhase
+        ? row.tier === "PARTNER"
+          ? Math.floor(Math.random() * 4) + 1
+          : Math.floor(Math.random() * 3)
+        : Math.random() < 0.35
+          ? 1
+          : 0;
+      return {
+        ...row,
+        points: row.points + gain,
+        inPlayIns:
+          row.tier === "PARTNER" &&
+          (phase === "KICKOFF" || phase === "CUP_1") &&
+          Math.random() < 0.5
+      };
+    })
+    .sort((a, b) => b.points - a.points);
+}
+
+function updateRosterLock(C: LegendCareerState): void {
+  const lockedPhases: LegendPhaseId[] = ["KICKOFF", "MASTERS_1", "CUP_1", "MASTERS_2", "CUP_2", "CHAMPIONS"];
+  if (lockedPhases.includes(C.phase) && !C.eliminatedCurrentSplit) {
+    C.rosterLocked = true;
+    C.rosterLockReason = `Roster Lock activo durante ${getPhaseMeta(C.phase).label} (reglamento VCT 2027).`;
+  } else {
+    C.rosterLocked = false;
+    C.rosterLockReason = "";
+  }
+}
+
+function advanceLearningOneStep(C: LegendCareerState, steps = 1): void {
+  const p = C.player;
+  if (!p.learning) return;
+  p.learning.done = Math.min(p.learning.total, p.learning.done + steps);
+  if (p.learning.done < p.learning.total) return;
+
+  const { type, target } = p.learning;
+  p.learning = null;
+
+  if (type === "agent") {
+    if (!p.learnedAgents.includes(target)) p.learnedAgents.unshift(target);
+    if (!p._agentPool.includes(target)) p._agentPool.unshift(target);
+    if (target === "Hush") {
+      p._hushMastery = 1.0;
+      p.hushProgress = 100;
+    }
+    p.morale = clamp(p.morale + 4, 15, 100);
+    pushNews(
+      C,
+      "OFICIAL",
+      `${p.username} domina a ${target}`,
+      `Tras completar su preparación individual, ${p.username} añade a ${target} a su pool competitivo de confort.`
+    );
+  } else if (type === "role") {
+    p.secondaryRole = target as RoleName | "IGL";
+    if (target === "IGL") {
+      p.igl = clamp(p.igl + 4, 50, 99);
+      p.deltas.igl += 4;
+    } else {
+      const defaults = (ROLE_DEFAULT_AGENTS[target as RoleName] || []).slice(0, 2);
+      defaults.forEach((ag) => {
+        if (!p._agentPool.includes(ag)) p._agentPool.push(ag);
+        if (!p.learnedAgents.includes(ag)) p.learnedAgents.push(ag);
+      });
+    }
+    p.coachTrust = clamp(p.coachTrust + 6, 0, 100);
+    pushNews(
+      C,
+      "OFICIAL",
+      `${p.username} desbloquea rol secundario: ${target}`,
+      `Su versatilidad táctica crece y el cuerpo técnico de ${C.club.name} celebra la nueva opción.`
+    );
+  }
+}
+
+function applyWeeklyStepEconomicsAndTraining(C: LegendCareerState): void {
+  const p = C.player;
+  const tr = LEGEND_TRAININGS.find((t) => t.id === C.weeklyTraining) || LEGEND_TRAININGS[0];
+  const psychLvl = p.investments.psychologist || 0;
+  const brandLvl = p.investments.brandAgent || 0;
+  const setupLvl = p.investments.setup || 0;
+
+  // Weekly training XP & fatigue
+  const fatigueMult = 1 - psychLvl * 0.2;
+  const rawFatigue = tr.fatigueDelta > 0 ? Math.round(tr.fatigueDelta * fatigueMult) : tr.fatigueDelta;
+  p.fatigue = clamp(p.fatigue + rawFatigue, 0, 100);
+  p.morale = clamp(p.morale + tr.moraleDelta, 15, 100);
+  p.coachTrust = clamp(p.coachTrust + tr.coachTrustDelta, 0, 100);
+
+  // XP scaled by training quality, age curve & Setup investment
+  const ageMult = p.age <= 18 ? 1.25 : p.age <= 20 ? 1.1 : 0.95;
+  const clubMult = 0.85 + (C.club.trainingQuality / 10) * 0.35;
+  const setupMult = 1 + setupLvl * 0.12;
+  const xpGain = Math.round(tr.xpBonus * ageMult * clubMult * setupMult);
+  p.xp += xpGain;
+  while (p.xp >= 100) {
+    p.xp -= 100;
+    p.skillPoints += 1;
+  }
+
+  // Advance active agent/role learning
+  advanceLearningOneStep(C, 1);
+
+  // Economics: Partner salary installment vs Open basic living expenses
+  if (p.contractType === "PARTNER_PROTECTED") {
+    const installment = Math.round(p.annualSalary / 14);
+    pushFinance(C, `Salario Partner (${C.club.name})`, installment);
+  } else if (p.contractType === "VISITOR") {
+    const installment = Math.round(p.annualSalary / 14);
+    pushFinance(C, `Estipendio Visitor CN (${C.club.name})`, installment);
+  } else {
+    // Open team living expenses (light pressure to qualify for the $100k payout or sign Partner)
+    pushFinance(C, "Gastos básicos de competición Open", -650);
+  }
+
+  // Personal brand sponsor income & passive hype
+  if (brandLvl > 0) {
+    pushFinance(C, `Sponsors personales (Marca Nv.${brandLvl})`, brandLvl * 1800);
+    p.hype = clamp(p.hype + brandLvl * 2, 0, 100);
+  }
+
+  // Economic stability morale impact
+  if (p.balance < 0) {
+    p.morale = clamp(p.morale - 4, 15, 100);
+  } else if (p.balance >= 25000) {
+    p.morale = clamp(p.morale + 2, 15, 100);
+  }
+}
+
+function simulateSeriesForFixture(
+  C: LegendCareerState,
+  fixture: LegendMatchFixture
+): { series: SeriesResult; userTeamInput: TeamInput; oppTeamInput: TeamInput } {
+  const userTeamInput = buildUserTeamInputForEngine(C);
+  const oppTeamInput: TeamInput = {
+    name: fixture.opponentName,
+    players: fixture.opponentPlayers.map((p) => ({ ...p })),
+    coach: { ...fixture.opponentCoach }
+  };
+
+  const vetoData = runCoachVeto(userTeamInput, oppTeamInput, fixture.format, {
+    activeMaps: C.activeMapPool
+  });
+
+  const maps: MatchResult[] = [];
+  let wA = 0;
+  let wB = 0;
+  const need = Math.ceil(fixture.format / 2);
+
+  for (let i = 0; i < vetoData.scheduledMaps.length; i++) {
+    if (wA >= need || wB >= need) break;
+    const m = simMatch(userTeamInput, oppTeamInput, vetoData.scheduledMaps[i]);
+    maps.push(m);
+    if (m.sc[0] > m.sc[1]) wA++;
+    else wB++;
+  }
+
+  const series: SeriesResult = {
+    format: fixture.format,
+    vetoData,
+    maps,
+    seriesScore: [wA, wB],
+    revealedMaps: maps.length,
+    activeTab: 0
+  };
+
+  return { series, userTeamInput, oppTeamInput };
+}
+
+function transitionAfterMatch(
+  C: LegendCareerState,
+  fixture: LegendMatchFixture,
+  won: boolean,
+  userWasMvp: boolean,
+  seriesScore: string
+): { moneyBonus: number; cpBonus: number } {
+  const p = C.player;
+  const isOpenFamily = C.club.tier === "OPEN" || C.club.tier === "GAME_CHANGERS";
+  const psychLvl = p.investments.psychologist || 0;
+  let moneyBonus = 0;
+  let cpBonus = 0;
+
+  if (won) C.phaseWins++;
+  else C.phaseLosses++;
+
+  const phase = C.phase;
+  const idx = C.phaseMatchIndex;
+
+  // --- OQ1 ---
+  if (phase === "OQ1") {
+    if (won) {
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else {
+        C.phaseLog.OQ1 = { phase: "OQ1", status: "QUALIFIED", note: "Clasificado a Qualifier Playoffs" };
+        C.phaseLog.OQ2 = { phase: "OQ2", status: "SKIPPED", note: "Clasificado en OQ #1" };
+        C.phase = "QUAL_PLAYOFFS";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "ACTIVE", note: "En juego por boleto a Kickoff LAN" };
+        cpBonus = 2;
+        pushNews(
+          C,
+          "OFICIAL",
+          `${C.club.name} conquista el Open Qualifier #1`,
+          `Con ${p.username} como pieza clave (${seriesScore} vs ${fixture.opponentName}), el equipo avanza directo a Qualifier Playoffs sin necesitar OQ #2.`
+        );
+      }
+    } else {
+      C.phaseLog.OQ1 = { phase: "OQ1", status: "ELIMINATED", note: `Eliminado en OQ #1 (${seriesScore} vs ${fixture.opponentName})` };
+      C.phase = "OQ2";
+      C.phaseMatchIndex = 0;
+      C.phaseWins = 0;
+      C.phaseLosses = 0;
+      C.phaseLog.OQ2 = { phase: "OQ2", status: "ACTIVE", note: "Segunda oportunidad pre-temporada" };
+      pushNews(
+        C,
+        "OFICIAL",
+        `${C.club.name} cae en OQ #1 y va al Open Qualifier #2`,
+        `Aún queda la segunda oportunidad pre-temporada para alcanzar Qualifier Playoffs.`
+      );
+    }
+  }
+  // --- OQ2 ---
+  else if (phase === "OQ2") {
+    if (won) {
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else {
+        C.phaseLog.OQ2 = { phase: "OQ2", status: "QUALIFIED", note: "Clasificado a Qualifier Playoffs" };
+        C.phase = "QUAL_PLAYOFFS";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "ACTIVE", note: "En juego por boleto a Kickoff LAN" };
+        cpBonus = 1;
+        pushNews(
+          C,
+          "OFICIAL",
+          `${C.club.name} sobrevive en OQ #2`,
+          `${p.username} lidera el pase de último minuto hacia Qualifier Playoffs.`
+        );
+      }
+    } else {
+      C.phaseLog.OQ2 = { phase: "OQ2", status: "ELIMINATED", note: "Fuera de Kickoff LAN · Receso hasta Play-Ins Cup 1" };
+      C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "SKIPPED", note: "No clasificado" };
+      C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "SKIPPED", note: "Sin cupo LAN en Kickoff" };
+      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: "No clasificado" };
+      C.eliminatedCurrentSplit = true;
+      C.recessWeeksRemaining = 2;
+      p.morale = clamp(p.morale - Math.max(4, 10 - psychLvl * 3), 15, 100);
+      pushNews(
+        C,
+        "DRAMA",
+        `${C.club.name} se queda sin Kickoff LAN`,
+        `Tras caer en ambos Open Qualifiers, ${p.username} entra en Modo Receso Competitivo (2 semanas de entrenamiento/mercado) antes de los Play-Ins de Cup 1.`
+      );
+    }
+  }
+  // --- QUAL_PLAYOFFS ---
+  else if (phase === "QUAL_PLAYOFFS") {
+    if (won) {
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else {
+        C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "CHAMPION", note: "Boleto a Kickoff LAN + $100,000 Open" };
+        C.phase = "KICKOFF";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "ACTIVE", note: "Compitiendo en Kickoff LAN Tier 1" };
+        cpBonus = 3;
+        if (isOpenFamily) {
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.KICKOFF_OR_CUP / 5); // $20,000 share
+          C.openPayoutsEarned.kickoffOrCup = true;
+        } else {
+          moneyBonus += 6000;
+        }
+        C.trophies.unshift({
+          id: `TR-QP-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: `Qualifier Playoffs ${C.club.territory}`,
+          club: C.club.name,
+          tier: "OPEN",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+        pushNews(
+          C,
+          "TROFEO",
+          `¡${C.club.name} clasifica a Kickoff LAN y cobra $100,000 USD!`,
+          `${p.username} rompe la barrera hacia el Tier 1 presencial. Tu parte del pago fijo garantizado ($20,000) ya entró a tu patrimonio.`
+        );
+      }
+    } else {
+      C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "ELIMINATED", note: "Cayó en Playoffs · Receso hasta Play-Ins Cup 1" };
+      C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "SKIPPED", note: "Sin cupo LAN en Kickoff" };
+      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: "No clasificado" };
+      C.eliminatedCurrentSplit = true;
+      C.recessWeeksRemaining = 2;
+      p.morale = clamp(p.morale - Math.max(4, 9 - psychLvl * 2), 15, 100);
+      pushNews(
+        C,
+        "DRAMA",
+        `${C.club.name} se queda a un paso del Kickoff LAN`,
+        `Dura caída en Qualifier Playoffs (${seriesScore}). Aprovecha las semanas de Receso Competitivo para entrenar o escuchar ofertas.`
+      );
+    }
+  }
+  // --- KICKOFF ---
+  else if (phase === "KICKOFF") {
+    if (won) {
+      cpBonus = idx === 2 ? 4 : 2;
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else if (idx === 1) {
+        // Semifinal won -> Qualified to Masters 1 Seúl!
+        C.qualifiedToMasters1 = true;
+        C.partnerDroppedToPlayIns = false;
+        C.phaseMatchIndex = 2;
+        if (isOpenFamily && !C.openPayoutsEarned.masters) {
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.MASTERS / 5); // $40,000
+          C.openPayoutsEarned.masters = true;
+        } else {
+          moneyBonus += 12000;
+        }
+        pushNews(
+          C,
+          "OFICIAL",
+          `¡${C.club.name} clasifica a VCT Masters Seúl!`,
+          `${p.username} asegura boleto internacional y pase directo a Cup 1 LAN sin pasar por Play-Ins.`
+        );
+      } else {
+        // Grand Final won -> Kickoff Champion!
+        C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "CHAMPION", note: `Campeón Kickoff (${seriesScore} vs ${fixture.opponentName})` };
+        C.phase = "MASTERS_1";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ACTIVE", note: "Compitiendo en Masters Seúl" };
+        moneyBonus += 18000;
+        C.trophies.unshift({
+          id: `TR-KO-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: `VCT ${C.club.territory} Kickoff`,
+          club: C.club.name,
+          tier: "REGIONAL",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+        pushNews(
+          C,
+          "TROFEO",
+          `¡${C.club.name} CAMPEÓN DEL KICKOFF ${C.club.territory}!`,
+          `${p.username} levanta el título regional (${seriesScore} vs ${fixture.opponentName}) rumbo a Masters Seúl.`
+        );
+      }
+    } else {
+      if (idx === 2) {
+        // Lost Grand Final, still qualified to Masters 1!
+        C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "QUALIFIED", note: "Subcampeón · Clasificado a Masters Seúl" };
+        C.phase = "MASTERS_1";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ACTIVE", note: "Compitiendo en Masters Seúl" };
+        moneyBonus += 8000;
+      } else {
+        // FAILED TO QUALIFY TO MASTERS 1 -> PARTNER DROPS TO PLAY-INS CUP 1!
+        C.qualifiedToMasters1 = false;
+        const isPartner = C.club.tier === "PARTNER";
+        C.partnerDroppedToPlayIns = isPartner;
+        C.phaseLog.KICKOFF = {
+          phase: "KICKOFF",
+          status: isPartner ? "RELEGATED_PLAYIN" : "ELIMINATED",
+          note: isPartner
+            ? "Partner sin Masters · Cae a Play-Ins Cup 1"
+            : "Eliminado en Kickoff · Va a Play-Ins Cup 1"
+        };
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: "No clasificado a Seúl" };
+        C.phase = "PLAYINS_C1";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.PLAYINS_C1 = {
+          phase: "PLAYINS_C1",
+          status: "ACTIVE",
+          note: isPartner
+            ? "ALERTA PARTNER: Pelea tu plaza LAN contra equipos Open"
+            : "En juego por boleto a Cup 1 LAN"
+        };
+        p.morale = clamp(p.morale - Math.max(3, 8 - psychLvl * 2), 15, 100);
+        pushNews(
+          C,
+          "PLAY-INS",
+          isPartner
+            ? `¡TERREMOTO VCT 2027! ${C.club.name} falla Kickoff y cae a Play-Ins`
+            : `${C.club.name} termina su paso por Kickoff y prepara Play-Ins de Cup 1`,
+          isPartner
+            ? `Sin pase a Masters Seúl, la franquicia Partner pierde su protección y deberá defender su plaza LAN de Cup 1 ante los ganadores del circuito abierto.`
+            : `Buena experiencia en LAN para ${p.username}. Ahora toca luchar en los Play-Ins por el cupo a Cup 1.`
+        );
+      }
+    }
+  }
+  // --- MASTERS 1 ---
+  else if (phase === "MASTERS_1") {
+    if (won) {
+      cpBonus = idx === 2 ? 6 : 3;
+      if (idx < 2) {
+        C.phaseMatchIndex++;
+        moneyBonus += 10000;
+      } else {
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "CHAMPION", note: `CAMPEÓN MASTERS SEÚL (${seriesScore})` };
+        C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "SKIPPED", note: "Pase directo a Cup 1 por Masters" };
+        C.phase = "CUP_1";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.CUP_1 = { phase: "CUP_1", status: "ACTIVE", note: "Clasificado directo a Cup 1 LAN" };
+        moneyBonus += 45000;
+        // Breakthrough potential cap if Masters Champion!
+        p.pot = clamp(p.pot + 1, 89, 98);
+        C.trophies.unshift({
+          id: `TR-M1-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: "VCT Masters Seúl",
+          club: C.club.name,
+          tier: "MASTERS",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+        pushNews(
+          C,
+          "TROFEO",
+          `¡${p.username} Y ${C.club.name} CAMPEONES DE MASTERS SEÚL!`,
+          `Victoria histórica (${seriesScore} vs ${fixture.opponentName}). Tu techo de potencial sube +1 POT y tu nombre recorre el mundo.`
+        );
+      }
+    } else {
+      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ELIMINATED", note: `Eliminado en Masters Seúl (${seriesScore})` };
+      C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "SKIPPED", note: "Pase directo a Cup 1 por Masters" };
+      C.phase = "CUP_1";
+      C.phaseMatchIndex = 0;
+      C.phaseWins = 0;
+      C.phaseLosses = 0;
+      C.phaseLog.CUP_1 = { phase: "CUP_1", status: "ACTIVE", note: "Clasificado directo a Cup 1 LAN" };
+      moneyBonus += 9000;
+    }
+  }
+  // --- PLAYINS_C1 ---
+  else if (phase === "PLAYINS_C1") {
+    if (won) {
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else {
+        C.partnerDroppedToPlayIns = false;
+        C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "QUALIFIED", note: "Sobrevivió Play-Ins · Entra a Cup 1 LAN" };
+        C.phase = "CUP_1";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.CUP_1 = { phase: "CUP_1", status: "ACTIVE", note: "Compitiendo en Cup 1 LAN" };
+        cpBonus = 2;
+        if (isOpenFamily) {
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.KICKOFF_OR_CUP / 5);
+          C.openPayoutsEarned.kickoffOrCup = true;
+        } else {
+          moneyBonus += 8000;
+        }
+        pushNews(
+          C,
+          "PLAY-INS",
+          `${C.club.name} supera los Play-Ins y entra a Cup 1 LAN`,
+          `${p.username} responde bajo máxima presión (${seriesScore} vs ${fixture.opponentName}) y asegura su presencia en la LAN regional.`
+        );
+      }
+    } else {
+      // LOST PLAY-INS CUP 1 -> ELIMINATED FROM CUP 1 LAN -> ACTIVE RECESS WEEKS!
+      C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "ELIMINATED", note: `ELIMINADO en Play-Ins (${seriesScore})` };
+      C.phaseLog.CUP_1 = { phase: "CUP_1", status: "SKIPPED", note: "Fuera de Cup 1 LAN" };
+      C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "SKIPPED", note: "Sin acceso a Masters Valencia" };
+      C.eliminatedCurrentSplit = true;
+      C.recessWeeksRemaining = 3;
+      p.morale = clamp(p.morale - Math.max(5, 14 - psychLvl * 3), 15, 100);
+      p.hype = clamp(p.hype - 8, 5, 100);
+      p.coachTrust = clamp(p.coachTrust - 6, 10, 100);
+      pushNews(
+        C,
+        "DRAMA",
+        C.club.tier === "PARTNER"
+          ? `DESASTRE EN PLAY-INS: ${C.club.name} pierde su plaza en Cup 1 LAN`
+          : `${C.club.name} queda fuera de Cup 1 LAN tras caer en Play-Ins`,
+        `Quedan 3 semanas de Modo Receso Competitivo antes de los Play-Ins de Cup 2: aprovecha para hacer Bootcamp Acelerado, aprender agentes o escuchar ofertas de emergencia.`
+      );
+    }
+  }
+  // --- CUP_1 ---
+  else if (phase === "CUP_1") {
+    if (won) {
+      cpBonus = idx === 2 ? 5 : 2;
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else if (idx === 1) {
+        C.qualifiedToMasters2 = true;
+        C.partnerDroppedToPlayIns = false;
+        C.phaseMatchIndex = 2;
+        if (isOpenFamily && !C.openPayoutsEarned.masters) {
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.MASTERS / 5);
+          C.openPayoutsEarned.masters = true;
+        } else {
+          moneyBonus += 14000;
+        }
+        pushNews(
+          C,
+          "OFICIAL",
+          `¡${C.club.name} clasifica a VCT Masters Valencia!`,
+          `${p.username} mete al equipo en el Top 3 regional y asegura pase directo a Cup 2 LAN.`
+        );
+      } else {
+        C.phaseLog.CUP_1 = { phase: "CUP_1", status: "CHAMPION", note: `Campeón Cup 1 (${seriesScore})` };
+        C.phase = "MASTERS_2";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ACTIVE", note: "Compitiendo en Masters Valencia" };
+        moneyBonus += 22000;
+        C.trophies.unshift({
+          id: `TR-C1-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: `VCT ${C.club.territory} Cup 1`,
+          club: C.club.name,
+          tier: "REGIONAL",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+        pushNews(
+          C,
+          "TROFEO",
+          `¡${C.club.name} LEVANTA LA VCT CUP 1!`,
+          `${p.username} conquista la LAN regional (${seriesScore} vs ${fixture.opponentName}) antes de viajar a Valencia.`
+        );
+      }
+    } else {
+      if (idx === 2) {
+        C.phaseLog.CUP_1 = { phase: "CUP_1", status: "QUALIFIED", note: "Subcampeón · Clasificado a Masters Valencia" };
+        C.phase = "MASTERS_2";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ACTIVE", note: "Compitiendo en Masters Valencia" };
+        moneyBonus += 10000;
+      } else {
+        C.qualifiedToMasters2 = false;
+        const isPartner = C.club.tier === "PARTNER";
+        C.partnerDroppedToPlayIns = isPartner;
+        C.phaseLog.CUP_1 = {
+          phase: "CUP_1",
+          status: isPartner ? "RELEGATED_PLAYIN" : "ELIMINATED",
+          note: isPartner ? "Partner sin Masters 2 · Cae a Play-Ins Cup 2" : "Eliminado · Va a Play-Ins Cup 2"
+        };
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "SKIPPED", note: "No clasificado a Valencia" };
+        C.phase = "PLAYINS_C2";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.PLAYINS_C2 = {
+          phase: "PLAYINS_C2",
+          status: "ACTIVE",
+          note: isPartner
+            ? "ALERTA PARTNER: Último Play-In del año por entrar a Cup 2"
+            : "Pelea por Cup 2 LAN y puntos hacia Champions"
+        };
+        p.morale = clamp(p.morale - Math.max(3, 8 - psychLvl * 2), 15, 100);
+        pushNews(
+          C,
+          "PLAY-INS",
+          isPartner
+            ? `${C.club.name} vuelve a caer a los Play-Ins de Cup 2`
+            : `${C.club.name} buscará revancha en Play-Ins de Cup 2`,
+          `Sin boleto a Masters Valencia, el equipo deberá sobrevivir a los Play-Ins para disputar Cup 2 LAN.`
+        );
+      }
+    }
+  }
+  // --- MASTERS 2 ---
+  else if (phase === "MASTERS_2") {
+    if (won) {
+      cpBonus = idx === 2 ? 6 : 3;
+      if (idx < 2) {
+        C.phaseMatchIndex++;
+        moneyBonus += 12000;
+      } else {
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "CHAMPION", note: `CAMPEÓN MASTERS VALENCIA (${seriesScore})` };
+        C.phaseLog.PLAYINS_C2 = { phase: "PLAYINS_C2", status: "SKIPPED", note: "Pase directo a Cup 2 por Masters" };
+        C.phase = "CUP_2";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.CUP_2 = { phase: "CUP_2", status: "ACTIVE", note: "Clasificado directo a Cup 2 LAN" };
+        moneyBonus += 50000;
+        p.pot = clamp(p.pot + 1, 89, 98);
+        C.trophies.unshift({
+          id: `TR-M2-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: "VCT Masters Valencia",
+          club: C.club.name,
+          tier: "MASTERS",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+        pushNews(
+          C,
+          "TROFEO",
+          `¡${p.username} BRILLA EN ESPAÑA: CAMPEÓN DE MASTERS VALENCIA!`,
+          `Triunfo consagratorio (${seriesScore} vs ${fixture.opponentName}) que dispara tus Championship Points rumbo a Champions Austin.`
+        );
+      }
+    } else {
+      C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ELIMINATED", note: `Eliminado en Masters Valencia (${seriesScore})` };
+      C.phaseLog.PLAYINS_C2 = { phase: "PLAYINS_C2", status: "SKIPPED", note: "Pase directo a Cup 2 por Masters" };
+      C.phase = "CUP_2";
+      C.phaseMatchIndex = 0;
+      C.phaseWins = 0;
+      C.phaseLosses = 0;
+      C.phaseLog.CUP_2 = { phase: "CUP_2", status: "ACTIVE", note: "Clasificado directo a Cup 2 LAN" };
+      moneyBonus += 10000;
+    }
+  }
+  // --- PLAYINS_C2 ---
+  else if (phase === "PLAYINS_C2") {
+    if (won) {
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else {
+        C.partnerDroppedToPlayIns = false;
+        C.phaseLog.PLAYINS_C2 = { phase: "PLAYINS_C2", status: "QUALIFIED", note: "Sobrevivió Play-Ins · Entra a Cup 2 LAN" };
+        C.phase = "CUP_2";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.CUP_2 = { phase: "CUP_2", status: "ACTIVE", note: "Compitiendo en Cup 2 LAN" };
+        cpBonus = 2;
+        if (isOpenFamily) {
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.KICKOFF_OR_CUP / 5);
+          C.openPayoutsEarned.kickoffOrCup = true;
+        } else {
+          moneyBonus += 9000;
+        }
+        pushNews(
+          C,
+          "PLAY-INS",
+          `${C.club.name} resiste en Play-Ins y llega a Cup 2 LAN`,
+          `${p.username} mantiene vivo el sueño de VALORANT Champions.`
+        );
+      }
+    } else {
+      C.phaseLog.PLAYINS_C2 = { phase: "PLAYINS_C2", status: "ELIMINATED", note: `Eliminado en Play-Ins Cup 2 (${seriesScore})` };
+      C.phaseLog.CUP_2 = { phase: "CUP_2", status: "SKIPPED", note: "Fuera de Cup 2 LAN" };
+      C.eliminatedCurrentSplit = true;
+      C.recessWeeksRemaining = 2;
+      p.morale = clamp(p.morale - Math.max(5, 14 - psychLvl * 3), 15, 100);
+      p.hype = clamp(p.hype - 8, 5, 100);
+      pushNews(
+        C,
+        "DRAMA",
+        `${C.club.name} queda eliminado de Cup 2 LAN en Play-Ins`,
+        `Se activan 2 semanas de Modo Receso Competitivo antes del cierre de temporada y Roster Mania.`
+      );
+    }
+  }
+  // --- CUP_2 ---
+  else if (phase === "CUP_2") {
+    if (won) {
+      cpBonus = idx === 2 ? 5 : 3;
+      if (idx === 0) {
+        C.phaseMatchIndex = 1;
+      } else if (idx === 1) {
+        C.phaseMatchIndex = 2;
+        if (isOpenFamily && !C.openPayoutsEarned.champions) {
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.CHAMPIONS / 5); // $80,000 share!
+          C.openPayoutsEarned.champions = true;
+        } else {
+          moneyBonus += 20000;
+        }
+        pushNews(
+          C,
+          "OFICIAL",
+          `¡${C.club.name} CLASIFICA A VALORANT CHAMPIONS AUSTIN!`,
+          `${p.username} estará en el Mundial de VALORANT${isOpenFamily ? " y el equipo Open cobra el bono histórico de $400,000 USD ($80,000 para ti)" : ""}.`
+        );
+      } else {
+        C.phaseLog.CUP_2 = { phase: "CUP_2", status: "CHAMPION", note: `Campeón Cup 2 (${seriesScore})` };
+        C.phase = "CHAMPIONS";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: "Compitiendo en Champions Austin" };
+        moneyBonus += 26000;
+        C.trophies.unshift({
+          id: `TR-C2-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: `VCT ${C.club.territory} Cup 2`,
+          club: C.club.name,
+          tier: "REGIONAL",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+      }
+    } else {
+      if (idx === 2) {
+        C.phaseLog.CUP_2 = { phase: "CUP_2", status: "QUALIFIED", note: "Subcampeón · Clasificado a Champions Austin" };
+        C.phase = "CHAMPIONS";
+        C.phaseMatchIndex = 0;
+        C.phaseWins = 0;
+        C.phaseLosses = 0;
+        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: "Compitiendo en Champions Austin" };
+        moneyBonus += 12000;
+      } else {
+        // Check Championship Points qualification fallback (Top 4 in regional CP table!)
+        const userRank = C.cpTable.findIndex((r) => r.isUser) + 1;
+        if (userRank > 0 && userRank <= 3 && C.club.championshipPoints >= 8) {
+          C.phaseLog.CUP_2 = { phase: "CUP_2", status: "QUALIFIED", note: `Clasificado a Champions vía Championship Points (#${userRank})` };
+          C.phase = "CHAMPIONS";
+          C.phaseMatchIndex = 0;
+          C.phaseWins = 0;
+          C.phaseLosses = 0;
+          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: "Clasificado por Championship Points" };
+          if (isOpenFamily && !C.openPayoutsEarned.champions) {
+            moneyBonus += Math.round(REGION_OPEN_PAYOUTS.CHAMPIONS / 5);
+            C.openPayoutsEarned.champions = true;
+          }
+          pushNews(
+            C,
+            "OFICIAL",
+            `¡SALVADOS POR CHAMPIONSHIP POINTS! ${C.club.name} entra a Champions Austin`,
+            `La regularidad del año (#${userRank} en puntos con continuidad 3/5) le da a ${p.username} el boleto al Mundial.`
+          );
+        } else {
+          C.phaseLog.CUP_2 = { phase: "CUP_2", status: "ELIMINATED", note: "Eliminado · Sin boleto a Champions" };
+          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "SKIPPED", note: "No clasificado al Mundial" };
+          enterOffseason(C);
+        }
+      }
+    }
+  }
+  // --- CHAMPIONS ---
+  else if (phase === "CHAMPIONS") {
+    if (won) {
+      cpBonus = 5;
+      if (idx < 2) {
+        C.phaseMatchIndex++;
+        moneyBonus += 25000;
+      } else {
+        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "CHAMPION", note: `CAMPEÓN DEL MUNDO (${seriesScore})` };
+        moneyBonus += 120000;
+        p.pot = clamp(p.pot + 2, 90, 99);
+        p.hype = 100;
+        p.reputation = 100;
+        C.trophies.unshift({
+          id: `TR-CH-${C.season}-${Date.now().toString(36)}`,
+          season: C.season,
+          title: `VALORANT Champions Austin ${C.season}`,
+          club: C.club.name,
+          tier: "CHAMPIONS",
+          score: seriesScore,
+          opponent: fixture.opponentName,
+          wasMvp: userWasMvp
+        });
+        pushNews(
+          C,
+          "TROFEO",
+          `¡INMORTAL! ${p.username} CONQUISTA VALORANT CHAMPIONS ${C.season}`,
+          `${C.club.name} derrota a ${fixture.opponentName} (${seriesScore}) en la Gran Final Mundial. Tu nombre queda grabado para siempre en la historia del VCT.`
+        );
+        enterOffseason(C);
+      }
+    } else {
+      C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ELIMINATED", note: `Top ${idx === 0 ? 8 : idx === 1 ? 4 : 2} en Champions Austin` };
+      moneyBonus += idx === 2 ? 45000 : idx === 1 ? 25000 : 12000;
+      pushNews(
+        C,
+        "OFICIAL",
+        `${C.club.name} cierra Champions Austin en Top ${idx === 0 ? 8 : idx === 1 ? 4 : 2}`,
+        `Gran campaña internacional para ${p.username} antes del mercado de Off-Season.`
+      );
+      enterOffseason(C);
+    }
+  }
+
+  return { moneyBonus, cpBonus };
+}
+
+function enterOffseason(C: LegendCareerState): void {
+  const p = C.player;
+  C.phase = "OFFSEASON";
+  C.phaseMatchIndex = 0;
+  C.eliminatedCurrentSplit = false;
+  C.recessWeeksRemaining = 0;
+  C.phaseLog.OFFSEASON = { phase: "OFFSEASON", status: "ACTIVE", note: "Mercado de fichajes y balance anual" };
+
+  // Capsule revenue bonus for Partner players at end of season
+  if (p.contractType === "PARTNER_PROTECTED") {
+    const capsuleShare = Math.round((8000 + p.hype * 140) / 500) * 500;
+    pushFinance(C, `Porcentaje cápsula digital VCT (${C.club.name})`, capsuleShare);
+  }
+
+  // Record season ledger
+  const bestPhase =
+    C.phaseLog.CHAMPIONS.status === "CHAMPION"
+      ? "Campeón Champions"
+      : C.phaseLog.CHAMPIONS.status !== "PENDING" && C.phaseLog.CHAMPIONS.status !== "SKIPPED"
+        ? "Champions Austin"
+        : C.phaseLog.MASTERS_2.status === "CHAMPION" || C.phaseLog.MASTERS_1.status === "CHAMPION"
+          ? "Campeón Masters"
+          : C.phaseLog.MASTERS_2.status !== "PENDING" && C.phaseLog.MASTERS_2.status !== "SKIPPED"
+            ? "Masters Valencia"
+            : C.phaseLog.MASTERS_1.status !== "PENDING" && C.phaseLog.MASTERS_1.status !== "SKIPPED"
+              ? "Masters Seúl"
+              : C.phaseLog.CUP_2.status !== "PENDING" && C.phaseLog.CUP_2.status !== "SKIPPED"
+                ? "VCT Cup 2 LAN"
+                : C.phaseLog.CUP_1.status !== "PENDING" && C.phaseLog.CUP_1.status !== "SKIPPED"
+                  ? "VCT Cup 1 LAN"
+                  : C.phaseLog.KICKOFF.status !== "PENDING" && C.phaseLog.KICKOFF.status !== "SKIPPED"
+                    ? "VCT Kickoff LAN"
+                    : "Circuito Abierto";
+
+  const maps = Math.max(1, p.seasonMaps);
+  const seasonRec = {
+    season: C.season,
+    clubName: C.club.name,
+    clubTier: C.club.tier,
+    territory: C.club.territory,
+    ovrEnd: calcLegendOvr(p),
+    maps: p.seasonMaps,
+    avgRating: Number((p.seasonRatingSum / maps).toFixed(2)),
+    avgAcs: Math.round(p.seasonAcsSum / maps),
+    kd: Number((p.seasonKills / Math.max(1, p.seasonDeaths)).toFixed(2)),
+    mvps: p.seasonMvps,
+    bestPhase,
+    championshipPoints: C.club.championshipPoints,
+    earnings: p.careerEarnings
+  };
+
+  if (!C.seasonHistory.some((s) => s.season === C.season)) {
+    C.seasonHistory.unshift(seasonRec);
+  }
+
+  // Generate fresh Off-Season Roster Mania offers!
+  const db = useDbStore.getState();
+  C.offers = generateLegendOffers(C, db.teams, db.coaches, db.teamMeta, false);
+  updateRosterLock(C);
+}
+
+interface LegendStoreState {
+  career: LegendCareerState | null;
+  activeTab: LegendTabId;
+
+  // Live Broadcast Viewer state
+  viewerOpen: boolean;
+  viewerPayload: LegendViewerPayload | null;
+  viewerLiveFinished: boolean;
+  viewerLiveMapIdx: number;
+  viewerLiveShown: number;
+  viewerRevealedMaps: number;
+  viewerActiveTab: number | "SERIES";
+  viewerAutoPlaying: boolean;
+  viewerDecisionPrompt: LegendDecisionPrompt | null;
+  viewerDecisionOutcomes: LegendDecisionOutcome[];
+  viewerLastDecisionRound: number;
+  viewerMatchCommitted: boolean;
+
+  setActiveTab: (tab: LegendTabId) => void;
+
+  startCareer: (params: {
+    username: string;
+    countryCode: string;
+    age: number;
+    role: RoleName;
+    scoutingOrigin: ScoutingOriginId;
+    startingClubName: string;
+  }) => void;
+
+  setWeeklyTraining: (id: LegendTrainingId) => void;
+  setPreMatchFocus: (id: LegendMatchFocusId) => void;
+  setPreMatchAgent: (agent: string | null) => void;
+
+  playNextMatch: (watchLive: boolean) => void;
+  executeRecessActivity: (activityId: LegendRecessActivityId) => void;
+  startNextSeason: () => void;
+
+  spendSkillPoint: (stat: LegendStatKey) => void;
+  startLearning: (type: "agent" | "role", target: string) => void;
+  cancelLearning: () => void;
+  buyInvestment: (key: LegendInvestmentKey) => void;
+
+  resolveDilemma: (optionId: string) => void;
+  acceptOffer: (offerId: string) => void;
+  requestPartnerTryout: (clubName: string) => void;
+
+  // Live viewer controls
+  closeViewer: () => void;
+  stepViewerRound: () => void;
+  toggleViewerAutoPlay: () => void;
+  stopViewerLive: () => void;
+  selectViewerTab: (tab: number | "SERIES") => void;
+  chooseLiveDecision: (optionId: string) => void;
+
+  // Save / Load / Retire / Reset
+  getSaveJsonString: () => string | null;
+  exportSave: () => void;
+  importSave: (rawJson: unknown) => { ok: true; summary: string } | { ok: false; err: string };
+  retireCareer: () => void;
+  resetCareer: () => void;
+}
+
+export const useLegendStore = create<LegendStoreState>((set, get) => {
+  const notify = (msg: string, tone: "info" | "success" | "warn" | "error" = "info") =>
+    useUiStore.getState().notify(msg, tone);
+
+  const commit = (career: LegendCareerState, extra: Partial<LegendStoreState> = {}) => {
+    persistLegendCareer(career);
+    set({ career, ...extra });
+  };
+
+  const finalizeMatchIntoCareer = (
+    payload: LegendViewerPayload,
+    outcomes: LegendDecisionOutcome[]
+  ) => {
+    const cur = get().career;
+    if (!cur) return;
+    const C = cloneLegendCareer(cur);
+    const db = useDbStore.getState();
+
+    // Apply weekly training & baseline economics
+    applyWeeklyStepEconomicsAndTraining(C);
+
+    const series = payload.series;
+    const statsRecord = computeSeriesStats(series, series.maps.length, true);
+    const allStatsRows = Object.values(statsRecord);
+    const userSide = allStatsRows.filter((r) => r.ti === payload.userTeamIdx);
+    const userRow =
+      userSide.find((r) => r.u.p.n.toLowerCase() === C.player.username.toLowerCase()) ||
+      userSide[0];
+
+    const [scoreA, scoreB] = series.seriesScore;
+    const winnerIdx: 0 | 1 = scoreA > scoreB ? 0 : 1;
+    const won = winnerIdx === payload.userTeamIdx;
+    const mapsPlayed = series.maps.length;
+    const baseRating = userRow ? parseFloat(userRow.rating) : 1.0;
+    const decisionRatingAdj = outcomes.reduce((s, o) => s + (o.success ? 0.05 : -0.02), 0);
+    const finalRating = Number(clamp(baseRating + decisionRatingAdj, 0.45, 2.15).toFixed(2));
+    const userAcs = userRow ? userRow.acs : 195;
+    const userK = userRow ? userRow.k : 14;
+    const userD = userRow ? userRow.d : 14;
+    const userA = userRow ? userRow.a : 5;
+    const userAgent = userRow?.agents?.[0] || C.player._agentPool[0] || "Jett";
+
+    const allRows = [...allStatsRows].sort(
+      (a, b) => parseFloat(b.rating) - parseFloat(a.rating)
+    );
+    const isMvp = Boolean(
+      allRows[0] && allRows[0].u.p.n.toLowerCase() === C.player.username.toLowerCase()
+    );
+
+    const p = C.player;
+    p.seasonMaps += mapsPlayed;
+    p.seasonKills += userK;
+    p.seasonDeaths += userD;
+    p.seasonAssists += userA;
+    p.seasonAcsSum += userAcs * mapsPlayed;
+    p.seasonRatingSum += finalRating * mapsPlayed;
+    if (isMvp) p.seasonMvps += 1;
+
+    p.careerMaps += mapsPlayed;
+    if (won) p.careerWins += 1;
+    else p.careerLosses += 1;
+    p.careerKills += userK;
+    p.careerDeaths += userD;
+    p.careerAssists += userA;
+    p.careerAcsSum += userAcs * mapsPlayed;
+    p.careerRatingSum += finalRating * mapsPlayed;
+    if (isMvp) p.careerMvps += 1;
+
+    // Match fatigue & focus impact
+    const focusCfg =
+      MATCH_FOCUS_MODES.find((f) => f.id === payload.preMatchFocus) || MATCH_FOCUS_MODES[0];
+    const psychLvl = p.investments.psychologist || 0;
+    const fatigueAdd = Math.round(focusCfg.fatigueDelta * (1 - psychLvl * 0.2));
+    p.fatigue = clamp(p.fatigue + fatigueAdd, 0, 100);
+
+    if (won) {
+      p.morale = clamp(p.morale + 5 + (isMvp ? 3 : 0), 15, 100);
+      p.hype = clamp(p.hype + (payload.preMatchFocus === "carry" ? 6 : 3) + (isMvp ? 4 : 0), 0, 100);
+      p.reputation = clamp(p.reputation + (isMvp ? 4 : 2), 0, 100);
+      p.coachTrust = clamp(
+        p.coachTrust + (payload.preMatchFocus === "support" ? 5 : 2),
+        0,
+        100
+      );
+    } else {
+      const lossMorale = Math.max(2, 6 - psychLvl * 2);
+      p.morale = clamp(p.morale - lossMorale, 15, 100);
+      if (finalRating >= 1.12) {
+        p.hype = clamp(p.hype + 2, 0, 100);
+        p.coachTrust = clamp(p.coachTrust + 1, 0, 100);
+      } else {
+        p.coachTrust = clamp(p.coachTrust - 2, 0, 100);
+      }
+    }
+
+    // Apply decision outcomes trust/hype
+    outcomes.forEach((o) => {
+      if (o.success) {
+        p.hype = clamp(p.hype + 2, 0, 100);
+        p.coachTrust = clamp(p.coachTrust + 2, 0, 100);
+      }
+    });
+
+    // Calculate SP & XP earned from performance + Private Coach investment
+    const coachLvl = p.investments.privateCoach || 0;
+    const spFromRating = finalRating >= 1.25 ? 2 : finalRating >= 1.02 ? 1 : 0;
+    const spFromWin = won ? 1 : 0;
+    const spFromMvp = isMvp ? 1 : 0;
+    const spFromCoach = coachLvl > 0 && (C.stepInSeason % Math.max(1, 3 - coachLvl) === 0) ? 1 : 0;
+    const spEarned = Math.max(1, spFromRating + spFromWin + spFromMvp + spFromCoach);
+    const xpEarned = Math.round(
+      (20 + Math.max(0, (finalRating - 0.85) * 45) + (won ? 12 : 0)) * (1 + (p.investments.setup || 0) * 0.12)
+    );
+
+    p.skillPoints += spEarned;
+    p.xp += xpEarned;
+    while (p.xp >= 100) {
+      p.xp -= 100;
+      p.skillPoints += 1;
+    }
+
+    // If Sixth Man performs well with high coach trust, earn promotion to STARTER!
+    if (p.rosterRole === "SIXTH_MAN" && (p.coachTrust >= 72 || finalRating >= 1.15)) {
+      p.rosterRole = "STARTER";
+      pushNews(
+        C,
+        "OFICIAL",
+        `${p.username} se gana la titularidad fija en ${C.club.name}`,
+        `Sus grandes números convencen al cuerpo técnico: deja el rol de 6to hombre y pasa al quinteto titular.`
+      );
+    }
+
+    const scoreStr =
+      payload.userTeamIdx === 0 ? `${scoreA}-${scoreB}` : `${scoreB}-${scoreA}`;
+
+    // Advance VCT 2027 tournament state machine
+    const { moneyBonus, cpBonus } = transitionAfterMatch(
+      C,
+      payload.fixture,
+      won,
+      isMvp,
+      scoreStr
+    );
+
+    const matchBonus = won ? (C.club.tier === "PARTNER" ? 2500 : 1000) : 0;
+    const totalMoney = moneyBonus + matchBonus;
+    if (totalMoney > 0) {
+      pushFinance(
+        C,
+        `Premio / Bono ${payload.fixture.stageLabel} (${won ? "Victoria" : "Participación"})`,
+        totalMoney
+      );
+    }
+
+    C.club.championshipPoints += cpBonus;
+    C.stepInSeason += 1;
+    if (C.tryoutCooldownSteps > 0) C.tryoutCooldownSteps--;
+
+    tickCpTableRivals(C, payload.fixture.phase);
+    updateRosterLock(C);
+
+    // Expire & maybe refresh offers when not roster-locked
+    C.offers = C.offers
+      .map((o) => ({ ...o, expiresInSteps: o.expiresInSteps - 1 }))
+      .filter((o) => o.expiresInSteps > 0);
+    if (!C.rosterLocked && C.offers.length < 2 && (isMvp || finalRating >= 1.12 || C.phase === "OFFSEASON")) {
+      const fresh = generateLegendOffers(C, db.teams, db.coaches, db.teamMeta, false);
+      const existingNames = new Set(C.offers.map((o) => o.clubName));
+      fresh.forEach((f) => {
+        if (!existingNames.has(f.clubName)) C.offers.push(f);
+      });
+    }
+
+    // Occasional player dilemma
+    if (!C.pendingDilemma && C.phase !== "OFFSEASON" && Math.random() < 0.38) {
+      const d = LEGEND_DILEMMAS[Math.floor(Math.random() * LEGEND_DILEMMAS.length)];
+      C.pendingDilemma = { ...d, id: `${d.id}-${Date.now().toString(36)}` };
+    }
+
+    C.lastMatch = {
+      season: C.season,
+      phase: payload.fixture.phase,
+      stageLabel: payload.fixture.stageLabel,
+      opponentName: payload.fixture.opponentName,
+      won,
+      scoreStr,
+      userAgent,
+      userRating: finalRating,
+      userAcs,
+      userKills: userK,
+      userDeaths: userD,
+      userAssists: userA,
+      isMvp,
+      spEarned,
+      xpEarned,
+      moneyEarned: totalMoney,
+      cpEarned: cpBonus,
+      decisionsSummary: outcomes.map((o) => o.narrative)
+    };
+
+    // Build next fixture if not in OFFSEASON or eliminated recess
+    C.nextMatch =
+      C.phase === "OFFSEASON" || C.eliminatedCurrentSplit
+        ? null
+        : buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
+
+    const unlocked = evaluateLegendAchievements(C);
+    if (unlocked.length) {
+      const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
+      if (firstAch) {
+        notify(`Logro Leyenda desbloqueado: ${firstAch.title}`, "success");
+      }
+    }
+
+    commit(C, { viewerMatchCommitted: true });
+  };
+
+  const advanceViewerRound = (): boolean => {
+    const st = get();
+    const payload = st.viewerPayload;
+    const career = st.career;
+    if (!payload || !career) return false;
+    if (st.viewerDecisionPrompt) return false;
+
+    const series = payload.series;
+    let mapIdx = st.viewerLiveMapIdx;
+    let shown = st.viewerLiveShown;
+    const curMap = series.maps[mapIdx];
+    if (!curMap) {
+      set({ viewerLiveFinished: true, viewerAutoPlaying: false });
+      if (!st.viewerMatchCommitted) {
+        finalizeMatchIntoCareer(payload, st.viewerDecisionOutcomes);
+      }
+      return false;
+    }
+
+    // Trigger Live Player Key Decision at ~R10 and ~R18 on close maps
+    const alreadyOnThisMap = st.viewerDecisionOutcomes.filter((o) => o.mapIndex === mapIdx).length;
+    const canPromptHere =
+      shown >= 8 &&
+      shown < curMap.rounds.length - 1 &&
+      alreadyOnThisMap < 2 &&
+      shown - st.viewerLastDecisionRound >= 7;
+
+    if (canPromptHere) {
+      const prevRound = curMap.rounds[shown - 1];
+      const scoreUser = prevRound
+        ? payload.userTeamIdx === 0
+          ? prevRound.score[0]
+          : prevRound.score[1]
+        : 0;
+      const scoreOpp = prevRound
+        ? payload.userTeamIdx === 0
+          ? prevRound.score[1]
+          : prevRound.score[0]
+        : 0;
+      const isClose = Math.abs(scoreUser - scoreOpp) <= 4;
+      const hitPivot =
+        (alreadyOnThisMap === 0 && shown >= 9 && shown <= 12) ||
+        (alreadyOnThisMap === 1 && (scoreUser >= 9 || scoreOpp >= 9) && isClose);
+
+      if (hitPivot) {
+        clearLegendLiveTimer();
+        const prompt = generateLivePlayerDecision(
+          curMap,
+          mapIdx,
+          shown + 1,
+          career.player,
+          payload.userTeamIdx,
+          scoreUser,
+          scoreOpp
+        );
+        set({
+          viewerAutoPlaying: false,
+          viewerDecisionPrompt: prompt,
+          viewerLastDecisionRound: shown
+        });
+        return false;
+      }
+    }
+
+    if (shown < curMap.rounds.length) {
+      const nextShown = shown + 1;
+      set({ viewerLiveShown: nextShown });
+      return true;
+    }
+
+    if (mapIdx + 1 < series.maps.length) {
+      const nextMapIdx = mapIdx + 1;
+      set({
+        viewerLiveMapIdx: nextMapIdx,
+        viewerLiveShown: 1,
+        viewerRevealedMaps: Math.max(st.viewerRevealedMaps, nextMapIdx + 1),
+        viewerActiveTab: nextMapIdx,
+        viewerLastDecisionRound: -10
+      });
+      return true;
+    }
+
+    // Series finished!
+    clearLegendLiveTimer();
+    set({
+      viewerLiveFinished: true,
+      viewerRevealedMaps: series.maps.length,
+      viewerAutoPlaying: false
+    });
+    if (!st.viewerMatchCommitted) {
+      finalizeMatchIntoCareer(payload, st.viewerDecisionOutcomes);
+    }
+    return false;
+  };
+
+  const openLegendViewer = (payload: LegendViewerPayload, autoPlay: boolean) => {
+    clearLegendLiveTimer();
+    const db = useDbStore.getState();
+    applyTeamColorsForPair(db.teamMeta, payload.teamA, payload.teamB);
+    const lastIdx = Math.max(0, payload.series.maps.length - 1);
+
+    set({
+      viewerOpen: true,
+      viewerPayload: payload,
+      viewerLiveFinished: !autoPlay,
+      viewerLiveMapIdx: autoPlay ? 0 : lastIdx,
+      viewerLiveShown: autoPlay ? 0 : payload.series.maps[lastIdx]?.rounds.length ?? 0,
+      viewerRevealedMaps: autoPlay ? 1 : payload.series.maps.length,
+      viewerActiveTab: autoPlay ? 0 : payload.series.format > 1 ? "SERIES" : 0,
+      viewerAutoPlaying: autoPlay,
+      viewerDecisionPrompt: null,
+      viewerDecisionOutcomes: [],
+      viewerLastDecisionRound: -10,
+      viewerMatchCommitted: false
+    });
+
+    if (autoPlay) {
+      if (advanceViewerRound()) {
+        legendLiveTimer = window.setInterval(() => {
+          if (!advanceViewerRound()) get().stopViewerLive();
+        }, 320);
+      }
+    }
+  };
+
+  return {
+    career: loadInitialLegendCareer(),
+    activeTab: "week",
+
+    viewerOpen: false,
+    viewerPayload: null,
+    viewerLiveFinished: true,
+    viewerLiveMapIdx: 0,
+    viewerLiveShown: 0,
+    viewerRevealedMaps: 0,
+    viewerActiveTab: 0,
+    viewerAutoPlaying: false,
+    viewerDecisionPrompt: null,
+    viewerDecisionOutcomes: [],
+    viewerLastDecisionRound: -10,
+    viewerMatchCommitted: true,
+
+    setActiveTab: (tab) => set({ activeTab: tab }),
+
+    startCareer: ({ username, countryCode, age, role, scoutingOrigin, startingClubName }) => {
+      const cleanName = username.trim().slice(0, 16) || "Leyenda";
+      const country =
+        LEGEND_COUNTRIES.find((c) => c.code === countryCode) || LEGEND_COUNTRIES[0];
+      const subCfg = SUBREGIONS[country.subregionId];
+      const clubSeed =
+        OPEN_CIRCUIT_CLUBS.find((c) => c.name === startingClubName) || OPEN_CIRCUIT_CLUBS[0];
+      const safeAge = clamp(Math.round(age), 17, 22);
+
+      const { stats, pot, initialRankLabel, agentPool } = computeInitialLegendStats(
+        role,
+        country.subregionId,
+        safeAge
+      );
+
+      // Apply scouting origin bonuses
+      const bonusHype = scoutingOrigin === "viral_radiant" ? 12 : 0;
+      const bonusCash = scoutingOrigin === "viral_radiant" ? 1500 : 0;
+      const bonusCoach = scoutingOrigin === "t2_scrims" ? 14 : 0;
+      const bonusMorale = scoutingOrigin === "t2_scrims" ? 6 : 0;
+      const bonusSp = scoutingOrigin === "igl_vods" ? 2 : 0;
+
+      const isVisitor = clubSeed.tier === "VISITOR_CN";
+      const startPhase: LegendPhaseId = isVisitor ? "KICKOFF" : "OQ1";
+
+      const teammates = generateOpenSquadTeammates(clubSeed, role, cleanName);
+      const club: LegendClubState = {
+        name: clubSeed.name,
+        code: clubSeed.code,
+        color: clubSeed.color,
+        territory: clubSeed.territory,
+        subregionId: clubSeed.subregionId,
+        tier: clubSeed.tier,
+        trainingQuality: clubSeed.trainingQuality,
+        coach: {
+          n: clubSeed.coachName,
+          macro: clamp(Math.round(74 + clubSeed.trainingQuality * 1.1), 75, 88),
+          micro: clamp(Math.round(74 + clubSeed.trainingQuality * 1.1), 75, 88),
+          adapt: clamp(Math.round(73 + clubSeed.trainingQuality * 1.1), 74, 88),
+          dev: clamp(Math.round(76 + clubSeed.trainingQuality * 1.2), 76, 90),
+          disc: 81
+        },
+        teammates,
+        championshipPoints: 0,
+        continuityCount: 5
+      };
+
+      const db = useDbStore.getState();
+
+      const C: LegendCareerState = {
+        version: 1,
+        season: 2027,
+        stepInSeason: 1,
+        phase: startPhase,
+        phaseMatchIndex: 0,
+        phaseWins: 0,
+        phaseLosses: 0,
+        qualifiedToMasters1: false,
+        qualifiedToMasters2: false,
+        partnerDroppedToPlayIns: false,
+        eliminatedCurrentSplit: false,
+        recessWeeksRemaining: 0,
+        rosterLocked: false,
+        rosterLockReason: "",
+        openPayoutsEarned: { kickoffOrCup: false, masters: false, champions: false },
+        activeMapPool: [...DEFAULT_ACTIVE_MAPS],
+        player: {
+          username: cleanName,
+          countryCode: country.code,
+          countryName: country.name,
+          flag: country.flag,
+          territory: country.territory,
+          subregionId: country.subregionId,
+          age: safeAge,
+          role,
+          secondaryRole: null,
+          initialRankLabel,
+          scoutingOrigin,
+          ...stats,
+          pot,
+          deltas: { aim: 0, fd: 0, clutch: 0, entry: 0, util: 0, igl: 0, conf: 0, cons: 0 },
+          skillPoints: 2 + bonusSp,
+          xp: 0,
+          fatigue: 8,
+          morale: clamp(78 + bonusMorale, 15, 100),
+          coachTrust: clamp(64 + bonusCoach, 0, 100),
+          hype: clamp(22 + bonusHype, 0, 100),
+          reputation: 28,
+          balance: 4500 + bonusCash,
+          careerEarnings: 4500 + bonusCash,
+          annualSalary: isVisitor ? 28000 : 0,
+          contractType: isVisitor ? "VISITOR" : "OPEN_SPLIT",
+          contractSeasonsLeft: 1,
+          rosterRole: "STARTER",
+          investments: { setup: 0, privateCoach: 0, psychologist: 0, brandAgent: 0 },
+          _agentPool: [...agentPool],
+          learnedAgents: [],
+          _hushMastery: 0,
+          hushProgress: 0,
+          learning: null,
+          seasonMaps: 0,
+          seasonKills: 0,
+          seasonDeaths: 0,
+          seasonAssists: 0,
+          seasonAcsSum: 0,
+          seasonRatingSum: 0,
+          seasonMvps: 0,
+          careerMaps: 0,
+          careerWins: 0,
+          careerLosses: 0,
+          careerKills: 0,
+          careerDeaths: 0,
+          careerAssists: 0,
+          careerAcsSum: 0,
+          careerRatingSum: 0,
+          careerMvps: 0
+        },
+        club,
+        weeklyTraining: "ranked_aim",
+        preMatchFocus: "standard",
+        preMatchAgent: agentPool[0] || null,
+        nextMatch: null,
+        lastMatch: null,
+        pendingDilemma: null,
+        offers: [],
+        tryoutCooldownSteps: 0,
+        phaseLog: createInitialPhaseLog(club.tier),
+        cpTable: buildInitialCpTable(club, db.teams, db.teamMeta),
+        trophies: [],
+        achievements: [],
+        seasonHistory: [],
+        news: [],
+        financeLog: [
+          {
+            id: `LF-INIT-${Date.now()}`,
+            season: 2027,
+            phaseLabel: isVisitor ? "Kickoff" : "OQ #1",
+            concept:
+              scoutingOrigin === "viral_radiant"
+                ? "Ahorros iniciales + Donaciones clip viral Radiante"
+                : "Ahorros personales iniciales",
+            amount: 4500 + bonusCash
+          }
+        ],
+        retired: false,
+        lastSavedAt: nowTimeStr()
+      };
+
+      const originObj =
+        SCOUTING_ORIGINS.find((o) => o.id === scoutingOrigin) || SCOUTING_ORIGINS[0];
+      pushNews(
+        C,
+        "RANKED",
+        `${country.flag} ${cleanName} (${safeAge} años) salta de ${initialRankLabel.split("·")[0].trim()} a ${club.name}`,
+        `Identidad ${subCfg.label} (${country.name}) · Origen: ${originObj.title}. ${
+          isVisitor
+            ? `Inicia directamente en Kickoff CN como equipo Visitor.`
+            : `Arranca en el Open Qualifier #1 buscando el boleto LAN y los $100,000 USD del circuito abierto.`
+        }`
+      );
+
+      updateRosterLock(C);
+      C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
+      commit(C, { activeTab: "week", viewerOpen: false, viewerPayload: null });
+      notify(`Carrera iniciada: ${country.flag} ${cleanName} en ${club.name}`, "success");
+    },
+
+    setWeeklyTraining: (id) => {
+      const cur = get().career;
+      if (!cur) return;
+      const C = cloneLegendCareer(cur);
+      C.weeklyTraining = id;
+      commit(C);
+    },
+
+    setPreMatchFocus: (id) => {
+      const cur = get().career;
+      if (!cur) return;
+      const C = cloneLegendCareer(cur);
+      C.preMatchFocus = id;
+      commit(C);
+    },
+
+    setPreMatchAgent: (agent) => {
+      const cur = get().career;
+      if (!cur) return;
+      const C = cloneLegendCareer(cur);
+      C.preMatchAgent = agent;
+      commit(C);
+    },
+
+    playNextMatch: (watchLive) => {
+      const cur = get().career;
+      if (!cur || cur.retired || cur.phase === "OFFSEASON" || cur.eliminatedCurrentSplit) return;
+      const db = useDbStore.getState();
+      const fixture =
+        cur.nextMatch || buildOpponentFixture(cur, db.teams, db.coaches, db.teamMeta);
+      if (!fixture) return;
+
+      const { series } = simulateSeriesForFixture(cur, fixture);
+      const meta = buildLegendMatchMeta(fixture, cur.club.name, cur.season);
+      const payload: LegendViewerPayload = {
+        teamA: cur.club.name,
+        teamB: fixture.opponentName,
+        series,
+        label: `${meta.tournamentName} · ${fixture.stageLabel} · ${meta.formatLabel}`,
+        meta,
+        userTeamIdx: 0,
+        fixture,
+        preMatchFocus: cur.preMatchFocus
+      };
+
+      if (watchLive) {
+        openLegendViewer(payload, true);
+      } else {
+        finalizeMatchIntoCareer(payload, []);
+        const latest = get().career?.lastMatch;
+        if (latest) {
+          notify(
+            `${latest.won ? "Victoria" : "Derrota"} ${latest.scoreStr} vs ${latest.opponentName} · Rating ${latest.userRating} (+${latest.spEarned} SP)`,
+            latest.won ? "success" : "warn"
+          );
+        }
+      }
+    },
+
+    executeRecessActivity: (activityId) => {
+      const cur = get().career;
+      if (!cur || !cur.eliminatedCurrentSplit || cur.recessWeeksRemaining <= 0) return;
+      const C = cloneLegendCareer(cur);
+      const db = useDbStore.getState();
+      const p = C.player;
+
+      // Apply baseline weekly salary/expenses first
+      if (p.contractType === "PARTNER_PROTECTED") {
+        pushFinance(C, `Salario Partner en Receso (${C.club.name})`, Math.round(p.annualSalary / 14));
+      } else if (p.contractType === "VISITOR") {
+        pushFinance(C, `Estipendio Visitor en Receso`, Math.round(p.annualSalary / 14));
+      } else {
+        pushFinance(C, "Gastos básicos en Receso", -550);
+      }
+
+      if (activityId === "bootcamp") {
+        p.skillPoints += 2;
+        p.fatigue = clamp(p.fatigue + Math.round(10 * (1 - (p.investments.psychologist || 0) * 0.2)), 0, 100);
+        advanceLearningOneStep(C, 2);
+        pushNews(
+          C,
+          "OFICIAL",
+          `${p.username} completa semana de Bootcamp Acelerado`,
+          `Aprovechó la pausa competitiva para sumar +2 SP y acelerar el doble su aprendizaje de agentes/rol.`
+        );
+        notify("Bootcamp completado: +2 SP y x2 avance en aprendizaje.", "success");
+      } else if (activityId === "ranked_stream") {
+        const streamRev = 3200 + (p.investments.brandAgent || 0) * 1200;
+        p.hype = clamp(p.hype + 9, 0, 100);
+        p.skillPoints += 1;
+        p.fatigue = clamp(p.fatigue + 4, 0, 100);
+        pushFinance(C, "Ingresos Stream & Grind Radiante en Receso", streamRev);
+        advanceLearningOneStep(C, 1);
+        pushNews(
+          C,
+          "RANKED",
+          `${p.username} rompe el ladder Radiante en directo`,
+          `Mientras observa la LAN desde casa, sus streams recuperan +9 Hype y generan ${fmtMoney(streamRev)}.`
+        );
+        notify(`Grind & Stream: +9 Hype, +1 SP y ${fmtMoney(streamRev)}.`, "success");
+      } else if (activityId === "transfer_showcase") {
+        p.reputation = clamp(p.reputation + 4, 0, 100);
+        advanceLearningOneStep(C, 1);
+        const emergencyOffers = generateLegendOffers(C, db.teams, db.coaches, db.teamMeta, true);
+        const existing = new Set(C.offers.map((o) => o.clubName));
+        let added = 0;
+        emergencyOffers.forEach((off) => {
+          if (!existing.has(off.clubName)) {
+            C.offers.unshift(off);
+            added++;
+          }
+        });
+        pushNews(
+          C,
+          "SCOUTING",
+          `${p.username} se muestra en scrims abiertos de emergencia`,
+          added > 0
+            ? `${added} club(es) han enviado ofertas urgentes en la pestaña Ofertas & Contratos.`
+            : `Varios scouts tomaron nota de tu nivel (+4 Reputación).`
+        );
+        notify(
+          added > 0
+            ? `Escaparate exitoso: recibiste ${added} oferta(s) de emergencia en Ofertas & Contratos.`
+            : "Escaparate completado (+4 Reputación).",
+          "success"
+        );
+      } else if (activityId === "mental_reset") {
+        p.fatigue = clamp(p.fatigue - 28, 0, 100);
+        p.morale = clamp(p.morale + 14, 15, 100);
+        p.coachTrust = clamp(p.coachTrust + 4, 0, 100);
+        advanceLearningOneStep(C, 1);
+        notify("Reset mental completado: -28 Fatiga y +14 Moral.", "success");
+      }
+
+      C.recessWeeksRemaining -= 1;
+      C.stepInSeason += 1;
+      tickCpTableRivals(C, C.phase);
+
+      // When recess ends, transition to the next active phase!
+      if (C.recessWeeksRemaining <= 0) {
+        C.eliminatedCurrentSplit = false;
+        if (C.phase === "OQ2" || C.phase === "QUAL_PLAYOFFS") {
+          C.phase = "PLAYINS_C1";
+          C.phaseMatchIndex = 0;
+          C.phaseWins = 0;
+          C.phaseLosses = 0;
+          C.phaseLog.PLAYINS_C1 = {
+            phase: "PLAYINS_C1",
+            status: "ACTIVE",
+            note: "Nueva oportunidad: Play-Ins de Cup 1"
+          };
+          C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
+        } else if (C.phase === "PLAYINS_C1") {
+          C.phase = "PLAYINS_C2";
+          C.phaseMatchIndex = 0;
+          C.phaseWins = 0;
+          C.phaseLosses = 0;
+          C.phaseLog.PLAYINS_C2 = {
+            phase: "PLAYINS_C2",
+            status: "ACTIVE",
+            note: "Última oportunidad: Play-Ins de Cup 2"
+          };
+          C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
+        } else {
+          // Eliminated in PLAYINS_C2 -> move to OFFSEASON
+          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "SKIPPED", note: "No clasificado al Mundial" };
+          enterOffseason(C);
+        }
+        updateRosterLock(C);
+      }
+
+      evaluateLegendAchievements(C);
+      commit(C);
+    },
+
+    startNextSeason: () => {
+      const cur = get().career;
+      if (!cur || cur.phase !== "OFFSEASON") return;
+      const C = cloneLegendCareer(cur);
+      const db = useDbStore.getState();
+      const p = C.player;
+
+      C.season += 1;
+      C.stepInSeason = 1;
+      p.age += 1;
+      p.fatigue = clamp(p.fatigue - 40, 0, 20);
+      p.morale = clamp(p.morale + 10, 50, 100);
+      p.seasonMaps = 0;
+      p.seasonKills = 0;
+      p.seasonDeaths = 0;
+      p.seasonAssists = 0;
+      p.seasonAcsSum = 0;
+      p.seasonRatingSum = 0;
+      p.seasonMvps = 0;
+
+      // Rotate career-local Map Pool (NEVER touches useDbStore!)
+      const rot = rotateActiveMapPool(C.activeMapPool, 2);
+      C.activeMapPool = rot.activePool;
+
+      // Reset season flags
+      C.club.championshipPoints = 0;
+      C.qualifiedToMasters1 = false;
+      C.qualifiedToMasters2 = false;
+      C.partnerDroppedToPlayIns = false;
+      C.eliminatedCurrentSplit = false;
+      C.recessWeeksRemaining = 0;
+      C.openPayoutsEarned = { kickoffOrCup: false, masters: false, champions: false };
+
+      const isDirectKickoff = C.club.tier === "PARTNER" || C.club.tier === "VISITOR_CN";
+      C.phase = isDirectKickoff ? "KICKOFF" : "OQ1";
+      C.phaseMatchIndex = 0;
+      C.phaseWins = 0;
+      C.phaseLosses = 0;
+      C.phaseLog = createInitialPhaseLog(C.club.tier);
+      C.cpTable = buildInitialCpTable(C.club, db.teams, db.teamMeta);
+      updateRosterLock(C);
+      C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
+
+      pushNews(
+        C,
+        "OFICIAL",
+        `Arranca la Temporada VCT ${C.season} (${p.username}, ${p.age} años)`,
+        `Rotación de Map Pool: salen ${rot.outMaps.join(" y ")}, entran ${rot.inMaps.join(" y ")}. ${
+          isDirectKickoff
+            ? `${C.club.name} debuta directamente en el Kickoff LAN.`
+            : `${C.club.name} inicia su camino en el Open Qualifier #1.`
+        }`
+      );
+
+      commit(C, { activeTab: "week" });
+      notify(`Temporada ${C.season} iniciada.`, "success");
+    },
+
+    spendSkillPoint: (stat) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      const C = cloneLegendCareer(cur);
+      const p = C.player;
+      const curVal = p[stat];
+      const maxStat = Math.min(99, p.pot + 2);
+      if (curVal >= maxStat) {
+        notify(`${stat.toUpperCase()} ya alcanzó el tope de tu Potencial actual (${maxStat}).`, "warn");
+        return;
+      }
+      const cost = calcStatUpgradeCost(curVal);
+      if (p.skillPoints < cost) {
+        notify(`Necesitas ${cost} SP para subir ${stat.toUpperCase()} (tienes ${p.skillPoints} SP).`, "error");
+        return;
+      }
+      p.skillPoints -= cost;
+      p[stat] = curVal + 1;
+      p.deltas[stat] = (p.deltas[stat] || 0) + 1;
+      const newOvr = calcLegendOvr(p);
+      if (newOvr > p.pot) p.pot = newOvr;
+
+      evaluateLegendAchievements(C);
+      commit(C);
+      notify(`${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP).`, "success");
+    },
+
+    startLearning: (type, target) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      const C = cloneLegendCareer(cur);
+      const p = C.player;
+
+      if (type === "agent" && !AGENTS[target]) return;
+      const coachDiscount = (p.investments.privateCoach || 0) >= 2 ? 1 : 0;
+      const baseSteps = type === "role" ? 4 : target === "Hush" ? 4 : 3;
+      const total = Math.max(2, baseSteps - coachDiscount);
+
+      p.learning = { type, target, done: 0, total };
+      commit(C);
+      notify(`Aprendizaje iniciado: ${target} (${total} pasos de entrenamiento).`, "info");
+    },
+
+    cancelLearning: () => {
+      const cur = get().career;
+      if (!cur || !cur.player.learning) return;
+      const C = cloneLegendCareer(cur);
+      C.player.learning = null;
+      commit(C);
+    },
+
+    buyInvestment: (key) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      const cfg = PERSONAL_INVESTMENTS.find((i) => i.key === key);
+      if (!cfg) return;
+      const C = cloneLegendCareer(cur);
+      const p = C.player;
+      const curLvl = p.investments[key] || 0;
+      if (curLvl >= 3) return;
+      const cost = cfg.costs[curLvl];
+      if (p.balance < cost) {
+        notify(`Necesitas ${fmtMoney(cost)} en tu patrimonio para mejorar ${cfg.title}.`, "error");
+        return;
+      }
+      pushFinance(C, `Inversión personal: ${cfg.title} (${cfg.levelLabels[curLvl]})`, -cost);
+      p.investments[key] = curLvl + 1;
+      p.morale = clamp(p.morale + 4, 15, 100);
+      commit(C);
+      notify(`${cfg.title} mejorado a Nv.${curLvl + 1} (${cfg.levelLabels[curLvl]}).`, "success");
+    },
+
+    resolveDilemma: (optionId) => {
+      const cur = get().career;
+      if (!cur?.pendingDilemma) return;
+      const C = cloneLegendCareer(cur);
+      const opt = C.pendingDilemma!.options.find((o) => o.id === optionId);
+      if (!opt) return;
+      const p = C.player;
+
+      if (opt.morale) p.morale = clamp(p.morale + opt.morale, 15, 100);
+      if (opt.fatigue) p.fatigue = clamp(p.fatigue + opt.fatigue, 0, 100);
+      if (opt.hype) p.hype = clamp(p.hype + opt.hype, 0, 100);
+      if (opt.coachTrust) p.coachTrust = clamp(p.coachTrust + opt.coachTrust, 0, 100);
+      if (opt.reputation) p.reputation = clamp(p.reputation + opt.reputation, 0, 100);
+      if (opt.sp) p.skillPoints += opt.sp;
+      if (opt.balance) pushFinance(C, `Evento: ${C.pendingDilemma!.title}`, opt.balance);
+
+      C.pendingDilemma = null;
+      commit(C);
+      notify(`Decisión aplicada: ${opt.label}`, "info");
+    },
+
+    acceptOffer: (offerId) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      if (cur.rosterLocked) {
+        notify(cur.rosterLockReason || "Roster Lock activo: no puedes cambiar de equipo en medio de una LAN.", "error");
+        return;
+      }
+      const offer = cur.offers.find((o) => o.id === offerId);
+      if (!offer) return;
+      if (!offer.residencyOk) {
+        notify(`Bloqueado por regla 3/5: ${offer.residencyNote}`, "error");
+        return;
+      }
+
+      const C = cloneLegendCareer(cur);
+      const db = useDbStore.getState();
+      const prevClub = C.club.name;
+
+      // Build new isolated club state
+      if (offer.tier === "PARTNER" && db.teams[offer.clubName]) {
+        const meta = db.teamMeta[offer.clubName];
+        const clonedMates = cloneDbRosterIsolated(
+          db.teams[offer.clubName],
+          meta?.reg || offer.territory,
+          C.player.username
+        )
+          .filter((pl) => !pl.sub)
+          .slice(0, 4);
+        const clonedCoach: Coach = db.coaches[offer.clubName]
+          ? { ...db.coaches[offer.clubName] }
+          : { n: "Head Coach", macro: 86, micro: 85, adapt: 85, dev: 85, disc: 86 };
+
+        C.club = {
+          name: offer.clubName,
+          code: offer.clubCode,
+          color: offer.clubColor,
+          territory: offer.territory,
+          tier: "PARTNER",
+          trainingQuality: 9.2,
+          coach: clonedCoach,
+          teammates: clonedMates,
+          championshipPoints: Math.max(0, Math.floor(C.club.championshipPoints * 0.5)),
+          continuityCount: 4
+        };
+      } else {
+        const seed =
+          OPEN_CIRCUIT_CLUBS.find((c) => c.name === offer.clubName) || OPEN_CIRCUIT_CLUBS[0];
+        C.club = {
+          name: seed.name,
+          code: seed.code,
+          color: seed.color,
+          territory: seed.territory,
+          subregionId: seed.subregionId,
+          tier: seed.tier,
+          trainingQuality: seed.trainingQuality,
+          coach: {
+            n: seed.coachName,
+            macro: 82,
+            micro: 82,
+            adapt: 81,
+            dev: 83,
+            disc: 82
+          },
+          teammates: generateOpenSquadTeammates(seed, C.player.role, C.player.username),
+          championshipPoints: 0,
+          continuityCount: 4
+        };
+      }
+
+      C.player.contractType = offer.contractType;
+      C.player.annualSalary = offer.annualSalary;
+      C.player.contractSeasonsLeft = offer.contractYears;
+      C.player.rosterRole = offer.rosterRole;
+      C.player.coachTrust = 70;
+      C.player.morale = clamp(C.player.morale + 10, 20, 100);
+      C.player.hype = clamp(C.player.hype + (offer.tier === "PARTNER" ? 12 : 4), 0, 100);
+      C.offers = C.offers.filter((o) => o.id !== offer.id);
+
+      // Signing bonus on Partner contracts
+      if (offer.tier === "PARTNER") {
+        const signBonus = Math.round(offer.annualSalary * 0.15);
+        pushFinance(C, `Prima de fichaje Partner (${offer.clubName})`, signBonus);
+      }
+
+      // If switching during eliminated recess to an active Partner club, end recess cleanly into next Play-In/Kickoff
+      if (C.eliminatedCurrentSplit && offer.tier === "PARTNER") {
+        C.eliminatedCurrentSplit = false;
+        C.recessWeeksRemaining = 0;
+        if (C.phase === "OQ2" || C.phase === "QUAL_PLAYOFFS") {
+          C.phase = "KICKOFF";
+          C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "ACTIVE", note: "Fichado por Partner para Kickoff LAN" };
+        } else if (C.phase === "PLAYINS_C1") {
+          C.phase = "CUP_1";
+          C.phaseLog.CUP_1 = { phase: "CUP_1", status: "ACTIVE", note: "Fichaje de emergencia para Cup 1 LAN" };
+        } else if (C.phase === "PLAYINS_C2") {
+          C.phase = "CUP_2";
+          C.phaseLog.CUP_2 = { phase: "CUP_2", status: "ACTIVE", note: "Fichaje de emergencia para Cup 2 LAN" };
+        }
+        C.phaseMatchIndex = 0;
+      }
+
+      C.cpTable = buildInitialCpTable(C.club, db.teams, db.teamMeta);
+      updateRosterLock(C);
+      C.nextMatch =
+        C.phase === "OFFSEASON" || C.eliminatedCurrentSplit
+          ? null
+          : buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
+
+      pushNews(
+        C,
+        "FICHAJE",
+        `OFICIAL: ${C.player.flag} ${C.player.username} deja ${prevClub} y firma por ${C.club.name}`,
+        offer.tier === "PARTNER"
+          ? `Contrato Partner protegido de ${fmtMoney(offer.annualSalary)}/año (${offer.rosterRole}). ${offer.residencyNote}.`
+          : `Nuevo proyecto en ${C.club.territory} (${offer.tier}).`
+      );
+
+      evaluateLegendAchievements(C);
+      commit(C);
+      notify(`¡Fichado por ${C.club.name}!`, "success");
+    },
+
+    requestPartnerTryout: (clubName) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      if (cur.rosterLocked) {
+        notify("Roster Lock activo: espera a cerrar el torneo actual para solicitar pruebas.", "warn");
+        return;
+      }
+      if (cur.tryoutCooldownSteps > 0) {
+        notify(`Debes esperar ${cur.tryoutCooldownSteps} semana(s) antes de solicitar otra prueba.`, "warn");
+        return;
+      }
+      const db = useDbStore.getState();
+      const roster = db.teams[clubName];
+      const meta = db.teamMeta[clubName];
+      if (!roster || !meta) return;
+
+      const C = cloneLegendCareer(cur);
+      const ovr = calcLegendOvr(C.player);
+      const clubOvr = calcClubAvgOvr(roster, db.coaches[clubName]);
+      const res = checkResidencyCompliance(C.player.territory, meta.reg, meta.reg === "CHINA" ? 1 : 0);
+
+      C.tryoutCooldownSteps = 2;
+      if (!res.ok) {
+        commit(C);
+        notify(`${clubName} rechazó la prueba por regla 3/5 de residencia.`, "error");
+        return;
+      }
+
+      const score = ovr + C.player.hype * 0.14 + C.player.reputation * 0.12 - clubOvr;
+      if (score >= 12) {
+        const brandMult = 1 + (C.player.investments.brandAgent || 0) * 0.12;
+        const role = ovr >= clubOvr + 1 ? "STAR" : ovr >= clubOvr - 4 ? "STARTER" : "SIXTH_MAN";
+        const salary = Math.max(
+          PARTNER_MIN_SALARY,
+          Math.round(((PARTNER_MIN_SALARY + Math.max(0, ovr - 78) * 14000) * brandMult) / 1000) * 1000
+        );
+        const newOffer: LegendContractOffer = {
+          id: `OFF-TRY-${clubName}-${Date.now().toString(36)}`,
+          clubName,
+          clubCode: meta.code,
+          clubColor: meta.color,
+          territory: meta.reg,
+          tier: "PARTNER",
+          clubOvr,
+          annualSalary: salary,
+          contractType: "PARTNER_PROTECTED",
+          contractYears: 2,
+          rosterRole: role,
+          isEmergency: false,
+          residencyOk: true,
+          residencyNote: res.note,
+          reason: `Superaste con éxito las pruebas privadas (Tryouts) de ${clubName}.`,
+          expiresInSteps: 4
+        };
+        C.offers = [newOffer, ...C.offers.filter((o) => o.clubName !== clubName)];
+        pushNews(
+          C,
+          "SCOUTING",
+          `${C.player.username} deslumbra en los tryouts de ${clubName}`,
+          `La franquicia Partner ha puesto sobre la mesa una oferta de ${fmtMoney(salary)}/año.`
+        );
+        commit(C);
+        notify(`¡Prueba superada! ${clubName} te envió una oferta oficial.`, "success");
+      } else {
+        pushNews(
+          C,
+          "SCOUTING",
+          `${clubName} descarta por ahora el fichaje de ${C.player.username}`,
+          `El cuerpo técnico pide más rodaje y OVR cercano a ${Math.round(clubOvr - 3)} para abrir espacio en la plantilla.`
+        );
+        commit(C);
+        notify(
+          `${clubName} agradeció tu prueba pero busca un perfil con mayor OVR/Hype (tu OVR: ${ovr}, club: ${clubOvr}).`,
+          "warn"
+        );
+      }
+    },
+
+    closeViewer: () => {
+      clearLegendLiveTimer();
+      const st = get();
+      if (st.viewerPayload && !st.viewerMatchCommitted) {
+        finalizeMatchIntoCareer(st.viewerPayload, st.viewerDecisionOutcomes);
+      }
+      set({
+        viewerOpen: false,
+        viewerAutoPlaying: false,
+        viewerDecisionPrompt: null
+      });
+    },
+
+    stepViewerRound: () => {
+      clearLegendLiveTimer();
+      set({ viewerAutoPlaying: false });
+      advanceViewerRound();
+    },
+
+    toggleViewerAutoPlay: () => {
+      const st = get();
+      if (!st.viewerOpen || st.viewerLiveFinished || st.viewerDecisionPrompt) return;
+      if (st.viewerAutoPlaying) {
+        clearLegendLiveTimer();
+        set({ viewerAutoPlaying: false });
+      } else {
+        set({ viewerAutoPlaying: true });
+        if (advanceViewerRound()) {
+          legendLiveTimer = window.setInterval(() => {
+            if (!advanceViewerRound()) get().stopViewerLive();
+          }, 320);
+        }
+      }
+    },
+
+    stopViewerLive: () => {
+      clearLegendLiveTimer();
+      set({ viewerAutoPlaying: false });
+    },
+
+    selectViewerTab: (tab) => set({ viewerActiveTab: tab }),
+
+    chooseLiveDecision: (optionId) => {
+      const st = get();
+      const prompt = st.viewerDecisionPrompt;
+      const payload = st.viewerPayload;
+      const career = st.career;
+      if (!prompt || !payload || !career) return;
+
+      const resolved = resolveLivePlayerDecision(prompt, optionId, career.player);
+      const series = payload.series;
+      const curMapIdx = st.viewerLiveMapIdx;
+      const curMap = series.maps[curMapIdx];
+      const shown = st.viewerLiveShown;
+
+      if (curMap && shown > 0 && shown < curMap.rounds.length) {
+        const userTeamInput = buildUserTeamInputForEngine(career);
+        const oppTeamInput: TeamInput = {
+          name: payload.fixture.opponentName,
+          players: payload.fixture.opponentPlayers.map((p) => ({ ...p })),
+          coach: { ...payload.fixture.opponentCoach }
+        };
+
+        const resimMap = resimulateMapFromCheckpoint(
+          curMap,
+          shown,
+          payload.userTeamIdx,
+          resolved.directive
+        );
+
+        const nextMaps = [...series.maps];
+        nextMaps[curMapIdx] = resimMap;
+
+        // Recompute series tally & resimulate subsequent maps if series length changes
+        const need = Math.ceil(series.format / 2);
+        let wA = 0;
+        let wB = 0;
+        const trimmedMaps: MatchResult[] = [];
+        for (let i = 0; i < nextMaps.length; i++) {
+          if (wA >= need || wB >= need) break;
+          trimmedMaps.push(nextMaps[i]);
+          if (nextMaps[i].sc[0] > nextMaps[i].sc[1]) wA++;
+          else wB++;
+        }
+        let cursor = trimmedMaps.length;
+        while (wA < need && wB < need && cursor < series.vetoData.scheduledMaps.length) {
+          const extraMap = simMatch(userTeamInput, oppTeamInput, series.vetoData.scheduledMaps[cursor]);
+          trimmedMaps.push(extraMap);
+          if (extraMap.sc[0] > extraMap.sc[1]) wA++;
+          else wB++;
+          cursor++;
+        }
+
+        const nextSeries: SeriesResult = {
+          ...series,
+          maps: trimmedMaps,
+          seriesScore: [wA, wB],
+          revealedMaps: trimmedMaps.length
+        };
+
+        const outcome: LegendDecisionOutcome = {
+          roundNumber: prompt.roundNumber,
+          mapIndex: prompt.mapIndex,
+          optionLabel: resolved.optionLabel,
+          success: resolved.success,
+          narrative: resolved.narrative
+        };
+
+        set({
+          viewerPayload: { ...payload, series: nextSeries },
+          viewerDecisionPrompt: null,
+          viewerDecisionOutcomes: [...st.viewerDecisionOutcomes, outcome],
+          viewerAutoPlaying: true
+        });
+        notify(resolved.narrative, resolved.success ? "success" : "warn");
+
+        if (advanceViewerRound()) {
+          legendLiveTimer = window.setInterval(() => {
+            if (!advanceViewerRound()) get().stopViewerLive();
+          }, 320);
+        }
+      } else {
+        set({ viewerDecisionPrompt: null });
+      }
+    },
+
+    getSaveJsonString: () => {
+      const C = get().career;
+      if (!C) return null;
+      const payload: LegendSavePayload = {
+        format: "vct-sim-legend-save",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        career: C
+      };
+      return JSON.stringify(payload, null, 2);
+    },
+
+    exportSave: () => {
+      const C = get().career;
+      const raw = get().getSaveJsonString();
+      if (!C || !raw) return;
+      const blob = new Blob([raw], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const slug = C.player.username.replace(/[^a-z0-9]/gi, "").toLowerCase() || "leyenda";
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vct-leyenda-${slug}-T${C.season}.json`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+
+    importSave: (rawJson) => {
+      if (!rawJson || typeof rawJson !== "object") {
+        return { ok: false, err: "Archivo JSON vacío o inválido." };
+      }
+      const parsed = rawJson as Partial<LegendSavePayload> & Partial<LegendCareerState>;
+      const data = (parsed.career ?? parsed) as Partial<LegendCareerState>;
+      if (!data?.player?.username || !data?.club?.name) {
+        return { ok: false, err: "El JSON no corresponde a una partida válida de Modo Leyenda." };
+      }
+      if (!Array.isArray(data.activeMapPool) || data.activeMapPool.length !== 7) {
+        data.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
+      }
+      const hydrated = data as LegendCareerState;
+      commit(hydrated, {
+        activeTab: "week",
+        viewerOpen: false,
+        viewerPayload: null,
+        viewerDecisionPrompt: null
+      });
+      return {
+        ok: true,
+        summary: `Carrera cargada: ${hydrated.player.flag} ${hydrated.player.username} (${hydrated.club.name}, T${hydrated.season}).`
+      };
+    },
+
+    retireCareer: () => {
+      const cur = get().career;
+      if (!cur) return;
+      useUiStore.getState().openConfirm({
+        title: `Retirar a ${cur.player.username}`,
+        message: `¿Confirmas el retiro oficial de ${cur.player.username} tras ${cur.player.careerMaps} mapas disputados? Podrás ver tu resumen histórico de legado.`,
+        confirmLabel: "Confirmar Retiro",
+        onConfirm: () => {
+          const latest = get().career;
+          if (!latest) return;
+          const C = cloneLegendCareer(latest);
+          C.retired = true;
+          commit(C);
+        }
+      });
+    },
+
+    resetCareer: () => {
+      clearLegendLiveTimer();
+      persistLegendCareer(null);
+      set({
+        career: null,
+        activeTab: "week",
+        viewerOpen: false,
+        viewerPayload: null,
+        viewerDecisionPrompt: null
+      });
+    }
+  };
+});

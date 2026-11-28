@@ -1,0 +1,438 @@
+import type {
+  Coach,
+  MapName,
+  Player,
+  Region,
+  RoleName,
+  SeriesFormat,
+  SeriesResult
+} from "../../core/index.ts";
+import type { BroadcastMatchMeta } from "../broadcast/broadcastMeta.ts";
+
+export type SubregionId =
+  | "na"
+  | "br"
+  | "latam"
+  | "eu_west"
+  | "tr"
+  | "cis"
+  | "mena"
+  | "kr"
+  | "jp"
+  | "sea"
+  | "oce"
+  | "sa"
+  | "cn";
+
+export type LegendStatKey = "aim" | "fd" | "clutch" | "entry" | "util" | "igl" | "conf" | "cons";
+
+export type LegendClubTier = "OPEN" | "GAME_CHANGERS" | "VISITOR_CN" | "PARTNER";
+
+export type LegendContractType = "OPEN_SPLIT" | "VISITOR" | "PARTNER_PROTECTED";
+
+export type LegendRosterRole = "STAR" | "STARTER" | "SIXTH_MAN";
+
+export type LegendPhaseId =
+  | "OQ1"
+  | "OQ2"
+  | "QUAL_PLAYOFFS"
+  | "KICKOFF"
+  | "MASTERS_1"
+  | "PLAYINS_C1"
+  | "CUP_1"
+  | "MASTERS_2"
+  | "PLAYINS_C2"
+  | "CUP_2"
+  | "CHAMPIONS"
+  | "OFFSEASON";
+
+export type LegendTabId = "week" | "profile" | "circuit" | "offers" | "legacy";
+
+export type LegendMatchFocusId = "standard" | "carry" | "support" | "clutch";
+
+export type LegendTrainingId =
+  | "ranked_aim"
+  | "vod_macro"
+  | "team_scrims"
+  | "clutch_lab"
+  | "mental_rest";
+
+export type LegendRecessActivityId =
+  | "bootcamp"
+  | "ranked_stream"
+  | "transfer_showcase"
+  | "mental_reset";
+
+export type LegendInvestmentKey = "setup" | "privateCoach" | "psychologist" | "brandAgent";
+
+export type ScoutingOriginId = "viral_radiant" | "t2_scrims" | "igl_vods";
+
+export interface SubregionConfig {
+  id: SubregionId;
+  label: string;
+  territory: Region;
+  tagline: string;
+  modifiers: Partial<Record<LegendStatKey, number>>;
+}
+
+export interface LegendCountryOption {
+  code: string;
+  name: string;
+  flag: string;
+  territory: Region;
+  subregionId: SubregionId;
+}
+
+export interface OpenClubSeed {
+  name: string;
+  code: string;
+  color: string;
+  territory: Region;
+  subregionId: SubregionId;
+  tier: Exclude<LegendClubTier, "PARTNER">;
+  trainingQuality: number; // 1-10
+  baseOvr: number;
+  baseImports: number; // imports among the 4 teammates (0 or 1 so 3/5 residency is clear)
+  coachName: string;
+  desc: string;
+}
+
+export interface LegendTeammate extends Player {
+  age: number;
+  isResident: boolean;
+}
+
+export interface LegendClubState {
+  name: string;
+  code: string;
+  color: string;
+  territory: Region;
+  subregionId?: SubregionId;
+  tier: LegendClubTier;
+  trainingQuality: number;
+  coach: Coach;
+  teammates: LegendTeammate[]; // 4 teammates + user = 5 starters (or 5 if user is 6th man)
+  championshipPoints: number;
+  continuityCount: number; // tracks 3/5 continuity rule
+}
+
+export interface LegendLearningTask {
+  type: "agent" | "role";
+  target: string;
+  done: number;
+  total: number;
+}
+
+export interface LegendInvestments {
+  setup: number; // 0..3
+  privateCoach: number; // 0..3
+  psychologist: number; // 0..3
+  brandAgent: number; // 0..3
+}
+
+export interface LegendPlayerState {
+  username: string;
+  countryCode: string;
+  countryName: string;
+  flag: string;
+  territory: Region;
+  subregionId: SubregionId;
+  age: number;
+  role: RoleName;
+  secondaryRole: RoleName | "IGL" | null;
+  initialRankLabel: string;
+  scoutingOrigin: ScoutingOriginId;
+
+  // 8 core attributes
+  aim: number;
+  fd: number;
+  clutch: number;
+  entry: number;
+  util: number;
+  igl: number;
+  conf: number;
+  cons: number;
+  pot: number;
+  deltas: Record<LegendStatKey, number>;
+
+  // Progression & status
+  skillPoints: number;
+  xp: number;
+  fatigue: number; // 0..100
+  morale: number; // 0..100
+  coachTrust: number; // 0..100
+  hype: number; // 0..100
+  reputation: number; // 0..100
+
+  // Economy
+  balance: number;
+  careerEarnings: number;
+  annualSalary: number;
+  contractType: LegendContractType;
+  contractSeasonsLeft: number;
+  rosterRole: LegendRosterRole;
+  investments: LegendInvestments;
+
+  // Agents & learning
+  _agentPool: string[];
+  learnedAgents: string[];
+  _hushMastery: number;
+  hushProgress: number;
+  learning: LegendLearningTask | null;
+
+  // Season & career counters
+  seasonMaps: number;
+  seasonKills: number;
+  seasonDeaths: number;
+  seasonAssists: number;
+  seasonAcsSum: number;
+  seasonRatingSum: number;
+  seasonMvps: number;
+  careerMaps: number;
+  careerWins: number;
+  careerLosses: number;
+  careerKills: number;
+  careerDeaths: number;
+  careerAssists: number;
+  careerAcsSum: number;
+  careerRatingSum: number;
+  careerMvps: number;
+}
+
+export interface LegendMatchFixture {
+  id: string;
+  phase: LegendPhaseId;
+  stageLabel: string;
+  opponentName: string;
+  opponentCode: string;
+  opponentColor: string;
+  opponentTier: LegendClubTier;
+  opponentTerritory: Region;
+  opponentPlayers: Player[];
+  opponentCoach: Coach;
+  format: SeriesFormat;
+  stakesLabel: string;
+  isElimination: boolean;
+  isQualificationMatch: boolean;
+  isFinal: boolean;
+}
+
+export interface LegendLastMatchSummary {
+  season: number;
+  phase: LegendPhaseId;
+  stageLabel: string;
+  opponentName: string;
+  won: boolean;
+  scoreStr: string;
+  userAgent: string;
+  userRating: number;
+  userAcs: number;
+  userKills: number;
+  userDeaths: number;
+  userAssists: number;
+  isMvp: boolean;
+  spEarned: number;
+  xpEarned: number;
+  moneyEarned: number;
+  cpEarned: number;
+  decisionsSummary: string[];
+}
+
+export interface LegendDecisionOption {
+  id: string;
+  label: string;
+  description: string;
+  statKey: LegendStatKey;
+  statValue: number;
+  successChance: number; // 0..100
+  riskLabel: "SEGURO" | "EQUILIBRADO" | "ALTO RIESGO";
+}
+
+export interface LegendDecisionPrompt {
+  id: string;
+  mapIndex: number;
+  roundNumber: number;
+  scoreUser: number;
+  scoreOpp: number;
+  title: string;
+  situation: string;
+  options: LegendDecisionOption[];
+}
+
+export interface LegendDecisionOutcome {
+  roundNumber: number;
+  mapIndex: number;
+  optionLabel: string;
+  success: boolean;
+  narrative: string;
+}
+
+export interface LegendContractOffer {
+  id: string;
+  clubName: string;
+  clubCode: string;
+  clubColor: string;
+  territory: Region;
+  subregionId?: SubregionId;
+  tier: LegendClubTier;
+  clubOvr: number;
+  annualSalary: number;
+  contractType: LegendContractType;
+  contractYears: number;
+  rosterRole: LegendRosterRole;
+  isEmergency: boolean;
+  residencyOk: boolean;
+  residencyNote: string;
+  reason: string;
+  expiresInSteps: number;
+}
+
+export interface LegendDilemmaOption {
+  id: string;
+  label: string;
+  effectHint: string;
+  morale?: number;
+  fatigue?: number;
+  hype?: number;
+  coachTrust?: number;
+  balance?: number;
+  sp?: number;
+  reputation?: number;
+}
+
+export interface LegendDilemma {
+  id: string;
+  tag: string;
+  title: string;
+  body: string;
+  options: LegendDilemmaOption[];
+}
+
+export interface LegendNewsItem {
+  id: string;
+  season: number;
+  phaseLabel: string;
+  tag: "OFICIAL" | "SCOUTING" | "RANKED" | "PLAY-INS" | "TROFEO" | "DRAMA" | "FICHAJE";
+  headline: string;
+  body: string;
+}
+
+export interface LegendTrophy {
+  id: string;
+  season: number;
+  title: string;
+  club: string;
+  tier: "OPEN" | "REGIONAL" | "MASTERS" | "CHAMPIONS";
+  score: string;
+  opponent: string;
+  wasMvp: boolean;
+}
+
+export interface LegendSeasonRecord {
+  season: number;
+  clubName: string;
+  clubTier: LegendClubTier;
+  territory: Region;
+  ovrEnd: number;
+  maps: number;
+  avgRating: number;
+  avgAcs: number;
+  kd: number;
+  mvps: number;
+  bestPhase: string;
+  championshipPoints: number;
+  earnings: number;
+}
+
+export interface LegendPhaseOutcome {
+  phase: LegendPhaseId;
+  status: "PENDING" | "ACTIVE" | "QUALIFIED" | "CHAMPION" | "ELIMINATED" | "SKIPPED" | "RELEGATED_PLAYIN";
+  note: string;
+}
+
+export interface LegendFinanceEntry {
+  id: string;
+  season: number;
+  phaseLabel: string;
+  concept: string;
+  amount: number;
+}
+
+export interface LegendCircuitLeaderboardRow {
+  clubName: string;
+  code: string;
+  color: string;
+  tier: LegendClubTier;
+  points: number;
+  isUser: boolean;
+  inPlayIns?: boolean;
+}
+
+export interface LegendCareerState {
+  version: number;
+  season: number;
+  stepInSeason: number;
+  phase: LegendPhaseId;
+  phaseMatchIndex: number; // 0, 1, 2 within current phase
+  phaseWins: number;
+  phaseLosses: number;
+
+  // VCT 2027 qualification & Partner Play-In state
+  qualifiedToMasters1: boolean;
+  qualifiedToMasters2: boolean;
+  partnerDroppedToPlayIns: boolean;
+  eliminatedCurrentSplit: boolean;
+  recessWeeksRemaining: number;
+  rosterLocked: boolean;
+  rosterLockReason: string;
+  openPayoutsEarned: {
+    kickoffOrCup: boolean;
+    masters: boolean;
+    champions: boolean;
+  };
+
+  activeMapPool: MapName[];
+  player: LegendPlayerState;
+  club: LegendClubState;
+
+  // Pre-match & weekly configuration
+  weeklyTraining: LegendTrainingId;
+  preMatchFocus: LegendMatchFocusId;
+  preMatchAgent: string | null;
+
+  // Active fixtures & events
+  nextMatch: LegendMatchFixture | null;
+  lastMatch: LegendLastMatchSummary | null;
+  pendingDilemma: LegendDilemma | null;
+  offers: LegendContractOffer[];
+  tryoutCooldownSteps: number;
+
+  // Tracking & Legacy
+  phaseLog: Record<LegendPhaseId, LegendPhaseOutcome>;
+  cpTable: LegendCircuitLeaderboardRow[];
+  trophies: LegendTrophy[];
+  achievements: string[];
+  seasonHistory: LegendSeasonRecord[];
+  news: LegendNewsItem[];
+  financeLog: LegendFinanceEntry[];
+  retired: boolean;
+  lastSavedAt: string;
+}
+
+export interface LegendViewerPayload {
+  teamA: string;
+  teamB: string;
+  series: SeriesResult;
+  label: string;
+  meta: BroadcastMatchMeta;
+  userTeamIdx: 0 | 1;
+  fixture: LegendMatchFixture;
+  preMatchFocus: LegendMatchFocusId;
+}
+
+export interface LegendSavePayload {
+  format: "vct-sim-legend-save";
+  version: 1;
+  exportedAt: string;
+  career: LegendCareerState;
+}
