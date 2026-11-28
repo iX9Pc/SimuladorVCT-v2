@@ -87,6 +87,8 @@ export interface OpenClubSeed {
   name: string;
   code: string;
   color: string;
+  logo?: string;
+  logoFallback?: string;
   territory: Region;
   subregionId: SubregionId;
   tier: Exclude<LegendClubTier, "PARTNER">;

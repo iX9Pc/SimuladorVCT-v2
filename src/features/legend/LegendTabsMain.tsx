@@ -36,9 +36,6 @@ import type { LegendClubTier } from "./types.ts";
 
 function ClubEmblem({
   name,
-  code,
-  color,
-  tier,
   className = "h-10 w-10"
 }: {
   name: string;
@@ -47,17 +44,7 @@ function ClubEmblem({
   tier: LegendClubTier;
   className?: string;
 }) {
-  if (tier === "PARTNER") {
-    return <TeamLogo teamName={name} className={className} />;
-  }
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-md border bg-canvas font-display-vct text-sm font-bold tracking-wider text-ink select-none ${className}`}
-      style={{ borderColor: color }}
-    >
-      {code}
-    </span>
-  );
+  return <TeamLogo teamName={name} className={className} />;
 }
 
 function tierTagText(tier: LegendClubTier): string {

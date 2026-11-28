@@ -255,16 +255,7 @@ export function LegendPage() {
               {/* Player Career Header Bar */}
               <div className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  {career.club.tier === "PARTNER" ? (
-                    <TeamLogo teamName={career.club.name} className="h-12 w-12" />
-                  ) : (
-                    <span
-                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border bg-canvas font-display-vct text-base font-bold tracking-wider text-ink"
-                      style={{ borderColor: career.club.color }}
-                    >
-                      {career.club.code}
-                    </span>
-                  )}
+                  <TeamLogo teamName={career.club.name} className="h-12 w-12" />
 
                   <div className="min-w-0 space-y-0.5">
                     <div className="font-mono text-[11px] text-ink-muted truncate">

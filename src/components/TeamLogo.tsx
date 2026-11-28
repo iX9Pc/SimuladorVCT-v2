@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
+import { OPEN_CIRCUIT_CLUBS } from "../features/legend/constants.ts";
 import { useDbStore } from "../stores/useDbStore.ts";
+
+const OPEN_CLUB_META: Record<
+  string,
+  { logo?: string; logoFallback?: string; color: string; code: string }
+> = Object.fromEntries(
+  OPEN_CIRCUIT_CLUBS.map((c) => [
+    c.name,
+    { logo: c.logo, logoFallback: c.logoFallback, color: c.color, code: c.code }
+  ])
+);
 
 interface TeamLogoProps {
   teamName: string;
@@ -8,31 +19,40 @@ interface TeamLogoProps {
 }
 
 export function TeamLogo({ teamName, className = "h-7 w-7", size }: TeamLogoProps) {
-  const meta = useDbStore((s) => s.teamMeta[teamName]);
-  const logoFile = meta?.logo || "";
-  const color = meta?.color || "#EF231A";
-  const code = (meta?.code || teamName.slice(0, 3) || "VCT").toUpperCase().slice(0, 4);
-  const logoCls = meta?.logoCls || "";
+  const dbMeta = useDbStore((s) => s.teamMeta[teamName]);
+  const openMeta = OPEN_CLUB_META[teamName];
+
+  const logoFile = dbMeta?.logo || openMeta?.logo || "";
+  const fallbackFile = openMeta?.logoFallback || "";
+  const color = dbMeta?.color || openMeta?.color || "#EF231A";
+  const code = (dbMeta?.code || openMeta?.code || teamName.slice(0, 3) || "VCT")
+    .toUpperCase()
+    .slice(0, 4);
+  const logoCls = dbMeta?.logoCls || "";
   const isCustomBadge = !logoFile || logoFile.startsWith("__custom__");
 
-  const isExternalOrAbsolute =
-    logoFile.startsWith("http") || logoFile.startsWith("data:") || logoFile.startsWith("/");
+  const toCandidates = (file: string): string[] => {
+    if (!file || file.startsWith("__custom__")) return [];
+    const isExt = file.startsWith("http") || file.startsWith("data:") || file.startsWith("/");
+    return isExt ? [file] : [`/logos/${file}`, `/${file}`];
+  };
 
-  const primarySrc = isExternalOrAbsolute ? logoFile : `/logos/${logoFile}`;
-  const secondarySrc = isExternalOrAbsolute ? null : `/${logoFile}`;
+  const candidates = [
+    ...toCandidates(logoFile),
+    ...toCandidates(fallbackFile)
+  ];
 
-  // 0 = /logos/<club>.png, 1 = /<club>.png, 2 = custom club code badge
-  const [stage, setStage] = useState<0 | 1 | 2>(isCustomBadge ? 2 : 0);
+  const [candidateIdx, setCandidateIdx] = useState<number>(isCustomBadge ? candidates.length : 0);
 
+  const candidatesKey = candidates.join("|");
   useEffect(() => {
-    setStage(isCustomBadge ? 2 : 0);
-  }, [primarySrc, isCustomBadge]);
+    setCandidateIdx(isCustomBadge ? candidates.length : 0);
+  }, [candidatesKey, isCustomBadge, candidates.length]);
 
-  if (stage < 2) {
-    const src = stage === 0 ? primarySrc : secondarySrc || primarySrc;
+  if (candidateIdx < candidates.length) {
     return (
       <img
-        src={src}
+        src={candidates[candidateIdx]}
         alt={teamName}
         title={teamName}
         width={size}
@@ -40,10 +60,7 @@ export function TeamLogo({ teamName, className = "h-7 w-7", size }: TeamLogoProp
         loading="lazy"
         decoding="async"
         className={`team-logo-img shrink-0 object-contain ${className} ${logoCls}`.trim()}
-        onError={() => {
-          if (stage === 0 && secondarySrc) setStage(1);
-          else setStage(2);
-        }}
+        onError={() => setCandidateIdx((i) => i + 1)}
       />
     );
   }

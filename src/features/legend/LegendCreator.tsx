@@ -1,6 +1,7 @@
 import { ArrowRight, Check, FileJson, ShieldCheck, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
+import { TeamLogo } from "../../components/TeamLogo.tsx";
 import type { Region, RoleName } from "../../core/index.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
 import {
@@ -535,12 +536,7 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
                       }`}
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <span
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border bg-canvas font-display-vct text-sm font-bold tracking-wider text-ink"
-                          style={{ borderColor: club.color }}
-                        >
-                          {club.code}
-                        </span>
+                        <TeamLogo teamName={club.name} className="h-10 w-10" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-sm text-ink truncate">
@@ -585,12 +581,7 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
               <div className="space-y-1 border-b border-line pb-3.5">
                 <div className="font-mono text-[11px] text-ink-muted">Contrato de Debut</div>
                 <div className="flex items-center gap-2.5">
-                  <span
-                    className="flex h-9 w-9 items-center justify-center rounded-md border bg-canvas font-display-vct text-sm font-bold text-ink"
-                    style={{ borderColor: effectiveSelectedClub.color }}
-                  >
-                    {effectiveSelectedClub.code}
-                  </span>
+                  <TeamLogo teamName={effectiveSelectedClub.name} className="h-9 w-9" />
                   <div>
                     <div className="font-display-vct text-xl font-bold text-ink">
                       {effectiveSelectedClub.name}

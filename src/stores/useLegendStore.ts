@@ -75,6 +75,7 @@ import type {
   LegendViewerPayload,
   ScoutingOriginId
 } from "../features/legend/types.ts";
+import { VCTSound } from "../lib/sound.ts";
 import { useDbStore } from "./useDbStore.ts";
 import { useUiStore } from "./useUiStore.ts";
 
@@ -1420,6 +1421,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
       if (hitPivot) {
         clearLegendLiveTimer();
+        VCTSound.timeout();
         const prompt = generateLivePlayerDecision(
           curMap,
           mapIdx,
@@ -1431,6 +1433,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         );
         set({
           viewerAutoPlaying: false,
+          viewerActiveTab: mapIdx,
           viewerDecisionPrompt: prompt,
           viewerLastDecisionRound: shown
         });
@@ -1440,12 +1443,68 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
     if (shown < curMap.rounds.length) {
       const nextShown = shown + 1;
-      set({ viewerLiveShown: nextShown });
+      const justPlayed = curMap.rounds[nextShown - 1];
+      const mapDoneNow = nextShown >= curMap.rounds.length;
+      const seriesDoneNow = mapDoneNow && mapIdx === series.maps.length - 1;
+
+      if (justPlayed) {
+        if (mapDoneNow) VCTSound.mapEnd();
+        else if (justPlayed.hl.some((h) => h.t === "ace")) VCTSound.ace();
+        else if (justPlayed.cl && justPlayed.cl.won && justPlayed.cl.x >= 2) VCTSound.clutch();
+        else if (justPlayed.timeouts.length) VCTSound.timeout();
+        else VCTSound.roundEnd();
+      }
+
+      if (seriesDoneNow) {
+        clearLegendLiveTimer();
+        set({
+          viewerActiveTab: mapIdx,
+          viewerLiveShown: nextShown,
+          viewerLiveFinished: true,
+          viewerRevealedMaps: series.maps.length,
+          viewerAutoPlaying: false
+        });
+        if (!st.viewerMatchCommitted) {
+          finalizeMatchIntoCareer(payload, st.viewerDecisionOutcomes);
+        }
+        return false;
+      }
+
+      set({ viewerActiveTab: mapIdx, viewerLiveShown: nextShown });
       return true;
     }
 
     if (mapIdx + 1 < series.maps.length) {
       const nextMapIdx = mapIdx + 1;
+      const nextMap = series.maps[nextMapIdx];
+      const firstRound = nextMap?.rounds[0];
+      const doneImmediately = 1 >= (nextMap?.rounds.length || 0) && nextMapIdx === series.maps.length - 1;
+
+      if (firstRound) {
+        if (doneImmediately) VCTSound.mapEnd();
+        else if (firstRound.hl.some((h) => h.t === "ace")) VCTSound.ace();
+        else if (firstRound.cl && firstRound.cl.won && firstRound.cl.x >= 2) VCTSound.clutch();
+        else if (firstRound.timeouts.length) VCTSound.timeout();
+        else VCTSound.roundEnd();
+      }
+
+      if (doneImmediately) {
+        clearLegendLiveTimer();
+        set({
+          viewerLiveMapIdx: nextMapIdx,
+          viewerLiveShown: 1,
+          viewerRevealedMaps: series.maps.length,
+          viewerActiveTab: nextMapIdx,
+          viewerLiveFinished: true,
+          viewerAutoPlaying: false,
+          viewerLastDecisionRound: -10
+        });
+        if (!st.viewerMatchCommitted) {
+          finalizeMatchIntoCareer(payload, st.viewerDecisionOutcomes);
+        }
+        return false;
+      }
+
       set({
         viewerLiveMapIdx: nextMapIdx,
         viewerLiveShown: 1,
@@ -1472,7 +1531,27 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
   const openLegendViewer = (payload: LegendViewerPayload, autoPlay: boolean) => {
     clearLegendLiveTimer();
     const db = useDbStore.getState();
-    applyTeamColorsForPair(db.teamMeta, payload.teamA, payload.teamB);
+    const curCareer = get().career;
+    const mergedMeta: Record<string, TeamMeta> = { ...db.teamMeta };
+    if (curCareer && !mergedMeta[curCareer.club.name]) {
+      mergedMeta[curCareer.club.name] = {
+        reg: curCareer.club.territory,
+        color: curCareer.club.color,
+        code: curCareer.club.code,
+        logo: "",
+        logoCls: ""
+      };
+    }
+    if (!mergedMeta[payload.fixture.opponentName]) {
+      mergedMeta[payload.fixture.opponentName] = {
+        reg: payload.fixture.opponentTerritory,
+        color: payload.fixture.opponentColor,
+        code: payload.fixture.opponentCode,
+        logo: "",
+        logoCls: ""
+      };
+    }
+    applyTeamColorsForPair(mergedMeta, payload.teamA, payload.teamB);
     const lastIdx = Math.max(0, payload.series.maps.length - 1);
 
     set({
@@ -1494,7 +1573,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (advanceViewerRound()) {
         legendLiveTimer = window.setInterval(() => {
           if (!advanceViewerRound()) get().stopViewerLive();
-        }, 320);
+        }, 340);
       }
     }
   };
@@ -2241,7 +2320,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         if (advanceViewerRound()) {
           legendLiveTimer = window.setInterval(() => {
             if (!advanceViewerRound()) get().stopViewerLive();
-          }, 320);
+          }, 340);
         }
       }
     },
@@ -2330,7 +2409,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         if (advanceViewerRound()) {
           legendLiveTimer = window.setInterval(() => {
             if (!advanceViewerRound()) get().stopViewerLive();
-          }, 320);
+          }, 340);
         }
       } else {
         set({ viewerDecisionPrompt: null });
