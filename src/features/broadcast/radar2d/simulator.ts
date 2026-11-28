@@ -34,8 +34,8 @@ const MAX_STEP_PER_TICK = MAX_RUN_SPEED * DT * 1.5; // Anti-teleport strict ceil
 const PLANT_DURATION = 3.2;
 const DEFUSE_DURATION = 4.4;
 const SPIKE_FUSE_DURATION = 16.0; // Compressed tactical post-plant window
-const STUCK_WINDOW_SEC = 1.25;
-const STUCK_MIN_PROGRESS = 0.45;
+const STUCK_WINDOW_SEC = 0.85;
+const STUCK_MIN_PROGRESS = 0.4;
 const MAX_VISION_RANGE = 36;
 const OP_VISION_RANGE = 46;
 const HEARING_RANGE = 8.5;
@@ -249,6 +249,7 @@ interface SimAgent {
   stuckAnchorX: number;
   stuckAnchorY: number;
   stuckTimer: number;
+  stuckCount: number;
 
   // Perception & Combat
   targetId: string | null;
@@ -478,6 +479,7 @@ export function simulateTacticalRound(
         stuckAnchorX: spawnPt[0],
         stuckAnchorY: spawnPt[1],
         stuckTimer: 0,
+        stuckCount: 0,
 
         targetId: null,
         visibleEnemies: [],
@@ -564,25 +566,43 @@ export function simulateTacticalRound(
     let nx = a.x + vx * DT;
     let ny = a.y + vy * DT;
 
-    // Wall collision with smooth axis-slide fallback
+    // Wall collision with smooth axis-slide + ±45° corner-glide fallback
     if (!isWalkable(nav, nx, ny, 1)) {
       if (isWalkable(nav, nx, a.y, 1)) {
         ny = a.y;
       } else if (isWalkable(nav, a.x, ny, 1)) {
         nx = a.x;
       } else {
-        // Recover toward strictly nearest walkable cell by at most 1 step
-        const nearest = nav.nearestWalkable(a.x, a.y, 1);
-        const rdx = nearest[0] - a.x;
-        const rdy = nearest[1] - a.y;
-        const rd = Math.hypot(rdx, rdy);
-        if (rd > 0.01) {
-          const step = Math.min(rd, maxSpeed * DT);
-          nx = a.x + (rdx / rd) * step;
-          ny = a.y + (rdy / rd) * step;
-        } else {
-          nx = a.x;
-          ny = a.y;
+        // Try ±45° and ±75° tangential deflections so players glide around sharp corners
+        const moveAng = Math.atan2(vy, vx);
+        const stepLen = Math.hypot(vx * DT, vy * DT);
+        let slid = false;
+        if (stepLen > 1e-4) {
+          for (const deltaAng of [Math.PI / 4, -Math.PI / 4, (Math.PI * 5) / 12, -(Math.PI * 5) / 12]) {
+            const tx = a.x + Math.cos(moveAng + deltaAng) * stepLen;
+            const ty = a.y + Math.sin(moveAng + deltaAng) * stepLen;
+            if (isWalkable(nav, tx, ty, 1)) {
+              nx = tx;
+              ny = ty;
+              slid = true;
+              break;
+            }
+          }
+        }
+        if (!slid) {
+          // Recover toward strictly nearest walkable cell by at most 1 step
+          const nearest = nav.nearestWalkable(a.x, a.y, 1);
+          const rdx = nearest[0] - a.x;
+          const rdy = nearest[1] - a.y;
+          const rd = Math.hypot(rdx, rdy);
+          if (rd > 0.01) {
+            const step = Math.min(rd, maxSpeed * DT);
+            nx = a.x + (rdx / rd) * step;
+            ny = a.y + (rdy / rd) * step;
+          } else {
+            nx = a.x;
+            ny = a.y;
+          }
         }
       }
     }
@@ -1204,7 +1224,7 @@ export function simulateTacticalRound(
         let dy = wp[1] - a.y;
         let distWp = Math.hypot(dx, dy);
 
-        while (distWp < 1.25 && a.waypointIdx < a.path.length - 1) {
+        while (distWp < 0.95 && a.waypointIdx < a.path.length - 1) {
           a.waypointIdx++;
           const nextWp = a.path[a.waypointIdx];
           dx = nextWp[0] - a.x;
@@ -1215,16 +1235,32 @@ export function simulateTacticalRound(
         let dirX = distWp > 0.05 ? dx / distWp : 0;
         let dirY = distWp > 0.05 ? dy / distWp : 0;
 
-        // Soft teammate separation steering (prevents stacking without pushing into walls)
-        for (const mate of agents) {
-          if (mate === a || mate.state === "DEAD" || mate.ti !== a.ti) continue;
-          const sx = a.x - mate.x;
-          const sy = a.y - mate.y;
-          const sd = Math.hypot(sx, sy);
-          if (sd > 0.05 && sd < 2.4) {
-            const push = ((2.4 - sd) / 2.4) * 0.65;
-            dirX += (sx / sd) * push;
-            dirY += (sy / sd) * push;
+        // Corridor-safe teammate separation: only apply when there is room (wallDist >= 2)
+        // so teammates never shove each other into narrow doorway corners.
+        const curCellIdx =
+          clamp(Math.floor(a.y), 0, GRID - 1) * GRID + clamp(Math.floor(a.x), 0, GRID - 1);
+        const hasCorridorRoom = nav.wallDist[curCellIdx] >= 2;
+        if (hasCorridorRoom) {
+          let sepX = 0;
+          let sepY = 0;
+          for (const mate of agents) {
+            if (mate === a || mate.state === "DEAD" || mate.ti !== a.ti) continue;
+            const sx = a.x - mate.x;
+            const sy = a.y - mate.y;
+            const sd = Math.hypot(sx, sy);
+            if (sd > 0.05 && sd < 2.1) {
+              const push = ((2.1 - sd) / 2.1) * 0.35;
+              sepX += (sx / sd) * push;
+              sepY += (sy / sd) * push;
+            }
+          }
+          if (Math.hypot(sepX, sepY) > 0.01) {
+            const testX = a.x + (dirX + sepX) * 0.45;
+            const testY = a.y + (dirY + sepY) * 0.45;
+            if (isWalkable(nav, testX, testY, 1)) {
+              dirX += sepX;
+              dirY += sepY;
+            }
           }
         }
 
@@ -1243,34 +1279,45 @@ export function simulateTacticalRound(
         }
         a.aimAngle = turnTowards(a.aimAngle, moveLook, 7.5 * DT);
 
-        // Stuck detection: no progress over STUCK_WINDOW_SEC -> log + recalculate A* route
+        // Stuck detection: no progress over STUCK_WINDOW_SEC -> glide to next waypoint & re-route
         const movedFromAnchor = Math.hypot(a.x - a.stuckAnchorX, a.y - a.stuckAnchorY);
         if (movedFromAnchor >= STUCK_MIN_PROGRESS) {
           a.stuckAnchorX = a.x;
           a.stuckAnchorY = a.y;
           a.stuckTimer = 0;
+          a.stuckCount = 0;
         } else {
           a.stuckTimer += DT;
           if (a.stuckTimer >= STUCK_WINDOW_SEC && a.repathCooldown <= 0) {
             a.stuckTimer = 0;
+            a.stuckCount++;
             a.stuckAnchorX = a.x;
             a.stuckAnchorY = a.y;
             logDebug(
               t,
               "STUCK",
-              `${a.meta.name} sin progreso → recalculando ruta A* desde (${a.x.toFixed(1)}, ${a.y.toFixed(1)})`,
+              `${a.meta.name} sin progreso (#${a.stuckCount}) → recalculando ruta A* desde (${a.x.toFixed(1)}, ${a.y.toFixed(1)})`,
               a.meta.id
             );
-            // Nudge cleanly to nearest cell with better wall clearance if hugging a corner
-            const safer = nav.nearestWalkable(a.x, a.y, 2);
-            const ndx = safer[0] - a.x;
-            const ndy = safer[1] - a.y;
+
+            // Step smoothly toward the current A* waypoint center (keeps progress through narrow doorways)
+            const targetWp = a.path[a.waypointIdx] || nav.nearestWalkable(a.x, a.y, 1);
+            const ndx = targetWp[0] - a.x;
+            const ndy = targetWp[1] - a.y;
             const nd = Math.hypot(ndx, ndy);
             if (nd > 0.05) {
               const step = Math.min(nd, MAX_RUN_SPEED * DT);
               commitMove(a, (ndx / nd) * (step / DT), (ndy / nd) * (step / DT), MAX_RUN_SPEED, t);
             }
-            assignRoute(a, a.goal);
+
+            // If stuck twice on the same destination, pick a fresh walkable offset around the objective
+            if (a.stuckCount >= 2) {
+              a.stuckCount = 0;
+              const freshGoal = pickWalkableNear(nav, a.goal, 4.5, rng, 1);
+              assignRoute(a, freshGoal);
+            } else {
+              assignRoute(a, a.goal);
+            }
           }
         }
       }

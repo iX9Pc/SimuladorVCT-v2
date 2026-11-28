@@ -131,10 +131,7 @@ export function isWalkable(nav: NavMesh, x: number, y: number, minWallDist = 1):
   const iy = Math.floor(y);
   if (ix < 1 || iy < 1 || ix >= GRID - 1 || iy >= GRID - 1) return false;
   const idx = iy * GRID + ix;
-  if (nav.walk[idx] !== 1 || nav.wallDist[idx] < minWallDist) return false;
-  const lx = clamp(Math.floor((x / GRID) * LOS_GRID), 0, LOS_GRID - 1);
-  const ly = clamp(Math.floor((y / GRID) * LOS_GRID), 0, LOS_GRID - 1);
-  return nav.losBlock[ly * LOS_GRID + lx] === 0;
+  return nav.walk[idx] === 1 && nav.wallDist[idx] >= minWallDist;
 }
 
 /**
@@ -693,8 +690,8 @@ function buildNavFromImage(
 
   for (let ly = 0; ly < LOS_GRID; ly++) {
     for (let lx = 0; lx < LOS_GRID; lx++) {
-      let cellBlocked = 0;
-      for (let oy = 0; oy < 2 && !cellBlocked; oy++) {
+      let blk = 0;
+      for (let oy = 0; oy < 2; oy++) {
         const sy = ly * 2 + oy;
         for (let ox = 0; ox < 2; ox++) {
           const sx = lx * 2 + ox;
@@ -703,22 +700,24 @@ function buildNavFromImage(
           const g = imgData[p + 1];
           const b = imgData[p + 2];
           const a = imgData[p + 3];
-          // Transparent void = solid wall; bright neutral white (>=195) = solid wall/box/pillar;
+          // Transparent void = solid wall; bright neutral white (>=198) = solid wall/box/pillar;
           // green/teal = Bind teleporter connector lines
           const isVoid = a < 185;
-          const isWhiteWall = r > 195 && g > 195 && b > 195;
+          const isWhiteWall = r > 198 && g > 198 && b > 198;
           const isTpLine = g > r + 40 && g > b + 15 && r < 70;
           if (isVoid || isWhiteWall || isTpLine) {
-            cellBlocked = 1;
-            break;
+            blk++;
           }
         }
       }
-      losBlock[ly * LOS_GRID + lx] = cellBlocked;
+      // Majority vote (>= 2 of 4 subpixels) keeps solid walls/boxes watertight without pinching doorways
+      if (blk >= 2) {
+        losBlock[ly * LOS_GRID + lx] = 1;
+      }
     }
   }
 
-  // Derive 96x96 walkable grid conservatively from the 256x256 wall mask
+  // Derive 96x96 walkable grid from the 256x256 mask keeping narrow doorways cleanly passable
   const total = GRID * GRID;
   const rawWalk = new Uint8Array(total);
   for (let gy = 0; gy < GRID; gy++) {
@@ -727,10 +726,6 @@ function buildNavFromImage(
     for (let gx = 0; gx < GRID; gx++) {
       const lx0 = Math.floor((gx / GRID) * LOS_GRID);
       const lx1 = Math.max(lx0 + 1, Math.ceil(((gx + 1) / GRID) * LOS_GRID));
-      const clx = clamp(Math.floor(((gx + 0.5) / GRID) * LOS_GRID), 0, LOS_GRID - 1);
-      const cly = clamp(Math.floor(((gy + 0.5) / GRID) * LOS_GRID), 0, LOS_GRID - 1);
-      if (losBlock[cly * LOS_GRID + clx] !== 0) continue;
-
       let blocked = 0;
       let count = 0;
       for (let ly = ly0; ly < ly1; ly++) {
@@ -739,7 +734,7 @@ function buildNavFromImage(
           count++;
         }
       }
-      if (blocked / Math.max(1, count) < 0.45) {
+      if (blocked / Math.max(1, count) < 0.6) {
         rawWalk[gy * GRID + gx] = 1;
       }
     }
