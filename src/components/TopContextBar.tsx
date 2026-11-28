@@ -1,4 +1,5 @@
 import { Menu, MessageSquare, Play } from "lucide-react";
+import { BgmControls } from "./BgmControls.tsx";
 import { useDbStore } from "../stores/useDbStore.ts";
 import { useMatchStore } from "../stores/useMatchStore.ts";
 import { useUiStore } from "../stores/useUiStore.ts";
@@ -66,8 +67,10 @@ export function TopContextBar() {
         <span className="truncate">{activeMapPool.join(" · ")}</span>
       </div>
 
-      {/* Zone 3: Feedback Trigger + Primary Action */}
+      {/* Zone 3: BGM Controls + Feedback Trigger + Primary Action */}
       <div className="flex items-center gap-2 shrink-0">
+        <BgmControls compact />
+
         <button
           type="button"
           onClick={() => openFeedbackDrawer("sim")}

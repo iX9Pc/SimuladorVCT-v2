@@ -11,6 +11,7 @@ import type {
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { ShareBar } from "../social/ShareBar.tsx";
+import { useAudioStore } from "../../stores/useAudioStore.ts";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useMatchStore } from "../../stores/useMatchStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
@@ -349,6 +350,17 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
     }
     prevLiveFinishedRef.current = liveFinished;
   }, [series, liveFinished]);
+
+  // Smoothly duck background music to 40% while live broadcast match viewer is active
+  const isLiveDuckActive = Boolean(series) && (isCustomMode || !liveFinished || isAutoPlaying);
+  useEffect(() => {
+    if (!isLiveDuckActive) return;
+    const { acquireLiveDuck, releaseLiveDuck } = useAudioStore.getState();
+    acquireLiveDuck();
+    return () => {
+      releaseLiveDuck();
+    };
+  }, [isLiveDuckActive]);
 
   if (!series || !activeMap || !broadcastMeta) return null;
 

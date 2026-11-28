@@ -46,7 +46,7 @@ export type LegendPhaseId =
   | "CHAMPIONS"
   | "OFFSEASON";
 
-export type LegendTabId = "week" | "profile" | "circuit" | "offers" | "legacy";
+export type LegendTabId = "week" | "profile" | "circuit" | "offers" | "news" | "legacy";
 
 export type LegendMatchFocusId = "standard" | "carry" | "support" | "clutch";
 
@@ -310,13 +310,21 @@ export interface LegendDilemma {
   options: LegendDilemmaOption[];
 }
 
+export type LegendNewsCategory = "OFICIAL" | "RUMOR" | "UPSET" | "DRAMA";
+
 export interface LegendNewsItem {
   id: string;
   season: number;
   phaseLabel: string;
-  tag: "OFICIAL" | "SCOUTING" | "RANKED" | "PLAY-INS" | "TROFEO" | "DRAMA" | "FICHAJE";
+  cat: LegendNewsCategory;
+  source: string;
   headline: string;
   body: string;
+  quote?: string;
+  teams: string[];
+  hot?: boolean;
+  /** Legacy tag kept optional for smooth migration of older JSON saves */
+  tag?: "OFICIAL" | "SCOUTING" | "RANKED" | "PLAY-INS" | "TROFEO" | "DRAMA" | "FICHAJE";
 }
 
 export interface LegendTrophy {

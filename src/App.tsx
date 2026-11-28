@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
+import { GlobalAudioEngine } from "./components/GlobalAudioEngine.tsx";
+import { LegalFooter } from "./components/LegalFooter.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ToastHost } from "./components/ToastHost.tsx";
 import { TopContextBar } from "./components/TopContextBar.tsx";
@@ -52,6 +54,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
+      <GlobalAudioEngine />
       {activeSection === "manager" ? (
         <ManagerPage />
       ) : activeSection === "leyenda" ? (
@@ -81,6 +84,8 @@ export default function App() {
               {activeSection === "social" && <SocialSection />}
               {activeSection === "database" && <DatabaseSection />}
             </main>
+
+            <LegalFooter />
           </div>
         </>
       )}

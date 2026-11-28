@@ -55,6 +55,12 @@ import {
   getPhaseMeta,
   resolveLivePlayerDecision
 } from "../features/legend/legendHelpers.ts";
+import {
+  buildUserMatchEditorialNews,
+  generateGlobalLegendNewsBatch,
+  normalizeLegendNewsItem,
+  prependLegendNews
+} from "../features/legend/legendNewsEngine.ts";
 import type {
   LegendCareerState,
   LegendCircuitLeaderboardRow,
@@ -119,6 +125,9 @@ function loadInitialLegendCareer(): LegendCareerState | null {
     if (!Array.isArray(parsed.activeMapPool) || parsed.activeMapPool.length !== 7) {
       parsed.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
     }
+    parsed.news = Array.isArray(parsed.news)
+      ? parsed.news.map((n) => normalizeLegendNewsItem(n, parsed.club.name, parsed.season))
+      : [];
     return parsed;
   } catch {
     return null;
@@ -127,22 +136,66 @@ function loadInitialLegendCareer(): LegendCareerState | null {
 
 function pushNews(
   C: LegendCareerState,
-  tag: LegendNewsItem["tag"],
+  tag: NonNullable<LegendNewsItem["tag"]>,
   headline: string,
-  body: string
+  body: string,
+  extra?: {
+    cat?: LegendNewsItem["cat"];
+    source?: string;
+    quote?: string;
+    teams?: string[];
+    hot?: boolean;
+  }
 ): void {
   const phaseMeta = getPhaseMeta(C.phase);
-  C.news = [
-    {
-      id: `LN-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      season: C.season,
-      phaseLabel: phaseMeta.short,
-      tag,
-      headline,
-      body
-    },
-    ...(C.news || [])
-  ].slice(0, 45);
+  const defaultCat: LegendNewsItem["cat"] =
+    extra?.cat ??
+    (tag === "DRAMA" || tag === "PLAY-INS"
+      ? "DRAMA"
+      : tag === "SCOUTING"
+        ? "RUMOR"
+        : "OFICIAL");
+  const defaultSource =
+    extra?.source ??
+    (tag === "TROFEO"
+      ? "VLR.GG CRÓNICA"
+      : tag === "FICHAJE"
+        ? "MERCADO VCT"
+        : tag === "SCOUTING"
+          ? "VLR.GG INSIDER"
+          : tag === "PLAY-INS"
+            ? "MESA DE CASTERS"
+            : tag === "RANKED"
+              ? "COBERTURA OPEN QUALIFIER"
+              : tag === "DRAMA"
+                ? "SPIKE.GG ANÁLISIS"
+                : "VCT OFICIAL");
+
+  const defaultQuote =
+    extra?.quote ??
+    (tag === "TROFEO"
+      ? `"Noche histórica para ${C.club.name} y un salto definitivo en la carrera de ${C.player.username}." — Caster Desk`
+      : tag === "PLAY-INS"
+        ? `"En el formato VCT ${C.season} nadie tiene el sitio regalado; cada Play-In se juega al límite." — Mesa de Análisis`
+        : tag === "FICHAJE"
+          ? `"Un movimiento que sacude el mercado y eleva las expectativas para el próximo split." — VLR.GG Insider`
+          : undefined);
+
+  const item: LegendNewsItem = {
+    id: `LN-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    season: C.season,
+    phaseLabel: phaseMeta.short,
+    cat: defaultCat,
+    source: defaultSource,
+    headline,
+    body,
+    quote: defaultQuote,
+    teams: extra?.teams && extra.teams.length > 0 ? extra.teams : [C.club.name],
+    hot: extra?.hot ?? (tag === "TROFEO" || tag === "PLAY-INS" || tag === "DRAMA"),
+    tag
+  };
+
+  prependLegendNews(C, [item]);
 }
 
 function pushFinance(C: LegendCareerState, concept: string, amount: number): void {
@@ -1364,6 +1417,21 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         ? null
         : buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
 
+    // Rich editorial match coverage + Global VCT & Open Circuit world news pulse
+    const userMatchArticle = buildUserMatchEditorialNews(C, payload.fixture, series, {
+      won,
+      scoreStr,
+      userAgent,
+      userRating: finalRating,
+      userAcs,
+      userKills: userK,
+      userDeaths: userD,
+      userAssists: userA,
+      isMvp
+    });
+    const globalBatch = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 3);
+    prependLegendNews(C, userMatchArticle ? [userMatchArticle, ...globalBatch] : globalBatch);
+
     const unlocked = evaluateLegendAchievements(C);
     if (unlocked.length) {
       const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
@@ -1755,8 +1823,17 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           isVisitor
             ? `Inicia directamente en Kickoff CN como equipo Visitor.`
             : `Arranca en el Open Qualifier #1 buscando el boleto LAN y los $100,000 USD del circuito abierto.`
-        }`
+        }`,
+        {
+          cat: "OFICIAL",
+          source: "COBERTURA OPEN QUALIFIER",
+          quote: `"Otro talento surgido del servidor que busca hacerse un nombre en el VCT 2027." — VLR.GG Scouting`,
+          teams: [club.name],
+          hot: true
+        }
       );
+      const openingWorldNews = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 4);
+      prependLegendNews(C, openingWorldNews);
 
       updateRosterLock(C);
       C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
@@ -1935,6 +2012,9 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         updateRosterLock(C);
       }
 
+      const recessWorldNews = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 2);
+      prependLegendNews(C, recessWorldNews);
+
       evaluateLegendAchievements(C);
       commit(C);
     },
@@ -1990,8 +2070,17 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           isDirectKickoff
             ? `${C.club.name} debuta directamente en el Kickoff LAN.`
             : `${C.club.name} inicia su camino en el Open Qualifier #1.`
-        }`
+        }`,
+        {
+          cat: "OFICIAL",
+          source: "VCT OFICIAL",
+          quote: `"Nuevo Map Pool y calendario global reiniciado: arranca la carrera por Champions." — Mesa de Casters`,
+          teams: [C.club.name],
+          hot: true
+        }
       );
+      const newSeasonWorldNews = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 3);
+      prependLegendNews(C, newSeasonWorldNews);
 
       commit(C, { activeTab: "week" });
       notify(`Temporada ${C.season} iniciada.`, "success");
@@ -2204,7 +2293,13 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         `OFICIAL: ${C.player.flag} ${C.player.username} deja ${prevClub} y firma por ${C.club.name}`,
         offer.tier === "PARTNER"
           ? `Contrato Partner protegido de ${fmtMoney(offer.annualSalary)}/año (${offer.rosterRole}). ${offer.residencyNote}.`
-          : `Nuevo proyecto en ${C.club.territory} (${offer.tier}).`
+          : `Nuevo proyecto en ${C.club.territory} (${offer.tier}).`,
+        {
+          cat: "OFICIAL",
+          source: "MERCADO VCT",
+          teams: prevClub && prevClub !== C.club.name ? [C.club.name, prevClub] : [C.club.name],
+          hot: offer.tier === "PARTNER"
+        }
       );
 
       evaluateLegendAchievements(C);
@@ -2454,6 +2549,9 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (!Array.isArray(data.activeMapPool) || data.activeMapPool.length !== 7) {
         data.activeMapPool = [...DEFAULT_ACTIVE_MAPS];
       }
+      data.news = Array.isArray(data.news)
+        ? data.news.map((n) => normalizeLegendNewsItem(n, data.club?.name, data.season || 2027))
+        : [];
       const hydrated = data as LegendCareerState;
       commit(hydrated, {
         activeTab: "week",
