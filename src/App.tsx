@@ -16,6 +16,7 @@ import { useUiStore } from "./stores/useUiStore.ts";
 
 export default function App() {
   const activeSection = useUiStore((s) => s.activeSection);
+  const syncFromLocation = useUiStore((s) => s.syncFromLocation);
   const series = useMatchStore((s) => s.series);
   const setHooks = useMatchStore((s) => s.setHooks);
   const simulateFull = useMatchStore((s) => s.simulateFull);
@@ -35,12 +36,24 @@ export default function App() {
     }
 
     const onHash = () => syncSharedHash();
+    const onPopState = () => syncFromLocation();
     window.addEventListener("hashchange", onHash);
+    window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("popstate", onPopState);
       stopLive();
     };
-  }, [setHooks, simulateFull, stopLive, syncSharedHash]);
+  }, [setHooks, simulateFull, stopLive, syncSharedHash, syncFromLocation]);
+
+  if (activeSection === "manager") {
+    return (
+      <div className="min-h-screen bg-canvas text-ink">
+        <ManagerPage />
+        <ToastHost />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -63,7 +76,6 @@ export default function App() {
           {activeSection === "torneo" && <TournamentSection />}
           {activeSection === "social" && <SocialSection />}
           {activeSection === "database" && <DatabaseSection />}
-          {activeSection === "manager" && <ManagerPage />}
         </main>
       </div>
 

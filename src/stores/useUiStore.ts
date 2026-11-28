@@ -43,10 +43,33 @@ function readInitialSfx(): boolean {
   }
 }
 
+function readInitialSection(): AppSectionId {
+  if (typeof window === "undefined") return "sim";
+  const path = window.location.pathname.replace(/\/+$/, "");
+  if (path === "/manager" || path.endsWith("/manager")) return "manager";
+  return "sim";
+}
+
+function syncUrlForSection(section: AppSectionId): void {
+  if (typeof window === "undefined") return;
+  try {
+    const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
+    const isManagerPath = currentPath === "/manager" || currentPath.endsWith("/manager");
+    if (section === "manager" && !isManagerPath) {
+      window.history.pushState({ section: "manager" }, "", "/manager");
+    } else if (section !== "manager" && isManagerPath) {
+      window.history.pushState({ section }, "", `/${window.location.hash || ""}`);
+    }
+  } catch {
+    // noop in restricted iframe environments
+  }
+}
+
 const initialTheme = readInitialTheme();
 applyThemeToDom(initialTheme);
 const initialSfx = readInitialSfx();
 VCTSound.setEnabled(initialSfx);
+const initialSection = readInitialSection();
 
 interface UiState {
   theme: ThemeMode;
@@ -59,6 +82,7 @@ interface UiState {
   toggleTheme: () => void;
   toggleSfx: () => void;
   setActiveSection: (section: AppSectionId) => void;
+  syncFromLocation: () => void;
   setMobileNavOpen: (open: boolean) => void;
   notify: (message: string, tone?: UiToast["tone"]) => void;
   dismissToast: (id: string) => void;
@@ -69,7 +93,7 @@ interface UiState {
 export const useUiStore = create<UiState>((set, get) => ({
   theme: initialTheme,
   sfxEnabled: initialSfx,
-  activeSection: "sim",
+  activeSection: initialSection,
   mobileNavOpen: false,
   toasts: [],
   confirmDialog: null,
@@ -96,7 +120,20 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ sfxEnabled: next });
   },
 
-  setActiveSection: (section) => set({ activeSection: section, mobileNavOpen: false }),
+  setActiveSection: (section) => {
+    syncUrlForSection(section);
+    set({ activeSection: section, mobileNavOpen: false });
+  },
+
+  syncFromLocation: () => {
+    const next = readInitialSection();
+    if (next === "manager") {
+      set({ activeSection: "manager", mobileNavOpen: false });
+    } else if (get().activeSection === "manager") {
+      set({ activeSection: "sim", mobileNavOpen: false });
+    }
+  },
+
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
 
   notify: (message, tone = "info") => {

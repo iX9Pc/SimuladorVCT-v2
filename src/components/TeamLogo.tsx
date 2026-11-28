@@ -15,17 +15,13 @@ export function TeamLogo({ teamName, className = "h-7 w-7", size }: TeamLogoProp
   const logoCls = meta?.logoCls || "";
   const isCustomBadge = !logoFile || logoFile.startsWith("__custom__");
 
-  const primarySrc =
-    logoFile.startsWith("http") || logoFile.startsWith("data:") || logoFile.startsWith("/")
-      ? logoFile
-      : `/${logoFile}`;
+  const isExternalOrAbsolute =
+    logoFile.startsWith("http") || logoFile.startsWith("data:") || logoFile.startsWith("/");
 
-  const secondarySrc =
-    !logoFile.startsWith("http") && !logoFile.startsWith("data:") && !logoFile.startsWith("/")
-      ? `/logos/${logoFile}`
-      : null;
+  const primarySrc = isExternalOrAbsolute ? logoFile : `/logos/${logoFile}`;
+  const secondarySrc = isExternalOrAbsolute ? null : `/${logoFile}`;
 
-  // 0 = primary (/club.png), 1 = secondary (/logos/club.png), 2 = SVG monogram fallback
+  // 0 = /logos/<club>.png, 1 = /<club>.png, 2 = custom club code badge
   const [stage, setStage] = useState<0 | 1 | 2>(isCustomBadge ? 2 : 0);
 
   useEffect(() => {
@@ -53,39 +49,17 @@ export function TeamLogo({ teamName, className = "h-7 w-7", size }: TeamLogoProp
   }
 
   return (
-    <svg
-      viewBox="0 0 40 40"
-      width={size}
-      height={size}
-      className={`shrink-0 ${className}`}
+    <span
+      title={teamName}
       aria-label={teamName}
-      role="img"
+      style={{
+        width: size,
+        height: size,
+        borderColor: color
+      }}
+      className={`inline-flex shrink-0 items-center justify-center rounded-md border bg-elevated font-display-vct text-[11px] font-bold tracking-wider text-ink select-none ${className}`}
     >
-      <title>{teamName}</title>
-      <rect
-        x="1"
-        y="1"
-        width="38"
-        height="38"
-        rx="8"
-        fill="var(--bg-elevated)"
-        stroke={color}
-        strokeOpacity="0.55"
-        strokeWidth="1.5"
-      />
-      <rect x="5" y="5" width="30" height="3" rx="1.5" fill={color} />
-      <text
-        x="20"
-        y="25.5"
-        textAnchor="middle"
-        fill="var(--text-primary)"
-        fontFamily="Barlow Condensed, sans-serif"
-        fontWeight="700"
-        fontSize={code.length >= 4 ? "11.5" : "13.5"}
-        letterSpacing="0.04em"
-      >
-        {code}
-      </text>
-    </svg>
+      {code}
+    </span>
   );
 }

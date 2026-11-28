@@ -1,6 +1,6 @@
-import { ArrowLeft, Pause, Play, SkipForward } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, SkipForward } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { MatchResult, SeriesResult } from "../../core/index.ts";
+import type { AxisName, HighlightEvent, MatchResult, SeriesResult } from "../../core/index.ts";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { ShareBar } from "../social/ShareBar.tsx";
@@ -33,17 +33,72 @@ export interface BroadcastViewerProps {
   showShareBar?: boolean;
 }
 
+const HL_META: Record<
+  HighlightEvent["t"],
+  { label: string; badgeCls: string; borderCls: string }
+> = {
+  ace: {
+    label: "ACE / CLUTCH ÉLITE",
+    badgeCls: "border-warn/50 bg-warn/15 text-warn",
+    borderCls: "border-l-warn"
+  },
+  cl: {
+    label: "CLUTCH 1vX",
+    badgeCls: "border-cyan-tac/50 bg-cyan-tac/15 text-cyan-tac",
+    borderCls: "border-l-cyan-tac"
+  },
+  mk: {
+    label: "MULTIKILL",
+    badgeCls: "border-vct/50 bg-vct/15 text-vct",
+    borderCls: "border-l-vct"
+  },
+  up: {
+    label: "THRIFTY / ECO",
+    badgeCls: "border-win/50 bg-win/15 text-win",
+    borderCls: "border-l-win"
+  },
+  to: {
+    label: "TIMEOUT TÁCTICO",
+    badgeCls: "border-purple-tac/50 bg-purple-tac/15 text-purple-tac",
+    borderCls: "border-l-purple-tac"
+  }
+};
+
+const AXIS_LABELS: Array<{ key: AxisName; label: string }> = [
+  { key: "macro", label: "MAC" },
+  { key: "util", label: "UTI" },
+  { key: "entrada", label: "ENT" },
+  { key: "defensa", label: "DEF" },
+  { key: "flex", label: "FLX" }
+];
+
+function classifyCompTag(tag: string, warnings: string[]): "warn" | "ok" | "neutral" {
+  if (warnings.includes(tag) || tag.startsWith("⚠") || /sin |falta|penal/i.test(tag)) {
+    return "warn";
+  }
+  if (/EQ|Combo|Sinergia|Doble|Balance|\+/i.test(tag)) {
+    return "ok";
+  }
+  return "neutral";
+}
+
 function PlayerBoxscoreTable({
   teamName,
   teamColorVar,
   rows,
-  isSeriesView
+  isSeriesView,
+  showForm,
+  mvpName
 }: {
   teamName: string;
   teamColorVar: string;
   rows: PlayerMatchStats[];
   isSeriesView: boolean;
+  showForm: boolean;
+  mvpName: string | null;
 }) {
+  const maxAcs = Math.max(280, ...rows.map((r) => r.acs));
+
   return (
     <div className="vct-table-wrap">
       <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
@@ -75,6 +130,7 @@ function PlayerBoxscoreTable({
             <th>KAST</th>
             <th>FB/FD</th>
             <th>CL</th>
+            {showForm && <th>FORMA</th>}
           </tr>
         </thead>
         <tbody>
@@ -82,29 +138,81 @@ function PlayerBoxscoreTable({
             const diff = s.k - s.d;
             const rNum = parseFloat(s.rating);
             const rCls =
-              rNum >= 1.18 ? "text-warn font-bold" : rNum >= 1.02 ? "text-win font-semibold" : "text-ink";
+              rNum >= 1.18
+                ? "text-warn font-bold"
+                : rNum >= 1.02
+                  ? "text-win font-semibold"
+                  : "text-ink";
             const agentsTxt = isSeriesView ? s.agents.slice(0, 3).join(", ") : s.u.agent;
+            const isMvp = mvpName === s.u.p.n;
+            const formPct = Math.round(s.u.form * 100);
+            const acsWidth = Math.min(100, Math.round((s.acs / maxAcs) * 100));
 
             return (
               <tr key={s.u.p.n}>
                 <td style={{ textAlign: "left" }}>
                   <div className="flex items-center gap-1.5">
-                    <RoleIcon roleStr={s.u.p.r} className="h-3.5 w-3.5 text-ink-muted shrink-0" />
+                    <RoleIcon roleStr={s.u.p.r} className="h-3.5 w-3.5 shrink-0" />
                     <span className="font-semibold text-ink">{s.u.p.n}</span>
                     {s.u.p.r.toLowerCase().includes("igl") && (
-                      <span className="font-mono text-[9px] font-semibold text-ink-muted">IGL</span>
+                      <span className="rounded border border-cyan-tac/40 bg-cyan-tac/10 px-1 py-0.5 font-mono text-[9px] font-bold text-cyan-tac leading-none">
+                        IGL
+                      </span>
+                    )}
+                    {isMvp && (
+                      <span className="rounded border border-warn/50 bg-warn/15 px-1 py-0.5 font-mono text-[9px] font-bold text-warn leading-none">
+                        MVP
+                      </span>
                     )}
                   </div>
                 </td>
                 <td style={{ textAlign: "left" }} className="text-ink-secondary font-mono text-[11px]">
-                  {agentsTxt}
+                  <div className="inline-flex items-center gap-1.5">
+                    {!isSeriesView && (
+                      <RoleIcon roleStr={s.u.agentRole} className="h-3 w-3 shrink-0 opacity-85" />
+                    )}
+                    <span>{agentsTxt}</span>
+                    {!isSeriesView && s.u.isOpBoost && (
+                      <span
+                        title="Especialista Operator"
+                        className="rounded border border-warn/40 bg-warn/10 px-1 font-mono text-[8.5px] font-bold text-warn"
+                      >
+                        OP
+                      </span>
+                    )}
+                    {!isSeriesView && s.u.hushMastery >= 0.9 && (
+                      <span
+                        title="Maestría Hush"
+                        className="rounded border border-purple-tac/45 bg-purple-tac/15 px-1 font-mono text-[8.5px] font-bold text-purple-tac"
+                      >
+                        M
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td className={`mono ${rCls}`}>{s.rating}</td>
-                <td className="mono font-medium">{s.acs}</td>
+                <td className="mono">
+                  <div className="inline-flex flex-col items-end gap-0.5 min-w-[44px]">
+                    <span className="font-medium leading-none">{s.acs}</span>
+                    <span className="h-[3px] w-11 rounded-full bg-elevated overflow-hidden block">
+                      <span
+                        className="block h-full rounded-full"
+                        style={{
+                          width: `${acsWidth}%`,
+                          backgroundColor: teamColorVar
+                        }}
+                      />
+                    </span>
+                  </div>
+                </td>
                 <td className="mono">{s.k}</td>
                 <td className="mono text-ink-secondary">{s.d}</td>
                 <td className="mono text-ink-secondary">{s.a}</td>
-                <td className={`mono font-semibold ${diff > 0 ? "kd-pos" : diff < 0 ? "kd-neg" : "text-ink-muted"}`}>
+                <td
+                  className={`mono font-semibold ${
+                    diff > 0 ? "kd-pos" : diff < 0 ? "kd-neg" : "text-ink-muted"
+                  }`}
+                >
                   {diff > 0 ? `+${diff}` : diff}
                 </td>
                 <td className="mono text-ink-secondary">{s.kast}%</td>
@@ -114,6 +222,19 @@ function PlayerBoxscoreTable({
                 <td className={`mono ${s.cl > 0 ? "text-warn font-semibold" : "text-ink-muted"}`}>
                   {s.cl}
                 </td>
+                {showForm && (
+                  <td
+                    className={`mono text-[11px] font-semibold ${
+                      formPct >= 103
+                        ? "kd-pos"
+                        : formPct <= 96
+                          ? "kd-neg"
+                          : "text-ink-secondary"
+                    }`}
+                  >
+                    {formPct}%
+                  </td>
+                )}
               </tr>
             );
           })}
@@ -150,6 +271,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
   const selectTab = isCustomMode ? (props.onExternalSelectTab ?? (() => {})) : storeSelectTab;
 
   const [selectedRound, setSelectedRound] = useState(1);
+  const [expandedRound, setExpandedRound] = useState<number | null>(null);
 
   const isSeriesView = activeTab === "SERIES";
   const activeMapIdx = isSeriesView ? 0 : typeof activeTab === "number" ? activeTab : 0;
@@ -166,8 +288,10 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
   useEffect(() => {
     if (shownRounds > 0) {
       setSelectedRound(shownRounds);
+      setExpandedRound(shownRounds);
     } else {
       setSelectedRound(1);
+      setExpandedRound(null);
     }
   }, [shownRounds, activeMapIdx, series]);
 
@@ -177,6 +301,8 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
   const teamBName = activeMap.teams[1].name;
   const metaA = teamMeta[teamAName];
   const metaB = teamMeta[teamBName];
+  const coachA = activeMap.teams[0].coach;
+  const coachB = activeMap.teams[1].coach;
 
   const liveSeriesWins = getLiveSeriesWins(series, liveMapIdx, liveShown, liveFinished);
 
@@ -197,58 +323,83 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
     return computeStatsForMatch(activeMap, shownRounds);
   }, [isSeriesView, series, revealedMaps, liveFinished, activeMap, shownRounds]);
 
-  const rowsA = useMemo(
-    () =>
-      Object.values(statsMap)
-        .filter((s) => s.ti === 0)
-        .sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating)),
-    [statsMap]
+  const activeMapStatsMap = useMemo(
+    () => computeStatsForMatch(activeMap, Math.max(1, shownRounds)),
+    [activeMap, shownRounds]
   );
 
-  const rowsB = useMemo(
-    () =>
-      Object.values(statsMap)
-        .filter((s) => s.ti === 1)
-        .sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating)),
+  const allSortedStats = useMemo(
+    () => Object.values(statsMap).sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating)),
     [statsMap]
+  );
+  const mvpName = shownRounds > 0 || isSeriesView ? (allSortedStats[0]?.u.p.n ?? null) : null;
+
+  const rowsA = useMemo(
+    () => allSortedStats.filter((s) => s.ti === 0),
+    [allSortedStats]
+  );
+  const rowsB = useMemo(
+    () => allSortedStats.filter((s) => s.ti === 1),
+    [allSortedStats]
   );
 
   const visibleRounds = activeMap.rounds.slice(0, shownRounds);
 
+  // Full untruncated highlights from actual r.hl (no synthetic raw ID duplicates)
   const highlights = useMemo(() => {
-    const out: Array<{ r: number; label: string; teamIdx: 0 | 1 }> = [];
+    const out: Array<{ r: number; t: HighlightEvent["t"]; x: string; teamIdx: 0 | 1 }> = [];
     visibleRounds.forEach((r) => {
-      let hasClutchHl = false;
       r.hl.forEach((h) => {
-        if (h.t === "cl") hasClutchHl = true;
-        out.push({ r: r.n, label: h.x, teamIdx: r.win });
+        out.push({ r: r.n, t: h.t, x: h.x, teamIdx: r.win });
       });
-      if (r.cl && r.cl.won && !hasClutchHl) {
-        out.push({ r: r.n, label: `CLUTCH 1v${r.cl.x} · ${r.cl.id}`, teamIdx: r.win });
-      }
     });
-    return out.slice(-10).reverse();
+    return out.reverse();
   }, [visibleRounds]);
 
   const veto = series.vetoData;
+  const duel = veto?.duel;
+
+  const isMapDone = liveFinished || activeMapIdx < liveMapIdx || shownRounds >= activeMap.rounds.length;
+  const showFormCol = isSeriesView ? liveFinished : isMapDone;
+
+  // Halftime-split round timeline groups
+  const timelineGroups = useMemo(() => {
+    const groups: Array<{ label: string; rounds: typeof visibleRounds }> = [];
+    const h1 = visibleRounds.slice(0, 12);
+    const h2 = visibleRounds.slice(12, 24);
+    const ot = visibleRounds.slice(24);
+    const side1 = activeMap.leftStartsAtk ? "ATK / DEF" : "DEF / ATK";
+    const side2 = activeMap.leftStartsAtk ? "DEF / ATK" : "ATK / DEF";
+    if (h1.length > 0) groups.push({ label: `1ª MITAD · ${side1}`, rounds: h1 });
+    if (h2.length > 0) groups.push({ label: `2ª MITAD · ${side2}`, rounds: h2 });
+    if (ot.length > 0) groups.push({ label: "OVERTIME", rounds: ot });
+    return groups;
+  }, [visibleRounds, activeMap.leftStartsAtk]);
+
+  const jumpToRound = (roundNum: number) => {
+    if (isSeriesView) selectTab(0);
+    setSelectedRound(roundNum);
+    setExpandedRound(roundNum);
+  };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* External Context Banner (Tournaments or Manager live viewer) */}
       {(contextLabel || props.onExternalClose) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-strong bg-surface px-4 py-3">
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-xs font-semibold text-ink">
-              {contextLabel || "Transmisión Oficial"}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-vct shrink-0" />
+            <span className="font-mono text-xs font-semibold uppercase tracking-wide text-ink truncate">
+              SERIE OFICIAL · {contextLabel || "Transmisión Oficial"}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {props.onExternalStepRound && (
               <button
                 type="button"
                 onClick={props.onExternalStepRound}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1 font-mono text-[11px] text-ink hover:bg-canvas transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink hover:bg-canvas transition-colors cursor-pointer"
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>+1 Ronda</span>
@@ -258,7 +409,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
               <button
                 type="button"
                 onClick={props.onExternalToggleAutoPlay}
-                className="inline-flex items-center gap-1 rounded-md bg-vct px-2.5 py-1 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md bg-vct px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer"
               >
                 {isAutoPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 <span>{isAutoPlaying ? "Pausar" : "Auto-Play"}</span>
@@ -268,16 +419,16 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
               <button
                 type="button"
                 onClick={props.onExternalClose}
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-elevated px-2.5 py-1 font-mono text-[11px] text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Volver al Manager</span>
+                <span>Volver a mi Club</span>
               </button>
             ) : storeIsExternal ? (
               <button
                 type="button"
                 onClick={() => setActiveSection("torneo")}
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-elevated px-2.5 py-1 font-mono text-[11px] text-ink-secondary hover:text-ink transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Volver al Torneo</span>
@@ -287,9 +438,137 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
         </div>
       )}
 
-      {/* Broadcast Scoreboard HUD */}
+      {/* 1V1 APERTURA + FULL 7-CARD VETO BOARD */}
+      {veto && (
+        <section className="rounded-xl border border-line bg-surface p-3.5 space-y-3">
+          {duel && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-canvas/70 px-3 py-2 font-mono text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="rounded border border-warn/50 bg-warn/15 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-warn shrink-0">
+                  1V1 APERTURA
+                </span>
+                <span className="text-ink-secondary">
+                  DT <b className="text-ink">{coachA.n}</b> asigna a{" "}
+                  <b style={{ color: "var(--team-a)" }}>{duel.repLeft.n}</b>{" "}
+                  <span className="text-ink-muted">({duel.reasonLeft})</span> vs DT{" "}
+                  <b className="text-ink">{coachB.n}</b> asigna a{" "}
+                  <b style={{ color: "var(--team-b)" }}>{duel.repRight.n}</b>{" "}
+                  <span className="text-ink-muted">({duel.reasonRight})</span>
+                </span>
+              </div>
+              <div className="text-[11px] text-ink font-semibold">
+                Victoria: {duel.winnerPlayer.n} ({duel.score1v1[0]}-{duel.score1v1[1]}) ·{" "}
+                <span className="text-ink-secondary font-normal">
+                  {duel.winnerTeamName} toma {duel.chosenRole} (A: {duel.teamA.name} / B:{" "}
+                  {duel.teamB.name})
+                </span>
+              </div>
+            </div>
+          )}
+
+          {veto.steps.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+              {veto.steps.map((st, idx) => {
+                const isBan = st.type === "ban";
+                const isDec = st.type === "decider";
+                const topRailCls = isBan
+                  ? "border-t-line-strong"
+                  : isDec
+                    ? "border-t-warn"
+                    : "border-t-win";
+                const tagCls = isBan
+                  ? "bg-loss/15 text-loss border-loss/35"
+                  : isDec
+                    ? "bg-warn/15 text-warn border-warn/40"
+                    : "bg-win/15 text-win border-win/40";
+
+                return (
+                  <div
+                    key={`${st.mapName}-${idx}`}
+                    className={`rounded-lg border border-line border-t-2 ${topRailCls} bg-canvas/50 px-2.5 py-2 flex flex-col justify-between gap-1.5 min-w-0`}
+                  >
+                    <div className="flex items-start justify-between gap-1.5">
+                      <span className="font-mono text-[9.5px] uppercase text-ink-muted leading-tight truncate">
+                        {st.step}. {st.actor}
+                      </span>
+                      <span
+                        className={`rounded border px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase shrink-0 leading-none ${tagCls}`}
+                      >
+                        {isDec ? "DEC" : st.type.toUpperCase()}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`font-display-vct text-lg font-bold uppercase tracking-wide leading-none ${
+                        isBan ? "line-through text-ink-muted" : "text-ink"
+                      }`}
+                    >
+                      {st.mapName}
+                    </div>
+
+                    <div className="font-mono text-[9.5px] leading-snug text-ink-muted">
+                      {st.detail}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SERIES / MAP NAVIGATION TABS */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface px-3 py-2">
+        {series.format > 1 && (
+          <button
+            type="button"
+            disabled={!liveFinished}
+            onClick={() => selectTab("SERIES")}
+            className={`rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-wide transition-colors cursor-pointer disabled:opacity-35 ${
+              activeTab === "SERIES"
+                ? "bg-elevated text-ink border border-line-strong"
+                : "text-ink-muted hover:text-ink"
+            }`}
+          >
+            GLOBAL SERIE BO{series.format} [{liveSeriesWins[0]}-{liveSeriesWins[1]}]
+          </button>
+        )}
+        {series.maps.map((m, idx) => {
+          const locked = !liveFinished && idx > liveMapIdx;
+          const isAct = activeTab === idx;
+          let statusLabel = "PENDIENTE";
+          if (liveFinished || idx < liveMapIdx) {
+            statusLabel = `${m.sc[0]}-${m.sc[1]}`;
+          } else if (idx === liveMapIdx) {
+            let s0 = 0;
+            let s1 = 0;
+            for (let i = 0; i < liveShown; i++) {
+              if (m.rounds[i]?.win === 0) s0++;
+              else s1++;
+            }
+            statusLabel = `${s0}-${s1} · R${liveShown}`;
+          }
+
+          return (
+            <button
+              key={`${m.mapName}-${idx}`}
+              type="button"
+              disabled={locked}
+              onClick={() => selectTab(idx)}
+              className={`rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold uppercase transition-colors cursor-pointer disabled:opacity-35 ${
+                isAct
+                  ? "bg-elevated text-ink border border-line-strong"
+                  : "text-ink-muted hover:text-ink"
+              }`}
+            >
+              M{idx + 1} · {m.mapName} <span className="opacity-75">({statusLabel})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* BROADCAST SCOREBOARD HUD */}
       <section className="rounded-xl border border-line bg-surface overflow-hidden">
-        {/* Top dual-team 2px architectural rail */}
         <div className="grid grid-cols-2 h-[2px]">
           <div style={{ backgroundColor: "var(--team-a)" }} />
           <div style={{ backgroundColor: "var(--team-b)" }} />
@@ -298,29 +577,36 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-5">
           {/* Team A */}
           <div className="flex items-center gap-3.5 min-w-0">
-            <TeamLogo teamName={teamAName} className="h-12 w-12" />
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-line bg-elevated/70 p-2 shrink-0">
+              <TeamLogo teamName={teamAName} className="h-10 w-10" />
+            </div>
             <div className="min-w-0">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                {metaA?.reg || "VCT"}
+              </div>
               <div
-                className="font-display-vct text-2xl sm:text-3xl font-bold tracking-wide uppercase truncate leading-none"
+                className="font-display-vct text-2xl sm:text-3xl font-bold tracking-wide uppercase truncate leading-none mt-0.5"
                 style={{ color: "var(--team-a)" }}
               >
                 {teamAName}
               </div>
-              <div className="mt-1 font-mono text-[11px] text-ink-muted truncate">
-                {metaA?.reg || "VCT"} · DT {activeMap.teams[0].coach.n}
+              <div className="mt-1.5 font-mono text-[11px] text-ink-secondary truncate">
+                DT <b className="text-ink">{coachA.n}</b> · MAC {coachA.macro} · ADP {coachA.adapt}
               </div>
             </div>
           </div>
 
           {/* Center Score */}
           <div className="text-center px-4">
-            <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+            <div className="inline-block rounded border border-line bg-canvas/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
               {isSeriesView
-                ? `Resultado Serie · BO${series.format}`
-                : `${activeMap.mapName} · Mapa ${activeMapIdx + 1} de ${series.maps.length}`}
+                ? `SERIE BO${series.format} · RESULTADO FINAL`
+                : `MAPA ${activeMapIdx + 1}/${series.maps.length}: ${activeMap.mapName} (PICK: ${activeMap.pickedBy}) · SERIE [${liveSeriesWins[0]}-${liveSeriesWins[1]}] · ${
+                    isMapDone ? "FINAL" : `VIVO R${shownRounds}/${activeMap.rounds.length}`
+                  }`}
             </div>
 
-            <div className="mt-1 flex items-center justify-center gap-3 font-display-vct text-5xl sm:text-6xl font-bold leading-none">
+            <div className="mt-2 flex items-center justify-center gap-4 font-display-vct text-5xl sm:text-6xl font-bold leading-none">
               <span style={{ color: "var(--team-a)" }}>{mapScore[0]}</span>
               <span className="text-ink-muted text-3xl">:</span>
               <span style={{ color: "var(--team-b)" }}>{mapScore[1]}</span>
@@ -336,199 +622,239 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           {/* Team B */}
           <div className="flex items-center justify-end gap-3.5 min-w-0 text-right">
             <div className="min-w-0">
+              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                {metaB?.reg || "VCT"}
+              </div>
               <div
-                className="font-display-vct text-2xl sm:text-3xl font-bold tracking-wide uppercase truncate leading-none"
+                className="font-display-vct text-2xl sm:text-3xl font-bold tracking-wide uppercase truncate leading-none mt-0.5"
                 style={{ color: "var(--team-b)" }}
               >
                 {teamBName}
               </div>
-              <div className="mt-1 font-mono text-[11px] text-ink-muted truncate">
-                DT {activeMap.teams[1].coach.n} · {metaB?.reg || "VCT"}
+              <div className="mt-1.5 font-mono text-[11px] text-ink-secondary truncate">
+                MAC {coachB.macro} · ADP {coachB.adapt} · DT <b className="text-ink">{coachB.n}</b>
               </div>
             </div>
-            <TeamLogo teamName={teamBName} className="h-12 w-12" />
-          </div>
-        </div>
-
-        {/* Veto Strip + Map Tabs */}
-        <div className="border-t border-line bg-canvas/50 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Segmented Map Tabs */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {series.format > 1 && (
-              <button
-                type="button"
-                disabled={!liveFinished}
-                onClick={() => selectTab("SERIES")}
-                className={`rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-35 ${
-                  activeTab === "SERIES"
-                    ? "bg-elevated text-ink border border-line-strong"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                Serie ({liveSeriesWins[0]}-{liveSeriesWins[1]})
-              </button>
-            )}
-            {series.maps.map((m, idx) => {
-              const locked = !liveFinished && idx > liveMapIdx;
-              const isAct = activeTab === idx;
-              const scoreLabel =
-                liveFinished || idx < liveMapIdx
-                  ? `${m.sc[0]}-${m.sc[1]}`
-                  : idx === liveMapIdx
-                    ? "En curso"
-                    : "—";
-              return (
-                <button
-                  key={`${m.mapName}-${idx}`}
-                  type="button"
-                  disabled={locked}
-                  onClick={() => selectTab(idx)}
-                  className={`rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-30 ${
-                    isAct
-                      ? "bg-elevated text-ink border border-line-strong"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  M{idx + 1} {m.mapName} <span className="opacity-75 ml-1">{scoreLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Unboxed 7-step Veto Summary */}
-          {veto?.steps?.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] text-ink-muted">
-              {veto.steps.map((st, idx) => {
-                const matchParen = st.actor.match(/\(([^)]+)\)/);
-                const actorName = matchParen ? matchParen[1] : st.actor;
-                const actorCode =
-                  teamMeta[actorName]?.code || actorName.slice(0, 3).toUpperCase();
-                return (
-                  <span key={`${st.mapName}-${idx}`} className="inline-flex items-center gap-1">
-                    <span
-                      className={
-                        st.type === "ban"
-                          ? "text-loss/80"
-                          : st.type === "decider"
-                            ? "text-warn"
-                            : "text-win"
-                      }
-                    >
-                      {st.type === "decider" ? "DEC" : st.type.toUpperCase()}
-                    </span>
-                    <span className="text-ink-secondary">{st.mapName}</span>
-                    {st.type !== "decider" && (
-                      <span className="opacity-65">({actorCode})</span>
-                    )}
-                  </span>
-                );
-              })}
+            <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-line bg-elevated/70 p-2 shrink-0">
+              <TeamLogo teamName={teamBName} className="h-10 w-10" />
             </div>
-          )}
+          </div>
         </div>
       </section>
 
-      {/* Main Broadcast 2-Column Layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-[1fr_400px] gap-5 items-start">
-        {/* Left Column: Compositions, Round Strip, Boxscores, Story */}
-        <div className="space-y-5 min-w-0">
-          {/* Compact Composition Evaluation Strip (Single Map View) */}
-          {!isSeriesView && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {activeMap.teams.map((t, ti) => {
-                const colVar = ti === 0 ? "var(--team-a)" : "var(--team-b)";
-                return (
-                  <div key={t.name} className="rounded-xl border border-line bg-surface p-3.5">
-                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-line">
-                      <span
-                        className="font-mono text-xs font-semibold truncate"
-                        style={{ color: colVar }}
-                      >
-                        {t.name} · {t.comp.archetype}
-                      </span>
-                      <span className="font-mono text-xs font-bold text-ink">
-                        COMP {t.comp.compScore}
-                      </span>
-                    </div>
-                    <div className="mt-2.5 grid grid-cols-5 gap-1.5 text-center">
-                      {t.units.map((u) => (
-                        <div key={u.p.n} className="min-w-0">
-                          <div className="truncate text-[11px] font-semibold text-ink">
-                            {u.agent}
-                          </div>
-                          <div className="truncate font-mono text-[10px] text-ink-muted">
-                            {u.p.n}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    {t.comp.warnings.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-line font-mono text-[10px] text-loss truncate">
-                        {t.comp.warnings[0]}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Interactive Round-by-Round Strip (Single Map View) */}
-          {!isSeriesView && visibleRounds.length > 0 && (
-            <div className="rounded-xl border border-line bg-surface p-3.5">
-              <div className="flex items-center justify-between mb-2">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
-                  Secuencia de Rondas (clic para inspeccionar en Visor 2D)
-                </span>
-                <span className="font-mono text-[10px] text-ink-muted">
-                  Ronda activa: R{selectedRound}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {visibleRounds.map((r) => {
-                  const isSel = selectedRound === r.n;
-                  const winCol = r.win === 0 ? "var(--team-a)" : "var(--team-b)";
-                  const hasSpecial = r.hl.some((h) => h.t === "ace") || Boolean(r.cl?.won);
-                  return (
-                    <button
-                      key={r.n}
-                      type="button"
-                      onClick={() => setSelectedRound(r.n)}
-                      title={`R${r.n} · Ganador: ${activeMap.teams[r.win].name} (${r.econ[0]} vs ${r.econ[1]})`}
-                      className={`relative h-7 w-7 rounded font-mono text-[10.5px] font-semibold transition-all cursor-pointer ${
-                        isSel ? "ring-2 ring-ink scale-105" : "hover:opacity-90"
-                      }`}
-                      style={{
-                        backgroundColor: `color-mix(in srgb, ${winCol} 22%, transparent)`,
-                        color: winCol
-                      }}
+      {/* FULL COMPOSITION SIDE CARDS (Single Map View) */}
+      {!isSeriesView && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {activeMap.teams.map((t, ti) => {
+            const colVar = ti === 0 ? "var(--team-a)" : "var(--team-b)";
+            const comp = t.comp;
+            return (
+              <section
+                key={t.name}
+                className="rounded-xl border border-line bg-surface p-3.5 space-y-3"
+              >
+                {/* Header */}
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-line">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs shrink-0"
+                      style={{ backgroundColor: colVar }}
+                    />
+                    <span
+                      className="font-display-vct text-lg font-bold uppercase tracking-wide truncate"
+                      style={{ color: colVar }}
                     >
-                      {r.n}
-                      {hasSpecial && (
-                        <span className="absolute -top-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-warn" />
-                      )}
-                    </button>
-                  );
-                })}
+                      {t.name}
+                    </span>
+                    <span className="font-mono text-[10px] text-ink-muted truncate">
+                      · {comp.archetype}
+                    </span>
+                  </div>
+                  <span className="rounded border border-line-strong bg-elevated px-2 py-0.5 font-mono text-[11px] font-bold text-ink shrink-0">
+                    COMP <span className="text-warn">{comp.compScore}</span>
+                  </span>
+                </div>
+
+                {/* Synergy & Balance Tags */}
+                {comp.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {comp.tags.map((tag, i) => {
+                      const kind = classifyCompTag(tag, comp.warnings);
+                      const tagCls =
+                        kind === "warn"
+                          ? "border-loss/45 bg-loss/10 text-loss"
+                          : kind === "ok"
+                            ? "border-win/45 bg-win/10 text-win"
+                            : "border-line-strong bg-elevated text-ink-secondary";
+                      return (
+                        <span
+                          key={`${tag}-${i}`}
+                          className={`rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${tagCls}`}
+                        >
+                          {tag}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 5 Agent Chips with RoleIcon + OP / M badges */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                  {comp.assignments.map((a) => (
+                    <div
+                      key={a.playerName}
+                      className="rounded-lg border border-line bg-canvas/60 px-2 py-2 min-w-0"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <RoleIcon roleStr={a.role} className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate text-[11.5px] font-bold text-ink">
+                            {a.agent}
+                          </span>
+                        </div>
+                        {a.hushMastery >= 0.9 && (
+                          <span
+                            title="Maestría Hush"
+                            className="rounded border border-purple-tac/50 bg-purple-tac/15 px-1 font-mono text-[8.5px] font-bold text-purple-tac shrink-0"
+                          >
+                            M
+                          </span>
+                        )}
+                        {a.isOpBoost && (
+                          <span
+                            title="Especialista Operator"
+                            className="rounded border border-warn/50 bg-warn/15 px-1 font-mono text-[8.5px] font-bold text-warn shrink-0"
+                          >
+                            OP
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 truncate font-mono text-[10px] text-ink-muted">
+                        {a.playerName}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 5 Tactical Axis Bonus Pills */}
+                <div className="grid grid-cols-5 gap-1.5">
+                  {AXIS_LABELS.map(({ key, label }) => {
+                    const val = comp.bonuses[key] ?? 0;
+                    const pct = (val * 100).toFixed(1);
+                    const cls =
+                      val > 0.0005
+                        ? "border-win/40 bg-win/10 text-win"
+                        : val < -0.0005
+                          ? "border-loss/40 bg-loss/10 text-loss"
+                          : "border-line bg-elevated/60 text-ink-muted";
+                    return (
+                      <div
+                        key={key}
+                        className={`rounded border px-1.5 py-1 text-center font-mono text-[10px] font-semibold ${cls}`}
+                      >
+                        {label} {val > 0 ? `+${pct}%` : `${pct}%`}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MAIN 2-COLUMN BROADCAST BODY */}
+      <div className="grid grid-cols-1 xl:grid-cols-[1fr_410px] gap-5 items-start">
+        {/* LEFT COLUMN: Halftime Round Timeline, Boxscores, StorySummary */}
+        <div className="space-y-4 min-w-0">
+          {/* Halftime-Split Round Timeline */}
+          {!isSeriesView && visibleRounds.length > 0 && (
+            <section className="rounded-xl border border-line bg-surface p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  Línea de Tiempo por Mitades (clic para inspeccionar en Visor 2D)
+                </span>
+                <div className="flex items-center gap-3 font-mono text-[10px] text-ink-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-warn" /> Clutch/Ace
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-purple-tac" /> Timeout
+                  </span>
+                  <span className="text-ink font-semibold">Activa: R{selectedRound}</span>
+                </div>
               </div>
-            </div>
+
+              <div className="flex flex-wrap items-start gap-4">
+                {timelineGroups.map((g, gi) => (
+                  <div
+                    key={g.label}
+                    className={`space-y-1.5 ${gi > 0 ? "pl-3 border-l border-line-strong" : ""}`}
+                  >
+                    <div className="font-mono text-[9.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                      {g.label}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {g.rounds.map((r) => {
+                        const isSel = selectedRound === r.n;
+                        const winCol = r.win === 0 ? "var(--team-a)" : "var(--team-b)";
+                        const hasClutchOrAce =
+                          r.hl.some((h) => h.t === "ace" || h.t === "cl") || Boolean(r.cl?.won);
+                        const hasTimeout = r.timeouts.length > 0;
+                        return (
+                          <button
+                            key={r.n}
+                            type="button"
+                            onClick={() => jumpToRound(r.n)}
+                            title={`R${r.n} · ${activeMap.teams[r.win].name} (${r.econ[0]} vs ${r.econ[1]})`}
+                            className={`relative h-7 w-7 rounded font-mono text-[10.5px] font-bold transition-all cursor-pointer border ${
+                              isSel
+                                ? "ring-2 ring-ink scale-105"
+                                : hasClutchOrAce
+                                  ? "border-warn"
+                                  : "border-transparent hover:opacity-90"
+                            }`}
+                            style={{
+                              backgroundColor: `color-mix(in srgb, ${winCol} 22%, transparent)`,
+                              color: winCol
+                            }}
+                          >
+                            {r.n}
+                            {hasClutchOrAce && (
+                              <span className="absolute -bottom-0.5 -right-0.5 h-1.5 w-1.5 rounded-full bg-warn" />
+                            )}
+                            {hasTimeout && (
+                              <span className="absolute -top-0.5 -left-0.5 h-1.5 w-1.5 rounded-full bg-purple-tac" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           )}
 
-          {/* Boxscore Tables */}
+          {/* Boxscores */}
           <PlayerBoxscoreTable
             teamName={teamAName}
             teamColorVar="var(--team-a)"
             rows={rowsA}
             isSeriesView={isSeriesView}
+            showForm={showFormCol}
+            mvpName={mvpName}
           />
           <PlayerBoxscoreTable
             teamName={teamBName}
             teamColorVar="var(--team-b)"
             rows={rowsB}
             isSeriesView={isSeriesView}
+            showForm={showFormCol}
+            mvpName={mvpName}
           />
 
-          {/* Story Summary: MVP, Momentum SVG & Economy Matrix */}
+          {/* Story Summary */}
           <StorySummary
             series={series}
             activeTab={activeTab}
@@ -536,100 +862,199 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
             liveFinished={liveFinished}
             revealedMaps={revealedMaps}
             selectedRound={selectedRound}
-            onSelectRound={(n) => setSelectedRound(n)}
+            onSelectRound={jumpToRound}
           />
         </div>
 
-        {/* Right Column: Interactive 2D Radar + Highlights + Round Log */}
+        {/* RIGHT COLUMN: 2D Radar + Key Highlights + Full Killfeed Round Log */}
         <aside className="space-y-4">
           <Radar2DCanvas
             match={activeMap}
             shownRounds={Math.max(0, shownRounds)}
             selectedRound={selectedRound}
-            onSelectRound={setSelectedRound}
+            onSelectRound={jumpToRound}
           />
 
-          {/* Key Highlights */}
-          {highlights.length > 0 && (
-            <div className="rounded-xl border border-line bg-surface p-3.5">
-              <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-muted mb-2.5">
-                Jugadas Clave ({activeMap.mapName})
-              </div>
-              <div className="space-y-1.5">
-                {highlights.map((h, i) => (
-                  <button
-                    key={`${h.r}-${i}`}
-                    type="button"
-                    onClick={() => {
-                      if (isSeriesView) selectTab(0);
-                      setSelectedRound(h.r);
-                    }}
-                    className="flex w-full items-center justify-between gap-2 rounded-md bg-canvas px-2.5 py-1.5 text-left hover:bg-elevated transition-colors cursor-pointer"
-                  >
-                    <span className="font-mono text-[11px] font-medium text-ink truncate">
-                      {h.label}
-                    </span>
-                    <span
-                      className="font-mono text-[10px] font-semibold shrink-0"
-                      style={{ color: h.teamIdx === 0 ? "var(--team-a)" : "var(--team-b)" }}
-                    >
-                      R{h.r}
-                    </span>
-                  </button>
-                ))}
-              </div>
+          {/* REGISTRO DE JUGADAS CLAVE */}
+          <section className="rounded-xl border border-line bg-surface overflow-hidden">
+            <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5 bg-elevated/40">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                Registro de Jugadas Clave
+              </span>
+              <span className="font-mono text-[10px] font-semibold text-ink-secondary">
+                {highlights.length} EVENTOS
+              </span>
             </div>
-          )}
 
-          {/* Round-by-Round Log */}
-          {visibleRounds.length > 0 && (
-            <div className="rounded-xl border border-line bg-surface overflow-hidden">
-              <div className="border-b border-line px-3.5 py-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
-                Registro de Rondas ({visibleRounds.length})
+            {highlights.length === 0 ? (
+              <div className="px-3.5 py-4 font-mono text-[11px] text-ink-muted text-center">
+                Sin jugadas destacadas en las rondas reveladas.
               </div>
-              <div className="max-h-[300px] overflow-y-auto divide-y divide-line">
+            ) : (
+              <div className="max-h-[360px] overflow-y-auto p-2.5 space-y-2">
+                {highlights.map((h, i) => {
+                  const meta = HL_META[h.t] || HL_META.mk;
+                  const isSel = selectedRound === h.r;
+                  return (
+                    <button
+                      key={`${h.r}-${h.t}-${i}`}
+                      type="button"
+                      onClick={() => jumpToRound(h.r)}
+                      className={`w-full rounded-lg border border-line border-l-2 ${meta.borderCls} bg-canvas/70 px-3 py-2.5 text-left transition-colors hover:bg-elevated/80 cursor-pointer ${
+                        isSel ? "ring-1 ring-line-strong bg-elevated/70" : ""
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider leading-none ${meta.badgeCls}`}
+                        >
+                          {meta.label}
+                        </span>
+                        <span
+                          className="font-mono text-[10px] font-bold shrink-0"
+                          style={{
+                            color: h.teamIdx === 0 ? "var(--team-a)" : "var(--team-b)"
+                          }}
+                        >
+                          M{activeMapIdx + 1} · R{h.r}
+                        </span>
+                      </div>
+                      <p className="m-0 text-[12px] leading-snug text-ink font-medium whitespace-normal break-words">
+                        {h.x}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* LOG DE RONDAS CON KILLFEED DETALLADO */}
+          {visibleRounds.length > 0 && (
+            <section className="rounded-xl border border-line bg-surface overflow-hidden">
+              <div className="flex items-center justify-between border-b border-line px-3.5 py-2.5 bg-elevated/40">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                  Log de Rondas ({activeMap.mapName})
+                </span>
+                <span className="font-mono text-[10px] font-semibold text-ink-secondary">
+                  {visibleRounds.length} / {activeMap.rounds.length} RND
+                </span>
+              </div>
+
+              <div className="max-h-[420px] overflow-y-auto divide-y divide-line">
                 {visibleRounds
                   .slice()
                   .reverse()
                   .map((r) => {
                     const winCol = r.win === 0 ? "var(--team-a)" : "var(--team-b)";
+                    const isOpen = expandedRound === r.n;
                     const isSel = selectedRound === r.n;
+
                     return (
-                      <button
-                        key={r.n}
-                        type="button"
-                        onClick={() => {
-                          if (isSeriesView) selectTab(0);
-                          setSelectedRound(r.n);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left transition-colors cursor-pointer ${
-                          isSel ? "bg-elevated" : "hover:bg-elevated/50"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 font-mono text-[11px]">
-                            <span className="text-ink-muted">R{r.n}</span>
-                            <span className="font-semibold truncate" style={{ color: winCol }}>
+                      <div key={r.n} className={isSel ? "bg-elevated/40" : ""}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isSeriesView) selectTab(0);
+                            setSelectedRound(r.n);
+                            setExpandedRound(isOpen ? null : r.n);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0 font-mono text-[11px]">
+                            {isOpen ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-ink-muted shrink-0" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-ink-muted shrink-0" />
+                            )}
+                            <span className="font-bold text-ink">R{r.n}</span>
+                            <span className="text-ink-muted text-[10px]">
+                              [{r.before[0]}-{r.before[1]}]
+                            </span>
+                            <span className="font-bold truncate" style={{ color: winCol }}>
                               {activeMap.teams[r.win].name}
                             </span>
-                            <span className="text-ink-muted text-[10px] truncate">
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0 font-mono">
+                            <span className="rounded border border-line bg-canvas px-1.5 py-0.5 text-[9.5px] text-ink-secondary">
                               {r.econ[0]} vs {r.econ[1]}
                             </span>
+                            <span className="text-[11px] font-bold text-ink">
+                              {r.score[0]}-{r.score[1]}
+                            </span>
                           </div>
-                          {r.timeouts.length > 0 && (
-                            <div className="mt-0.5 font-mono text-[10px] text-cyan-tac truncate">
-                              Timeout táctico: {r.timeouts.map((to) => to.coach).join(", ")}
-                            </div>
-                          )}
-                        </div>
-                        <div className="font-mono text-[11px] font-semibold text-ink shrink-0">
-                          {r.score[0]}-{r.score[1]}
-                        </div>
-                      </button>
+                        </button>
+
+                        {isOpen && (
+                          <div className="px-3.5 pb-3 pt-1 space-y-1.5 bg-canvas/55 border-t border-line/60 font-mono text-[11px]">
+                            {r.timeouts.map((to, ti) => (
+                              <div
+                                key={ti}
+                                className="rounded border border-purple-tac/40 bg-purple-tac/10 px-2 py-1 text-[10.5px] text-purple-tac"
+                              >
+                                Timeout táctico: DT {to.coach} ({to.team})
+                              </div>
+                            ))}
+
+                            {r.ev.length === 0 ? (
+                              <div className="text-[10.5px] text-ink-muted">
+                                Ronda resuelta por objetivo / tiempo.
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                {r.ev.map((ev, ei) => {
+                                  const killer = activeMapStatsMap[ev.k];
+                                  const victim = activeMapStatsMap[ev.v];
+                                  const assist = ev.as ? activeMapStatsMap[ev.as] : null;
+                                  const kCol =
+                                    killer?.ti === 0 ? "var(--team-a)" : "var(--team-b)";
+                                  const vCol =
+                                    victim?.ti === 0 ? "var(--team-a)" : "var(--team-b)";
+
+                                  return (
+                                    <div
+                                      key={ei}
+                                      className="flex items-center justify-between gap-2 rounded bg-surface/80 px-2 py-1 text-[10.5px]"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                        <span className="font-bold" style={{ color: kCol }}>
+                                          {killer?.u.p.n || ev.k}
+                                        </span>
+                                        {assist && (
+                                          <span className="text-ink-muted text-[9.5px]">
+                                            (+{assist.u.p.n})
+                                          </span>
+                                        )}
+                                        <span className="text-ink-muted">→</span>
+                                        <span className="font-semibold" style={{ color: vCol }}>
+                                          {victim?.u.p.n || ev.v}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {ev.fb && (
+                                          <span className="rounded border border-warn/45 bg-warn/15 px-1 text-[9px] font-bold text-warn">
+                                            FB
+                                          </span>
+                                        )}
+                                        {ev.tr && (
+                                          <span className="rounded border border-cyan-tac/45 bg-cyan-tac/15 px-1 text-[9px] font-bold text-cyan-tac">
+                                            TR
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
               </div>
-            </div>
+            </section>
           )}
         </aside>
       </div>

@@ -1,4 +1,5 @@
 import {
+  ArrowUpRight,
   Briefcase,
   Crosshair,
   Database,
@@ -20,6 +21,7 @@ interface NavItem {
   label: string;
   sublabel: string;
   icon: typeof Crosshair;
+  separateRoute?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -27,7 +29,14 @@ const NAV_ITEMS: NavItem[] = [
   { id: "torneo", index: "02", label: "Torneos", sublabel: "Grupos y Playoffs", icon: Trophy },
   { id: "social", index: "03", label: "Historial y Forma", sublabel: "Rachas y Rating", icon: History },
   { id: "database", index: "04", label: "Base de Datos", sublabel: "Rosters y DataPacks", icon: Database },
-  { id: "manager", index: "05", label: "Modo Manager", sublabel: "Carrera 33 Semanas", icon: Briefcase }
+  {
+    id: "manager",
+    index: "05",
+    label: "Modo Manager",
+    sublabel: "Ruta dedicada /manager",
+    icon: Briefcase,
+    separateRoute: true
+  }
 ];
 
 export function Sidebar() {
@@ -49,7 +58,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setActiveSection("sim")}
-          className="flex items-center gap-2.5 text-left group"
+          className="flex items-center gap-2.5 text-left group cursor-pointer"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-md bg-vct text-white font-display-vct text-sm font-bold tracking-wider">
             V
@@ -67,7 +76,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden rounded-md p-1 text-ink-muted hover:text-ink transition-colors"
+          className="lg:hidden rounded-md p-1 text-ink-muted hover:text-ink transition-colors cursor-pointer"
           aria-label="Cerrar menú"
         >
           <X className="h-4 w-4" />
@@ -88,22 +97,28 @@ export function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setActiveSection(item.id)}
-                  className={`group flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors ${
+                  className={`group flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition-colors cursor-pointer ${
                     isActive
                       ? "bg-elevated text-ink"
-                      : "text-ink-secondary hover:bg-surface hover:text-ink"
+                      : item.separateRoute
+                        ? "mt-3 border border-line bg-surface/70 text-ink hover:border-vct/50 hover:bg-elevated"
+                        : "text-ink-secondary hover:bg-surface hover:text-ink"
                   }`}
                 >
                   <span
                     className={`font-mono text-[11px] font-semibold w-5 shrink-0 ${
-                      isActive ? "text-vct" : "text-ink-muted group-hover:text-ink-secondary"
+                      isActive || item.separateRoute
+                        ? "text-vct"
+                        : "text-ink-muted group-hover:text-ink-secondary"
                     }`}
                   >
                     {item.index}
                   </span>
                   <Icon
                     className={`h-4 w-4 shrink-0 ${
-                      isActive ? "text-ink" : "text-ink-muted group-hover:text-ink-secondary"
+                      isActive || item.separateRoute
+                        ? "text-ink"
+                        : "text-ink-muted group-hover:text-ink-secondary"
                     }`}
                   />
                   <div className="min-w-0 flex-1">
@@ -114,6 +129,9 @@ export function Sidebar() {
                       {item.sublabel}
                     </div>
                   </div>
+                  {item.separateRoute && (
+                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-ink-muted group-hover:text-vct transition-colors" />
+                  )}
                 </button>
               </li>
             );

@@ -1,7 +1,9 @@
+import { ArrowLeft, Moon, Sun, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { ChangeEvent } from "react";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
+import { useDbStore } from "../../stores/useDbStore.ts";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 import {
@@ -53,13 +55,19 @@ export function ManagerPage() {
   const stopViewerLive = useManagerStore((s) => s.stopViewerLive);
   const selectViewerTab = useManagerStore((s) => s.selectViewerTab);
 
+  const teamsCount = useDbStore((s) => Object.keys(s.teams).length);
+  const theme = useUiStore((s) => s.theme);
+  const sfxEnabled = useUiStore((s) => s.sfxEnabled);
+  const toggleTheme = useUiStore((s) => s.toggleTheme);
+  const toggleSfx = useUiStore((s) => s.toggleSfx);
+  const setActiveSection = useUiStore((s) => s.setActiveSection);
   const notify = useUiStore((s) => s.notify);
 
   useEffect(() => () => stopViewerLive(), [stopViewerLive]);
 
   useEffect(() => {
     if (viewerOpen && viewerRef.current) {
-      viewerRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }, [viewerOpen, viewerPayload]);
 
@@ -130,7 +138,7 @@ export function ManagerPage() {
       : [];
 
   return (
-    <div className="space-y-5">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
       <input
         ref={fileInputRef}
         type="file"
@@ -139,131 +147,204 @@ export function ManagerPage() {
         onChange={handleFileImport}
       />
 
-      {/* Visor Broadcast + Radar 2D para partidos del Manager */}
-      {viewerOpen && viewerPayload && (
-        <div ref={viewerRef} className="space-y-4">
-          <BroadcastViewer
-            externalSeries={viewerPayload.series}
-            externalLiveFinished={viewerLiveFinished}
-            externalLiveMapIdx={viewerLiveMapIdx}
-            externalLiveShown={viewerLiveShown}
-            externalRevealedMaps={viewerRevealedMaps}
-            externalActiveTab={viewerActiveTab}
-            externalIsAutoPlaying={viewerAutoPlaying}
-            externalContextLabel={viewerPayload.label}
-            onExternalSelectTab={selectViewerTab}
-            onExternalStepRound={stepViewerRound}
-            onExternalToggleAutoPlay={toggleViewerAutoPlay}
-            onExternalClose={closeViewer}
-            showShareBar
-          />
+      {/* Standalone Manager OS Top Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-line bg-sidebar/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1560px] items-center justify-between gap-3 px-4 sm:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="h-5 w-1 rounded-full bg-vct shrink-0" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="font-display-vct text-lg font-bold tracking-[0.06em] text-ink uppercase whitespace-nowrap">
+                VCT SIM 2027
+              </span>
+              <span className="hidden sm:inline font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted truncate">
+                · MANAGER OS · {teamsCount} CLUBES · 33 SEM
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {viewerOpen && viewerPayload && (
+              <button
+                type="button"
+                onClick={closeViewer}
+                className="inline-flex items-center gap-1.5 rounded-md border border-vct/45 bg-vct/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-vct hover:bg-vct/20 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Volver a mi Club</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                stopViewerLive();
+                setActiveSection("sim");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink hover:border-vct/50 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Simulador Principal</span>
+              <span className="sm:hidden">Simulador</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSfx}
+              title={sfxEnabled ? "Desactivar SFX" : "Activar SFX"}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[11px] transition-colors cursor-pointer ${
+                sfxEnabled
+                  ? "border-line-strong bg-elevated text-ink"
+                  : "border-line bg-surface text-ink-muted"
+              }`}
+            >
+              {sfxEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span className="hidden md:inline">{sfxEnabled ? "SFX ON" : "MUTE"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+              className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] text-ink hover:bg-surface transition-colors cursor-pointer"
+            >
+              {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              <span className="hidden md:inline">{theme === "dark" ? "Claro" : "Oscuro"}</span>
+            </button>
+          </div>
         </div>
-      )}
+      </header>
 
-      {/* Consola del Modo Manager */}
-      <section aria-label="Modo Manager VCT 2027" className="space-y-4">
-        {!M ? (
-          <ClubSelectScreen onTriggerImport={triggerImport} />
-        ) : M.ended ? (
-          <CareerSummaryScreen />
+      <main className="flex-1 w-full max-w-[1560px] mx-auto px-4 sm:px-6 py-5">
+        {viewerOpen && viewerPayload ? (
+          /* Pantalla dedicada de Transmisión & Telemetría del Partido */
+          <div ref={viewerRef} className="space-y-4">
+            <BroadcastViewer
+              externalSeries={viewerPayload.series}
+              externalLiveFinished={viewerLiveFinished}
+              externalLiveMapIdx={viewerLiveMapIdx}
+              externalLiveShown={viewerLiveShown}
+              externalRevealedMaps={viewerRevealedMaps}
+              externalActiveTab={viewerActiveTab}
+              externalIsAutoPlaying={viewerAutoPlaying}
+              externalContextLabel={viewerPayload.label}
+              onExternalSelectTab={selectViewerTab}
+              onExternalStepRound={stepViewerRound}
+              onExternalToggleAutoPlay={toggleViewerAutoPlay}
+              onExternalClose={closeViewer}
+              showShareBar
+            />
+          </div>
         ) : (
-          club && (
-            <>
-              <div className="mgr-header-bar">
-                <div className="mgr-brand-left">
-                  <TeamLogo teamName={M.userTeam} className="h-11 w-11" />
-                  <div>
-                    <div className="mgr-eyebrow">
-                      <span>
-                        VCT Manager · T{M.season} · Sem {String(M.week).padStart(2, "0")}/33 ·{" "}
-                        {getWeekPhaseName(M.week)}
-                      </span>
+          /* Consola principal del Modo Manager */
+          <section aria-label="Modo Manager VCT 2027" className="space-y-4">
+            {!M ? (
+              <ClubSelectScreen onTriggerImport={triggerImport} />
+            ) : M.ended ? (
+              <CareerSummaryScreen />
+            ) : (
+              club && (
+                <>
+                  <div className="mgr-header-bar">
+                    <div className="mgr-brand-left">
+                      <TeamLogo teamName={M.userTeam} className="h-11 w-11" />
+                      <div>
+                        <div className="mgr-eyebrow">
+                          <span>
+                            VCT Manager · T{M.season} · Sem {String(M.week).padStart(2, "0")}/33 ·{" "}
+                            {getWeekPhaseName(M.week)}
+                          </span>
+                        </div>
+                        <h2 className="mgr-club-headline" style={{ color: club.color }}>
+                          {M.userTeam}
+                        </h2>
+                      </div>
                     </div>
-                    <h2 className="mgr-club-headline" style={{ color: club.color }}>
-                      {M.userTeam}
-                    </h2>
+
+                    <div className="mgr-header-kpis mono">
+                      <div className="mgr-kpi-strip">
+                        <div className="mgr-kpi-box">
+                          <small>OVR</small>
+                          <b>{ovr}</b>
+                        </div>
+                        <div className="mgr-kpi-box">
+                          <small>PRESUPUESTO</small>
+                          <b className={club.budget >= 0 ? "kd-pos" : "kd-neg"}>
+                            {fmtMoney(club.budget)}
+                          </b>
+                        </div>
+                        <div className="mgr-kpi-box">
+                          <small>DIRECTIVA{M.graceWeeks > 0 ? ` · G:${M.graceWeeks}S` : ""}</small>
+                          <b
+                            className={
+                              M.boardConfidence >= 35
+                                ? "kd-pos"
+                                : M.boardConfidence <= 0
+                                  ? "kd-neg"
+                                  : ""
+                            }
+                          >
+                            {M.boardConfidence > 0 ? "+" : ""}
+                            {M.boardConfidence}
+                          </b>
+                        </div>
+                        <div className="mgr-kpi-box">
+                          <small>REP</small>
+                          <b style={{ color: "var(--vct-cyan)" }}>{rep}</b>
+                        </div>
+                        <div className="mgr-kpi-box">
+                          <small>SAVE</small>
+                          <b className="kd-pos">{M.lastSavedAt || "AUTO"}</b>
+                        </div>
+                      </div>
+
+                      <div className="btn-group">
+                        <button
+                          type="button"
+                          className="t-btn-sm mono t-btn-live"
+                          onClick={() => {
+                            exportSave();
+                            notify("Partida exportada en formato JSON v3.", "success");
+                          }}
+                        >
+                          Exportar .json
+                        </button>
+                        <button type="button" className="t-btn-sm mono" onClick={triggerImport}>
+                          Importar .json
+                        </button>
+                        <button
+                          type="button"
+                          className="t-btn-sm mono mgr-end-btn"
+                          onClick={endCareer}
+                        >
+                          Terminar
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                <div className="mgr-header-kpis mono">
-                  <div className="mgr-kpi-strip">
-                    <div className="mgr-kpi-box">
-                      <small>OVR</small>
-                      <b>{ovr}</b>
+                  {!M.fired && !M.pendingBoardMeeting && (
+                    <div className="series-tabs">
+                      {tabs.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          className={`series-tab ${activeTab === t.id ? "active" : ""}`}
+                          onClick={() => setActiveTab(t.id)}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
                     </div>
-                    <div className="mgr-kpi-box">
-                      <small>PRESUPUESTO</small>
-                      <b className={club.budget >= 0 ? "kd-pos" : "kd-neg"}>
-                        {fmtMoney(club.budget)}
-                      </b>
-                    </div>
-                    <div className="mgr-kpi-box">
-                      <small>DIRECTIVA{M.graceWeeks > 0 ? ` · G:${M.graceWeeks}S` : ""}</small>
-                      <b
-                        className={
-                          M.boardConfidence >= 35
-                            ? "kd-pos"
-                            : M.boardConfidence <= 0
-                              ? "kd-neg"
-                              : ""
-                        }
-                      >
-                        {M.boardConfidence > 0 ? "+" : ""}
-                        {M.boardConfidence}
-                      </b>
-                    </div>
-                    <div className="mgr-kpi-box">
-                      <small>REP</small>
-                      <b style={{ color: "var(--vct-cyan)" }}>{rep}</b>
-                    </div>
-                    <div className="mgr-kpi-box">
-                      <small>SAVE</small>
-                      <b className="kd-pos">{M.lastSavedAt || "AUTO"}</b>
-                    </div>
-                  </div>
+                  )}
 
-                  <div className="btn-group">
-                    <button
-                      type="button"
-                      className="t-btn-sm mono t-btn-live"
-                      onClick={() => {
-                        exportSave();
-                        notify("Partida exportada en formato JSON v3.", "success");
-                      }}
-                    >
-                      Exportar .json
-                    </button>
-                    <button type="button" className="t-btn-sm mono" onClick={triggerImport}>
-                      Importar .json
-                    </button>
-                    <button type="button" className="t-btn-sm mono mgr-end-btn" onClick={endCareer}>
-                      Terminar
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {!M.fired && !M.pendingBoardMeeting && (
-                <div className="series-tabs">
-                  {tabs.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`series-tab ${activeTab === t.id ? "active" : ""}`}
-                      onClick={() => setActiveTab(t.id)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <NegotiationDrawer />
-              {renderActiveTab()}
-            </>
-          )
+                  <NegotiationDrawer />
+                  {renderActiveTab()}
+                </>
+              )
+            )}
+          </section>
         )}
-      </section>
+      </main>
     </div>
   );
 }
