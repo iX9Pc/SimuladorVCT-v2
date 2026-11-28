@@ -682,16 +682,20 @@ export const RECESS_ACTIVITIES: Array<{
 
 export interface InvestmentConfig {
   key: LegendInvestmentKey;
+  category: "competitive" | "lifestyle";
   title: string;
   subtitle: string;
   costs: [number, number, number];
   levelLabels: [string, string, string];
   effectPerLevel: string;
+  immediateBonusText?: string;
 }
 
 export const PERSONAL_INVESTMENTS: InvestmentConfig[] = [
+  // Staff & Rendimiento Competitivo
   {
     key: "setup",
+    category: "competitive",
     title: "Setup & Periféricos Pro",
     subtitle: "Monitor 540Hz, ratón custom y estación competitiva calibrada.",
     costs: [8500, 22000, 48000],
@@ -700,6 +704,7 @@ export const PERSONAL_INVESTMENTS: InvestmentConfig[] = [
   },
   {
     key: "privateCoach",
+    category: "competitive",
     title: "Coach Privado 1-a-1",
     subtitle: "Analista individual que revisa tus POVs y acelera tu pool de agentes.",
     costs: [12000, 28000, 60000],
@@ -708,19 +713,61 @@ export const PERSONAL_INVESTMENTS: InvestmentConfig[] = [
   },
   {
     key: "psychologist",
-    title: "Psicólogo Deportivo & Salud",
-    subtitle: "Rutinas de sueño, foco en LAN y manejo del estrés tras derrotas.",
+    category: "competitive",
+    title: "Psicólogo Deportivo",
+    subtitle: "Control emocional en LAN, temple bajo presión y manejo del estrés tras derrotas.",
     costs: [9000, 24000, 52000],
-    levelLabels: ["Fisioterapia", "Psicólogo Deportivo", "Equipo Rendimiento Total"],
-    effectPerLevel: "-20% fatiga acumulada y amortigua caídas de moral tras derrotas"
+    levelLabels: ["Sesiones de Foco", "Psicólogo Deportivo", "Rendimiento Mental Élite"],
+    effectPerLevel: "Amortigua caídas de moral tras derrotas y -15% desgaste mental por nivel",
+    immediateBonusText: "+1 Confianza (CNF) al subir a Nv.3"
+  },
+  {
+    key: "physiotherapist",
+    category: "competitive",
+    title: "Fisioterapeuta Deportivo",
+    subtitle: "Cuidado de muñeca, postura, reflejos y recuperación física entre giras LAN.",
+    costs: [10500, 25000, 54000],
+    levelLabels: ["Masajista Deportivo", "Fisioterapeuta Pro", "Clínica de Recuperación"],
+    effectPerLevel: "-18% fatiga en partidos/entrenamientos, -4 Fatiga pasiva/paso y +1 CNS en partido"
+  },
+  {
+    key: "mediaAdvisor",
+    category: "competitive",
+    title: "Asesor de Media & Entrevistas",
+    subtitle: "Preparación ante cámaras, discurso en entrevistas MVP y gestión de imagen VCT.",
+    costs: [9500, 24000, 52000],
+    levelLabels: ["Media Trainer", "Asesor PR & Escenario", "Director de Comunicaciones"],
+    effectPerLevel: "Consejos en Entrevistas MVP, +35% impacto PR y respuesta Élite desde Nv.2"
   },
   {
     key: "brandAgent",
+    category: "competitive",
     title: "Agente de Marca & Redes",
     subtitle: "Representación contractual, sponsors personales y crecimiento de audiencia.",
     costs: [10000, 26000, 55000],
     levelLabels: ["Editor & Clips", "Agente Contractual", "Agencia Global Esports"],
     effectPerLevel: "+$1,800/fase por sponsors, +Hype pasivo y +12% mejores salarios Partner"
+  },
+  // Patrimonio Personal & Estilo de Vida
+  {
+    key: "residence",
+    category: "lifestyle",
+    title: "Vivienda & Casa Propia",
+    subtitle: "Estabilidad personal, privacidad para entrenar y respaldo fuera del servidor.",
+    costs: [35000, 95000, 220000],
+    levelLabels: ["Departamento Moderno", "Casa Propia", "Mansión / Villa Privada"],
+    effectPerLevel: "+2 Confianza (CNF) permanente por nivel, +2 Moral/paso y estatus de estrella",
+    immediateBonusText: "+2 Confianza (CNF) permanente +8 Moral al comprar cada nivel"
+  },
+  {
+    key: "lifestyle",
+    category: "lifestyle",
+    title: "Estilo de Vida & Bienestar",
+    subtitle: "Movilidad privada, chef nutricional y centro de entrenamiento propio.",
+    costs: [18000, 46000, 110000],
+    levelLabels: ["Auto Deportivo", "Chef Nutricional Privado", "Gimnasio & Spa Privado"],
+    effectPerLevel: "+2 Hype y -2 Fatiga/paso, +1 CNF efectivo en partido y gran salto de imagen",
+    immediateBonusText: "+6 Hype +5 Reputación +6 Moral al adquirir cada nivel"
   }
 ];
 
@@ -822,7 +869,7 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
     id: "stream_delay_oq",
     tag: "STREAMING",
     title: "Stream de Open Qualifier y Regla de Delay",
-    body: "Tus seguidores quieren que transmitas tus partidas oficiales en vivo. El reglamento VCT 2027 exige mínimo 2 minutos de retraso y concentración total.",
+    body: "Tus seguidores quieren que transmitas tus partidas oficiales en vivo. El reglamento VCT exige mínimo 2 minutos de retraso y concentración total.",
     options: [
       {
         id: "stream_safe",
@@ -838,6 +885,14 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
         effectHint: "+7 Confianza Coach · +4 Moral",
         coachTrust: 7,
         morale: 4
+      },
+      {
+        id: "watchparty_after",
+        label: "Prometer VOD review en vivo después de la serie",
+        effectHint: "+5 Hype · +3 Reputación · +3 Confianza Coach",
+        hype: 5,
+        reputation: 3,
+        coachTrust: 3
       }
     ]
   },
@@ -845,7 +900,7 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
     id: "sponsor_energy_drink",
     tag: "MARCA PERSONAL",
     title: "Oferta de Patrocinio Personal",
-    body: "Una marca de periféricos quiere un comercial corto antes de tu próxima serie oficial. Te quitaría una tarde entera de scrims.",
+    body: "Una marca de periféricos quiere grabar un comercial corto antes de tu próxima serie oficial. Te quitaría una tarde entera de scrims.",
     options: [
       {
         id: "take_deal",
@@ -862,6 +917,14 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
         effectHint: "+6 Confianza Coach · +1 SP",
         coachTrust: 6,
         sp: 1
+      },
+      {
+        id: "negotiate_weekend",
+        label: "Negociar grabación en tu día libre",
+        effectHint: "+$3,400 Patrimonio · +3 Reputación · +7 Fatiga",
+        balance: 3400,
+        reputation: 3,
+        fatigue: 7
       }
     ]
   },
@@ -873,7 +936,7 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
     options: [
       {
         id: "trash_talk",
-        label: "Responder con confianza y aceptar el reto en LAN",
+        label: "Responder con picante y aceptar el reto en LAN",
         effectHint: "+11 Hype · +4 Moral · -3 Confianza Coach",
         hype: 11,
         morale: 4,
@@ -885,6 +948,14 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
         effectHint: "+6 Confianza Coach · +4 Reputación",
         coachTrust: 6,
         reputation: 4
+      },
+      {
+        id: "funny_meme",
+        label: "Bajar la tensión con humor elegante en redes",
+        effectHint: "+7 Hype · +5 Reputación · +2 Moral",
+        hype: 7,
+        reputation: 5,
+        morale: 2
       }
     ]
   },
@@ -908,6 +979,14 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
         effectHint: "-12 Fatiga · +5 Moral",
         fatigue: -12,
         morale: 5
+      },
+      {
+        id: "focused_hour",
+        label: "Resumen puntual de 45 min y a descansar",
+        effectHint: "+1 SP · +3 Confianza Coach · -4 Fatiga",
+        sp: 1,
+        coachTrust: 3,
+        fatigue: -4
       }
     ]
   },
@@ -932,6 +1011,171 @@ export const LEGEND_DILEMMAS: LegendDilemma[] = [
         hype: 6,
         morale: 4,
         coachTrust: -6
+      },
+      {
+        id: "hybrid_plan",
+        label: "Proponer flex solo en mapas defensivos",
+        effectHint: "+5 Confianza Coach · +1 SP · +3 Moral",
+        coachTrust: 5,
+        sp: 1,
+        morale: 3
+      }
+    ]
+  },
+  {
+    id: "charity_showmatch",
+    tag: "COMUNIDAD",
+    title: "Invitación a Showmatch Benéfico",
+    body: "Varios creadores grandes te invitan a un torneo benéfico retransmitido ante 80,000 espectadores la noche previa al cierre de semana.",
+    options: [
+      {
+        id: "play_charity",
+        label: "Participar y lucirte para la comunidad",
+        effectHint: "+10 Hype · +7 Reputación · +7 Fatiga",
+        hype: 10,
+        reputation: 7,
+        fatigue: 7
+      },
+      {
+        id: "donate_focus",
+        label: "Donar $2,500 a la causa y seguir entrenando",
+        effectHint: "-$2,500 · +9 Reputación · +5 Confianza Coach · +1 SP",
+        balance: -2500,
+        reputation: 9,
+        coachTrust: 5,
+        sp: 1
+      },
+      {
+        id: "decline_quiet",
+        label: "Declinar cortésmente por calendario",
+        effectHint: "-8 Fatiga · +4 Confianza Coach",
+        fatigue: -8,
+        coachTrust: 4
+      }
+    ]
+  },
+  {
+    id: "scrim_leak_incident",
+    tag: "PRENSA",
+    title: "Filtración de Scrim en Redes",
+    body: "Se filtró una captura de un scrim donde tu equipo probaba un setup experimental y perdió 4-13. La prensa pide tu reacción.",
+    options: [
+      {
+        id: "own_it",
+        label: "Aceptarlo con calma: 'Los scrims son para probar cosas'",
+        effectHint: "+6 Reputación · +5 Confianza Coach · +3 Moral",
+        reputation: 6,
+        coachTrust: 5,
+        morale: 3
+      },
+      {
+        id: "fire_back",
+        label: "Criticar públicamente al rival que filtró la captura",
+        effectHint: "+10 Hype · -4 Reputación · +2 Moral",
+        hype: 10,
+        reputation: -4,
+        morale: 2
+      },
+      {
+        id: "double_scrim",
+        label: "No comentar nada y pedir un bloque extra de práctica",
+        effectHint: "+2 SP · +6 Confianza Coach · +9 Fatiga",
+        sp: 2,
+        coachTrust: 6,
+        fatigue: 9
+      }
+    ]
+  },
+  {
+    id: "teammate_slump",
+    tag: "QUÍMICA",
+    title: "Compañero en Mala Racha",
+    body: "Uno de tus titulares atraviesa un bajón de confianza tras dos mapas duros y duda si ceder espacio en las ejecuciones.",
+    options: [
+      {
+        id: "duo_ranked",
+        label: "Hacer dúo de Ranked y repasar combos juntos",
+        effectHint: "+8 Moral · +7 Confianza Coach · +6 Fatiga",
+        morale: 8,
+        coachTrust: 7,
+        fatigue: 6
+      },
+      {
+        id: "carry_burden",
+        label: "Asumir más duelos de apertura para quitarle presión",
+        effectHint: "+6 Hype · +1 SP · +5 Fatiga",
+        hype: 6,
+        sp: 1,
+        fatigue: 5
+      },
+      {
+        id: "coach_handle",
+        label: "Dejar que el cuerpo técnico gestione el vestuario",
+        effectHint: "-6 Fatiga · +2 Reputación",
+        fatigue: -6,
+        reputation: 2
+      }
+    ]
+  },
+  {
+    id: "podcast_invite",
+    tag: "MEDIOS",
+    title: "Podcast Táctico de Analistas VCT",
+    body: "El podcast más escuchado de la escena te invita a hablar 1 hora sobre el meta actual y los favoritos al título.",
+    options: [
+      {
+        id: "bold_takes",
+        label: "Ir y soltar predicciones picantes sobre tus rivales",
+        effectHint: "+12 Hype · +$2,000 aparición · +3 Fatiga",
+        hype: 12,
+        balance: 2000,
+        fatigue: 3
+      },
+      {
+        id: "deep_analysis",
+        label: "Dar una clase táctica elegante sobre el meta",
+        effectHint: "+8 Reputación · +5 Confianza Coach · +1 SP",
+        reputation: 8,
+        coachTrust: 5,
+        sp: 1
+      },
+      {
+        id: "skip_podcast",
+        label: "Agradecer y usar la tarde para descansar",
+        effectHint: "-10 Fatiga · +4 Moral",
+        fatigue: -10,
+        morale: 4
+      }
+    ]
+  },
+  {
+    id: "aim_bootcamp_invite",
+    tag: "ENTRENAMIENTO",
+    title: "Sesión Privada con Leyenda Retirada",
+    body: "Un ex campeón internacional ofrece entrenarte 1-a-1 en micro-posicionamiento y lecturas de clutch durante el fin de semana.",
+    options: [
+      {
+        id: "pay_session",
+        label: "Pagar la sesión privada ($3,000) y absorber todo",
+        effectHint: "-$3,000 · +3 SP · +4 Reputación · +8 Fatiga",
+        balance: -3000,
+        sp: 3,
+        reputation: 4,
+        fatigue: 8
+      },
+      {
+        id: "short_talk",
+        label: "Pedir solo una charla gratuita de consejos LAN",
+        effectHint: "+1 SP · +5 Moral",
+        sp: 1,
+        morale: 5
+      },
+      {
+        id: "trust_routine",
+        label: "Mantener tu rutina actual sin cambios bruscos",
+        effectHint: "-6 Fatiga · +4 Confianza Coach",
+        fatigue: -6,
+        coachTrust: 4
       }
     ]
   }
@@ -991,6 +1235,21 @@ export const LEGEND_ACHIEVEMENTS_CATALOG: Array<{
     id: "hush_master",
     title: "Especialista Hush",
     desc: "Domina a Hush al 100% en tu pool personal."
+  },
+  {
+    id: "real_estate_owner",
+    title: "Patrimonio Consolidado",
+    desc: "Compra tu propia Vivienda / Casa Propia con las ganancias de tu carrera."
+  },
+  {
+    id: "media_darling",
+    title: "Voz del Escenario",
+    desc: "Completa 3 entrevistas post-partido como MVP de la serie."
+  },
+  {
+    id: "season_mvp_award",
+    title: "Jugador del Año VCT",
+    desc: "Gana un premio individual en la Gala de Fin de Temporada VCT."
   }
 ];
 

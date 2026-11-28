@@ -2,7 +2,9 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  Crown,
   FastForward,
+  Home,
   Play,
   Plus,
   ShoppingBag,
@@ -62,6 +64,7 @@ export function WeekTab() {
   const executeRecessActivity = useLegendStore((s) => s.executeRecessActivity);
   const resolveDilemma = useLegendStore((s) => s.resolveDilemma);
   const startNextSeason = useLegendStore((s) => s.startNextSeason);
+  const openSeasonRecap = useLegendStore((s) => s.openSeasonRecap);
   const setActiveTab = useLegendStore((s) => s.setActiveTab);
 
   if (!career) return null;
@@ -143,7 +146,7 @@ export function WeekTab() {
             <span className="font-mono text-[11px] text-ink-muted">Decisión pendiente</span>
           </div>
           <p className="text-sm text-ink-secondary">{pendingDilemma.body}</p>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {pendingDilemma.options.map((opt) => (
               <button
                 key={opt.id}
@@ -177,6 +180,16 @@ export function WeekTab() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {(career.seasonRecaps || []).some((r) => r.season === career.season) && (
+                <button
+                  type="button"
+                  onClick={() => openSeasonRecap(career.season)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-warn/50 bg-warn/10 px-4 py-2.5 text-xs font-semibold text-warn hover:bg-warn/20 transition-colors cursor-pointer"
+                >
+                  <Crown className="h-3.5 w-3.5" />
+                  <span>Gala & Premios T{career.season}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab("offers")}
@@ -874,18 +887,18 @@ export function ProfileTab() {
         </div>
       </div>
 
-      {/* Personal Career Investments (Real Economy Impact) */}
-      <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
+      {/* Personal Career & Lifestyle Investments (Real Economy Impact) */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-6">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
           <div className="flex items-center gap-2">
             <ShoppingBag className="h-4 w-4 text-warn" />
             <div>
               <h2 className="font-display-vct text-2xl font-bold text-ink">
-                Inversiones Personales de Carrera
+                Inversiones de Carrera & Patrimonio Personal
               </h2>
               <p className="text-xs text-ink-secondary">
-                Invierte tu patrimonio real para acelerar XP, SP, recuperación mental y mejores
-                contratos Partner.
+                Contrata staff competitivo (fisioterapeuta, asesor de media, coach) y compra bienes
+                personales que elevan tu Confianza, Moral e imagen VCT.
               </p>
             </div>
           </div>
@@ -897,63 +910,147 @@ export function ProfileTab() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {PERSONAL_INVESTMENTS.map((inv) => {
-            const curLvl = player.investments[inv.key] || 0;
-            const isMax = curLvl >= 3;
-            const nextCost = isMax ? 0 : inv.costs[curLvl];
-            const canBuy = !isMax && player.balance >= nextCost;
+        {/* Category 1: Competitive Staff & Performance */}
+        <div className="space-y-3">
+          <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-cyan-tac">
+            Staff & Rendimiento Competitivo
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {PERSONAL_INVESTMENTS.filter((i) => i.category === "competitive").map((inv) => {
+              const curLvl = player.investments[inv.key] || 0;
+              const isMax = curLvl >= 3;
+              const nextCost = isMax ? 0 : inv.costs[curLvl];
+              const canBuy = !isMax && player.balance >= nextCost;
 
-            return (
-              <div
-                key={inv.key}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-line bg-canvas p-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between font-mono text-[11px]">
-                    <span className="text-ink-muted">Nivel {curLvl}/3</span>
-                    <span className="text-cyan-tac font-semibold">
-                      {curLvl > 0 ? inv.levelLabels[curLvl - 1] : "Sin mejora"}
-                    </span>
+              return (
+                <div
+                  key={inv.key}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-line bg-canvas p-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between font-mono text-[11px]">
+                      <span className="text-ink-muted">Nivel {curLvl}/3</span>
+                      <span className="text-cyan-tac font-semibold">
+                        {curLvl > 0 ? inv.levelLabels[curLvl - 1] : "Sin contratar"}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-ink">{inv.title}</div>
+                    <p className="text-xs text-ink-secondary leading-relaxed">{inv.subtitle}</p>
+                    <div className="grid grid-cols-3 gap-1 pt-1">
+                      {[1, 2, 3].map((step) => (
+                        <div
+                          key={step}
+                          className={`h-1.5 rounded-full ${
+                            curLvl >= step ? "bg-cyan-tac" : "bg-surface"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="font-mono text-[11px] text-ink-muted leading-snug">
+                      {inv.effectPerLevel}
+                    </p>
+                    {inv.immediateBonusText && (
+                      <p className="font-mono text-[10.5px] text-win">{inv.immediateBonusText}</p>
+                    )}
                   </div>
-                  <div className="text-sm font-semibold text-ink">{inv.title}</div>
-                  <p className="text-xs text-ink-secondary leading-relaxed">{inv.subtitle}</p>
-                  <div className="grid grid-cols-3 gap-1 pt-1">
-                    {[1, 2, 3].map((step) => (
-                      <div
-                        key={step}
-                        className={`h-1.5 rounded-full ${
-                          curLvl >= step ? "bg-cyan-tac" : "bg-surface"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <p className="font-mono text-[11px] text-ink-muted leading-snug">
-                    {inv.effectPerLevel}
-                  </p>
+
+                  {isMax ? (
+                    <div className="flex items-center justify-center gap-1.5 rounded-md bg-win/10 py-2 font-mono text-xs font-semibold text-win">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Nivel Máximo</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canBuy}
+                      onClick={() => buyInvestment(inv.key)}
+                      className="flex w-full items-center justify-between rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-xs font-semibold text-ink hover:border-vct hover:bg-elevated disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate mr-2">
+                        Nv.{curLvl + 1} · {inv.levelLabels[curLvl]}
+                      </span>
+                      <span className={canBuy ? "text-win shrink-0" : "text-ink-muted shrink-0"}>
+                        {fmtMoney(nextCost)}
+                      </span>
+                    </button>
+                  )}
                 </div>
+              );
+            })}
+          </div>
+        </div>
 
-                {isMax ? (
-                  <div className="flex items-center justify-center gap-1.5 rounded-md bg-win/10 py-2 font-mono text-xs font-semibold text-win">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Nivel Máximo</span>
+        {/* Category 2: Personal Assets & Lifestyle */}
+        <div className="space-y-3 border-t border-line pt-4">
+          <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-warn">
+            <Home className="h-3.5 w-3.5" />
+            <span>Patrimonio Personal & Estilo de Vida</span>
+          </div>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {PERSONAL_INVESTMENTS.filter((i) => i.category === "lifestyle").map((inv) => {
+              const curLvl = player.investments[inv.key] || 0;
+              const isMax = curLvl >= 3;
+              const nextCost = isMax ? 0 : inv.costs[curLvl];
+              const canBuy = !isMax && player.balance >= nextCost;
+
+              return (
+                <div
+                  key={inv.key}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-warn/35 bg-canvas p-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between font-mono text-[11px]">
+                      <span className="text-ink-muted">Nivel {curLvl}/3</span>
+                      <span className="text-warn font-semibold">
+                        {curLvl > 0 ? inv.levelLabels[curLvl - 1] : "Sin propiedad"}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-ink">{inv.title}</div>
+                    <p className="text-xs text-ink-secondary leading-relaxed">{inv.subtitle}</p>
+                    <div className="grid grid-cols-3 gap-1 pt-1">
+                      {[1, 2, 3].map((step) => (
+                        <div
+                          key={step}
+                          className={`h-1.5 rounded-full ${
+                            curLvl >= step ? "bg-warn" : "bg-surface"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="font-mono text-[11px] text-ink-muted leading-snug">
+                      {inv.effectPerLevel}
+                    </p>
+                    {inv.immediateBonusText && (
+                      <p className="font-mono text-[10.5px] font-semibold text-win">
+                        {inv.immediateBonusText}
+                      </p>
+                    )}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!canBuy}
-                    onClick={() => buyInvestment(inv.key)}
-                    className="flex w-full items-center justify-between rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-xs font-semibold text-ink hover:border-vct hover:bg-elevated disabled:opacity-40 transition-colors cursor-pointer"
-                  >
-                    <span>Nv.{curLvl + 1}</span>
-                    <span className={canBuy ? "text-win" : "text-ink-muted"}>
-                      {fmtMoney(nextCost)}
-                    </span>
-                  </button>
-                )}
-              </div>
-            );
-          })}
+
+                  {isMax ? (
+                    <div className="flex items-center justify-center gap-1.5 rounded-md bg-win/10 py-2 font-mono text-xs font-semibold text-win">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Patrimonio Máximo</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canBuy}
+                      onClick={() => buyInvestment(inv.key)}
+                      className="flex w-full items-center justify-between rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-xs font-semibold text-ink hover:border-warn hover:bg-elevated disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate mr-2">
+                        Comprar: {inv.levelLabels[curLvl]}
+                      </span>
+                      <span className={canBuy ? "text-win shrink-0" : "text-ink-muted shrink-0"}>
+                        {fmtMoney(nextCost)}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 

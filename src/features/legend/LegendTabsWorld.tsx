@@ -2,6 +2,7 @@ import {
   Award,
   Briefcase,
   CheckCircle2,
+  Crown,
   Lock,
   MapPin,
   Search,
@@ -594,6 +595,7 @@ export function LegendNewsTab() {
 
 export function LegacyTab() {
   const career = useLegendStore((s) => s.career);
+  const openSeasonRecap = useLegendStore((s) => s.openSeasonRecap);
 
   if (!career) return null;
   const p = career.player;
@@ -601,6 +603,7 @@ export function LegacyTab() {
   const avgRating = p.careerMaps > 0 ? (p.careerRatingSum / p.careerMaps).toFixed(2) : "—";
   const avgAcs = p.careerMaps > 0 ? Math.round(p.careerAcsSum / p.careerMaps) : 0;
   const kd = p.careerMaps > 0 ? (p.careerKills / Math.max(1, p.careerDeaths)).toFixed(2) : "—";
+  const recaps = career.seasonRecaps || [];
 
   return (
     <div className="space-y-6">
@@ -721,14 +724,20 @@ export function LegacyTab() {
       {/* Season History + Personal Finance Ledger */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-7 rounded-lg border border-line bg-surface overflow-hidden">
-          <div className="border-b border-line px-4 py-3">
+          <div className="border-b border-line px-4 py-3 flex items-center justify-between gap-2">
             <h3 className="font-display-vct text-lg font-bold text-ink">
-              Historial por Temporada
+              Historial & Galas por Temporada
             </h3>
+            {recaps.length > 0 && (
+              <span className="font-mono text-[11px] text-warn font-semibold">
+                {recaps.reduce((s, r) => s + r.userWonAwards.length, 0)} Premios Anuales
+              </span>
+            )}
           </div>
           {career.seasonHistory.length === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-ink-muted">
-              Al finalizar tu primera temporada (T{career.season}) aparecerá aquí tu registro anual.
+              Al finalizar tu primera temporada (T{career.season}) aparecerá aquí tu registro anual
+              junto a los ganadores y premios individuales del año.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -741,19 +750,37 @@ export function LegacyTab() {
                     <th className="px-2 py-2 text-right font-medium">R2.0</th>
                     <th className="px-2 py-2 text-right font-medium">ACS</th>
                     <th className="px-3 py-2 text-left font-medium">Mejor Fase</th>
+                    <th className="px-3 py-2 text-right font-medium">Gala</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line font-mono tabular-nums">
-                  {career.seasonHistory.map((s) => (
-                    <tr key={s.season}>
-                      <td className="px-3 py-2 text-ink font-semibold">{s.season}</td>
-                      <td className="px-3 py-2 font-sans text-ink">{s.clubName}</td>
-                      <td className="px-2 py-2 text-right text-ink">{s.ovrEnd}</td>
-                      <td className="px-2 py-2 text-right text-win">{s.avgRating.toFixed(2)}</td>
-                      <td className="px-2 py-2 text-right text-ink-secondary">{s.avgAcs}</td>
-                      <td className="px-3 py-2 font-sans text-ink-secondary">{s.bestPhase}</td>
-                    </tr>
-                  ))}
+                  {career.seasonHistory.map((s) => {
+                    const recap = recaps.find((r) => r.season === s.season);
+                    return (
+                      <tr key={s.season}>
+                        <td className="px-3 py-2 text-ink font-semibold">{s.season}</td>
+                        <td className="px-3 py-2 font-sans text-ink">{s.clubName}</td>
+                        <td className="px-2 py-2 text-right text-ink">{s.ovrEnd}</td>
+                        <td className="px-2 py-2 text-right text-win">{s.avgRating.toFixed(2)}</td>
+                        <td className="px-2 py-2 text-right text-ink-secondary">{s.avgAcs}</td>
+                        <td className="px-3 py-2 font-sans text-ink-secondary">{s.bestPhase}</td>
+                        <td className="px-3 py-2 text-right">
+                          {recap ? (
+                            <button
+                              type="button"
+                              onClick={() => openSeasonRecap(s.season)}
+                              className="inline-flex items-center gap-1 rounded border border-warn/45 bg-warn/10 px-2 py-1 text-[10.5px] font-semibold text-warn hover:bg-warn/20 transition-colors whitespace-nowrap cursor-pointer"
+                            >
+                              <Crown className="h-3 w-3" />
+                              <span>Ver Gala</span>
+                            </button>
+                          ) : (
+                            <span className="text-ink-muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

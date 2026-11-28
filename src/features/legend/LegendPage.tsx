@@ -20,8 +20,10 @@ import { SUBREGIONS } from "./constants.ts";
 import { LegendCreator } from "./LegendCreator.tsx";
 import {
   LegendDecisionPanel,
+  LegendMvpInterviewModal,
   LegendRetiredScreen,
-  LegendSaveModal
+  LegendSaveModal,
+  LegendSeasonRecapModal
 } from "./LegendDecisionModal.tsx";
 import {
   buildPlayerRoleString,
@@ -44,6 +46,9 @@ export function LegendPage() {
   const setActiveTab = useLegendStore((s) => s.setActiveTab);
   const importSave = useLegendStore((s) => s.importSave);
   const retireCareer = useLegendStore((s) => s.retireCareer);
+  const answerMvpInterview = useLegendStore((s) => s.answerMvpInterview);
+  const dismissMvpInterview = useLegendStore((s) => s.dismissMvpInterview);
+  const dismissSeasonRecap = useLegendStore((s) => s.dismissSeasonRecap);
 
   const viewerOpen = useLegendStore((s) => s.viewerOpen);
   const viewerPayload = useLegendStore((s) => s.viewerPayload);
@@ -375,6 +380,32 @@ export function LegendPage() {
         onClose={() => setSaveModalOpen(false)}
         onTriggerFileImport={triggerImport}
       />
+
+      {!viewerOpen && career && !career.retired && career.pendingMvpInterview && (
+        <LegendMvpInterviewModal
+          prompt={career.pendingMvpInterview}
+          playerName={career.player.username}
+          clubName={career.club.name}
+          onAnswer={answerMvpInterview}
+          onSkip={dismissMvpInterview}
+        />
+      )}
+
+      {!viewerOpen &&
+        career &&
+        !career.retired &&
+        !career.pendingMvpInterview &&
+        career.pendingSeasonRecap && (
+          <LegendSeasonRecapModal
+            recap={career.pendingSeasonRecap}
+            playerName={career.player.username}
+            onClose={dismissSeasonRecap}
+            onGoOffers={() => {
+              dismissSeasonRecap();
+              setActiveTab("offers");
+            }}
+          />
+        )}
     </div>
   );
 }
