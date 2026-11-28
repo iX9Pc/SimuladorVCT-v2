@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- LOUD: iconic electric-green geometric triangular L-monolith -->
+  <path d="M32 6L58 54H6L32 6Z" fill="#0B160B" stroke="#11E811" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M32 16L48 47H16L32 16Z" fill="#11E811"/>
+  <path d="M32 25L40 42H24L32 25Z" fill="#0B160B"/>
+  <path d="M29 33H35L32 39L29 33Z" fill="#11E811"/>
+</svg>

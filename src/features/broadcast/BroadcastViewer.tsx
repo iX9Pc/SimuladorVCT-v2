@@ -398,25 +398,31 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           {/* Unboxed 7-step Veto Summary */}
           {veto?.steps?.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] text-ink-muted">
-              {veto.steps.map((st, idx) => (
-                <span key={`${st.mapName}-${idx}`} className="inline-flex items-center gap-1">
-                  <span
-                    className={
-                      st.type === "ban"
-                        ? "text-loss/80"
-                        : st.type === "decider"
-                          ? "text-warn"
-                          : "text-win"
-                    }
-                  >
-                    {st.type === "decider" ? "DEC" : st.type.toUpperCase()}
+              {veto.steps.map((st, idx) => {
+                const matchParen = st.actor.match(/\(([^)]+)\)/);
+                const actorName = matchParen ? matchParen[1] : st.actor;
+                const actorCode =
+                  teamMeta[actorName]?.code || actorName.slice(0, 3).toUpperCase();
+                return (
+                  <span key={`${st.mapName}-${idx}`} className="inline-flex items-center gap-1">
+                    <span
+                      className={
+                        st.type === "ban"
+                          ? "text-loss/80"
+                          : st.type === "decider"
+                            ? "text-warn"
+                            : "text-win"
+                      }
+                    >
+                      {st.type === "decider" ? "DEC" : st.type.toUpperCase()}
+                    </span>
+                    <span className="text-ink-secondary">{st.mapName}</span>
+                    {st.type !== "decider" && (
+                      <span className="opacity-65">({actorCode})</span>
+                    )}
                   </span>
-                  <span className="text-ink-secondary">{st.mapName}</span>
-                  {st.type !== "decider" && (
-                    <span className="opacity-65">({st.actor.slice(0, 3).toUpperCase()})</span>
-                  )}
-                </span>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

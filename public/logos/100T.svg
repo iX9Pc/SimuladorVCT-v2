@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- 100 Thieves: sharp crimson shield lockup with iconic diagonal geometric emblem -->
+  <path d="M8 12H56L50 48L32 58L14 48L8 12Z" fill="#E03A3E"/>
+  <path d="M13 17H51L46.5 45L32 53L17.5 45L13 17Z" fill="#111115"/>
+  <path d="M18 24H23V42H18V24Z" fill="#FFFFFF"/>
+  <path d="M26 24H37V42H26V24ZM30 28V38H33V28H30Z" fill="#FFFFFF" fill-rule="evenodd"/>
+  <path d="M39 24H50V28.5H46.5V42H42.5V28.5H39V24Z" fill="#E03A3E"/>
+  <path d="M16 44L48 20" stroke="#E03A3E" stroke-width="2.5" stroke-opacity="0.75"/>
+</svg>

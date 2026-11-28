@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Sentinels: iconic crimson geometric blade-shield & razor S -->
+  <path d="M12 10H52L46 21H24L20 27H49L41 54H12L18 43H37L40 36H12L12 10Z" fill="#CE0037"/>
+  <path d="M16 14H46L43 18H21L16 14Z" fill="#FFFFFF" fill-opacity="0.22"/>
+  <path d="M12 10L20 27H12V10Z" fill="#9E002A"/>
+  <path d="M49 27L41 54H35L43 27H49Z" fill="#9E002A"/>
+</svg>

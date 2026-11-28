@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Team Vitality: iconic golden sharp geometric hornet/bee shield emblem -->
+  <path d="M32 4L56 18V46L32 60L8 46V18L32 4Z" fill="#18160A" stroke="#F4C300" stroke-width="2.5"/>
+  <!-- Hornet wings -->
+  <path d="M12 22L28 28L18 36L12 22Z" fill="#F4C300"/>
+  <path d="M52 22L36 28L46 36L52 22Z" fill="#F4C300"/>
+  <!-- Hornet head & body -->
+  <path d="M32 12L38 20L32 26L26 20L32 12Z" fill="#F4C300"/>
+  <path d="M25 27H39L36.5 34H27.5L25 27Z" fill="#F4C300"/>
+  <path d="M27.5 37H36.5L34.5 43H29.5L27.5 37Z" fill="#F4C300"/>
+  <path d="M29.5 46H34.5L32 54L29.5 46Z" fill="#F4C300"/>
+  <path d="M28 19L31 21L29 22L28 19Z" fill="#18160A"/>
+  <path d="M36 19L33 21L35 22L36 19Z" fill="#18160A"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- NRG: bold tactical cyber-shield with electric orange slash and angular NRG glyph -->
+  <path d="M32 4L56 16V48L32 60L8 48V16L32 4Z" fill="#18181E" stroke="#FF5500" stroke-width="3"/>
+  <path d="M14 40V24H19.5L26 33.5V24H30.5V40H25.2L18.5 30.2V40H14Z" fill="#FFFFFF"/>
+  <path d="M33 24H43.5C46.5 24 48.2 25.7 48.2 28.4C48.2 30.6 47 32.1 45 32.6L49 40H43.8L40.4 33.2H37.5V40H33V24ZM37.5 27.6V30.1H42.3C43.3 30.1 43.9 29.6 43.9 28.8C43.9 28 43.3 27.6 42.3 27.6H37.5Z" fill="#FF5500"/>
+  <path d="M18 46H46L42 50H22L18 46Z" fill="#FF5500"/>
+</svg>
