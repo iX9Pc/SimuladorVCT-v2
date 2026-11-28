@@ -246,6 +246,7 @@ export function ManagerPage() {
               externalActiveTab={viewerActiveTab}
               externalIsAutoPlaying={viewerAutoPlaying}
               externalContextLabel={viewerPayload.label}
+              externalMatchMeta={viewerPayload.meta}
               externalTimeoutPrompt={viewerTimeoutPrompt}
               onExternalSelectTab={selectViewerTab}
               onExternalStepRound={stepViewerRound}

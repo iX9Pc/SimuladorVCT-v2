@@ -23,6 +23,10 @@ import type {
 } from "../core/index.ts";
 import { applyTeamColorsForPair, computeSeriesStats } from "../features/broadcast/stats.ts";
 import {
+  buildChallengeMatchMeta,
+  buildManagerMatchMeta
+} from "../features/broadcast/broadcastMeta.ts";
+import {
   COACH_COURSES,
   DIFFICULTY_CFG,
   FREE_AGENTS_SEED,
@@ -2552,12 +2556,26 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             mapsLine: m.mapsLine,
             fmt: m.fmt
           };
-          const cleanFmtSuffix = /\(bo\d\)/i.test(m.label) ? "" : ` (Bo${m.fmt})`;
+          const stageLeagueName = m.stage.startsWith("stage2")
+            ? M.schedule.stage2.leagueName
+            : M.schedule.stage1.leagueName;
+          const matchMeta = buildManagerMatchMeta({
+            stage: m.stage,
+            roundKey: m.roundKey,
+            label: m.label,
+            fmt: m.fmt,
+            leagueName: stageLeagueName,
+            season: M.season,
+            week: m.week,
+            userTeam: M.userTeam,
+            prizeMult: getDiffCfg(M).prizeMult
+          });
           userSeriesPlayed = {
             teamA: m.teamA,
             teamB: m.teamB,
             series: s,
-            label: `MODO MANAGER ${M.season} · ${m.label}${cleanFmtSuffix}`,
+            label: `${matchMeta.tournamentName}${matchMeta.phaseName ? ` · ${matchMeta.phaseName}` : ""} · ${matchMeta.formatLabel}`,
+            meta: matchMeta,
             matchId: m.id,
             interactiveLive: watchLive,
             userTeamIdx: userIdx
@@ -4141,12 +4159,20 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         pool
       );
 
+      const challengeMeta = buildChallengeMatchMeta({
+        challengeTitle: ch.title,
+        challengeGoal: ch.goldGoal,
+        fmt: ch.matchConfig.fmt,
+        userTeam: userName
+      });
+
       openPayloadInViewer(
         {
           teamA: userName,
           teamB: oppName,
           series,
-          label: `DESAFÍO VCT · ${ch.title}`,
+          label: `${challengeMeta.tournamentName} · ${challengeMeta.phaseName} · ${challengeMeta.formatLabel}`,
+          meta: challengeMeta,
           interactiveLive: true,
           userTeamIdx: 0,
           challengeId: ch.id

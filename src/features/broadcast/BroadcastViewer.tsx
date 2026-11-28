@@ -1,5 +1,5 @@
-import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, SkipForward } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, SkipForward, Trophy } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AxisName,
   HighlightEvent,
@@ -14,8 +14,11 @@ import { ShareBar } from "../social/ShareBar.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useMatchStore } from "../../stores/useMatchStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
+import { resolveBroadcastMeta } from "./broadcastMeta.ts";
+import type { BroadcastMatchMeta } from "./broadcastMeta.ts";
 import { CoachTimeoutPanel } from "./CoachTimeoutPanel.tsx";
 import { Radar2DCanvas } from "./Radar2DCanvas.tsx";
+import { SeriesVictoryModal } from "./SeriesVictoryModal.tsx";
 import { StorySummary } from "./StorySummary.tsx";
 import {
   computeSeriesStats,
@@ -34,6 +37,7 @@ export interface BroadcastViewerProps {
   externalRevealedMaps?: number;
   externalIsAutoPlaying?: boolean;
   externalContextLabel?: string | null;
+  externalMatchMeta?: BroadcastMatchMeta | null;
   externalTimeoutPrompt?: LiveTimeoutPrompt | null;
   onExternalChooseDirective?: (directive: TacticalDirective) => void;
   onExternalAutoDirective?: () => void;
@@ -283,10 +287,19 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
   const [selectedRound, setSelectedRound] = useState(1);
   const [expandedRound, setExpandedRound] = useState<number | null>(null);
+  const [showVictoryModal, setShowVictoryModal] = useState(false);
+
+  const prevSeriesRef = useRef<SeriesResult | null | undefined>(series);
+  const prevLiveFinishedRef = useRef<boolean>(liveFinished);
 
   const isSeriesView = activeTab === "SERIES";
   const activeMapIdx = isSeriesView ? 0 : typeof activeTab === "number" ? activeTab : 0;
   const activeMap: MatchResult | undefined = series?.maps[activeMapIdx];
+
+  const broadcastMeta = useMemo(() => {
+    if (!series) return null;
+    return resolveBroadcastMeta(contextLabel, series, props.externalMatchMeta);
+  }, [contextLabel, series, props.externalMatchMeta]);
 
   const shownRounds = useMemo(() => {
     if (!activeMap) return 0;
@@ -306,7 +319,22 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
     }
   }, [shownRounds, activeMapIdx, series]);
 
-  if (!series || !activeMap) return null;
+  // Auto-open Victory Modal right when the final round of a live series concludes
+  useEffect(() => {
+    const seriesChanged = prevSeriesRef.current !== series;
+    if (seriesChanged) {
+      prevSeriesRef.current = series;
+      prevLiveFinishedRef.current = liveFinished;
+      setShowVictoryModal(false);
+      return;
+    }
+    if (!prevLiveFinishedRef.current && liveFinished && series) {
+      setShowVictoryModal(true);
+    }
+    prevLiveFinishedRef.current = liveFinished;
+  }, [series, liveFinished]);
+
+  if (!series || !activeMap || !broadcastMeta) return null;
 
   const teamAName = activeMap.teams[0].name;
   const teamBName = activeMap.teams[1].name;
@@ -395,62 +423,113 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
   return (
     <div className="space-y-4">
-      {/* External Context Banner (Tournaments or Manager live viewer) */}
-      {(contextLabel || props.onExternalClose) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-strong bg-surface px-4 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-vct shrink-0" />
-            <span className="font-mono text-xs font-semibold uppercase tracking-wide text-ink truncate">
-              SERIE OFICIAL ·{" "}
-              {(contextLabel || "Transmisión Oficial").replace(
-                /(\(bo\d+\))\s*\1/gi,
-                "$1"
+      {/* Competition Identity & Broadcast Controls Header */}
+      {(contextLabel || props.onExternalClose || props.externalMatchMeta || liveFinished) && (
+        <div
+          className="overflow-hidden rounded-xl border bg-surface"
+          style={{
+            borderColor: broadcastMeta.isMajorStage
+              ? `color-mix(in srgb, ${broadcastMeta.accentColor} 42%, var(--line-strong))`
+              : "var(--line-strong)"
+          }}
+        >
+          <div
+            className="h-[2.5px] w-full"
+            style={{
+              background: broadcastMeta.accentSecondary
+                ? `linear-gradient(90deg, ${broadcastMeta.accentColor}, ${broadcastMeta.accentSecondary})`
+                : broadcastMeta.accentColor
+            }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {broadcastMeta.isMajorStage && (
+                <Trophy
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: broadcastMeta.accentColor }}
+                />
               )}
-            </span>
-          </div>
+              <span
+                className="font-display-vct text-base sm:text-lg font-bold uppercase tracking-[0.06em] leading-none whitespace-nowrap"
+                style={{ color: broadcastMeta.accentColor }}
+              >
+                {broadcastMeta.tournamentName}
+              </span>
+              {broadcastMeta.phaseName && (
+                <>
+                  <span className="text-ink-muted font-mono text-xs" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-mono text-xs font-semibold uppercase tracking-[0.08em] text-ink truncate">
+                    {broadcastMeta.phaseName}
+                  </span>
+                </>
+              )}
+              <span className="text-ink-muted font-mono text-xs" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-ink-secondary whitespace-nowrap">
+                {broadcastMeta.formatLabel}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {props.onExternalStepRound && (
-              <button
-                type="button"
-                disabled={Boolean(props.externalTimeoutPrompt)}
-                onClick={props.onExternalStepRound}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink hover:bg-canvas transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>+1 Ronda</span>
-              </button>
-            )}
-            {props.onExternalToggleAutoPlay && (
-              <button
-                type="button"
-                disabled={Boolean(props.externalTimeoutPrompt)}
-                onClick={props.onExternalToggleAutoPlay}
-                className="inline-flex items-center gap-1 rounded-md bg-vct px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {isAutoPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                <span>{isAutoPlaying ? "Pausar" : "Auto-Play"}</span>
-              </button>
-            )}
-            {props.onExternalClose ? (
-              <button
-                type="button"
-                onClick={props.onExternalClose}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Volver a mi Club</span>
-              </button>
-            ) : storeIsExternal ? (
-              <button
-                type="button"
-                onClick={() => setActiveSection("torneo")}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Volver al Torneo</span>
-              </button>
-            ) : null}
+            <div className="flex items-center gap-2 flex-wrap shrink-0">
+              {liveFinished && (
+                <button
+                  type="button"
+                  onClick={() => setShowVictoryModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 hover:bg-canvas"
+                  style={{
+                    borderColor: `color-mix(in srgb, ${broadcastMeta.accentColor} 50%, var(--line-strong))`,
+                    color: broadcastMeta.accentColor
+                  }}
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  <span>Pantalla de Victoria</span>
+                </button>
+              )}
+              {props.onExternalStepRound && !liveFinished && (
+                <button
+                  type="button"
+                  disabled={Boolean(props.externalTimeoutPrompt)}
+                  onClick={props.onExternalStepRound}
+                  className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink hover:bg-canvas transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  <span>+1 Ronda</span>
+                </button>
+              )}
+              {props.onExternalToggleAutoPlay && !liveFinished && (
+                <button
+                  type="button"
+                  disabled={Boolean(props.externalTimeoutPrompt)}
+                  onClick={props.onExternalToggleAutoPlay}
+                  className="inline-flex items-center gap-1 rounded-md bg-vct px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  {isAutoPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  <span>{isAutoPlaying ? "Pausar" : "Auto-Play"}</span>
+                </button>
+              )}
+              {props.onExternalClose ? (
+                <button
+                  type="button"
+                  onClick={props.onExternalClose}
+                  className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Volver a mi Club</span>
+                </button>
+              ) : storeIsExternal ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveSection("torneo")}
+                  className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Volver al Torneo</span>
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       )}
@@ -589,11 +668,22 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
       </div>
 
       {/* BROADCAST SCOREBOARD HUD */}
-      <section className="rounded-xl border border-line bg-surface overflow-hidden">
-        <div className="grid grid-cols-2 h-[2px]">
-          <div style={{ backgroundColor: "var(--team-a)" }} />
-          <div style={{ backgroundColor: "var(--team-b)" }} />
-        </div>
+      <section
+        className="rounded-xl border bg-surface overflow-hidden"
+        style={{
+          borderColor: broadcastMeta.isMajorStage
+            ? `color-mix(in srgb, ${broadcastMeta.accentColor} 35%, var(--line))`
+            : "var(--line)"
+        }}
+      >
+        <div
+          className="h-[3px] w-full"
+          style={{
+            background: broadcastMeta.accentSecondary
+              ? `linear-gradient(90deg, ${broadcastMeta.accentColor}, ${broadcastMeta.accentSecondary})`
+              : broadcastMeta.accentColor
+          }}
+        />
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-5">
           {/* Team A */}
@@ -619,13 +709,34 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
           {/* Center Score */}
           <div className="text-center px-4">
-            <div className="inline-block rounded border border-line bg-canvas/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted tabular-nums">
+            {/* Compact Competition + Phase Readout (visible on scroll / screenshots) */}
+            <div className="mb-1.5 flex flex-wrap items-center justify-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.12em]">
+              {broadcastMeta.isMajorStage && (
+                <Trophy
+                  className="h-3 w-3 shrink-0"
+                  style={{ color: broadcastMeta.accentColor }}
+                />
+              )}
+              <span style={{ color: broadcastMeta.accentColor }}>
+                {broadcastMeta.tournamentName}
+              </span>
+              {broadcastMeta.phaseName && (
+                <>
+                  <span className="text-ink-muted" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-ink-secondary">{broadcastMeta.phaseName}</span>
+                </>
+              )}
+            </div>
+
+            <div className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-muted tabular-nums">
               {isSeriesView
-                ? `SERIE BO${series.format} · RESULTADO FINAL`
+                ? `SERIE ${broadcastMeta.formatLabel} · RESULTADO FINAL`
                 : `${
                     liveFinished
                       ? `MAPA ${activeMapIdx + 1}/${series.maps.length}`
-                      : `MAPA ${activeMapIdx + 1} · BO${series.format}`
+                      : `MAPA ${activeMapIdx + 1} · ${broadcastMeta.formatLabel}`
                   }: ${activeMap.mapName} (PICK: ${activeMap.pickedBy}) · SERIE [${liveSeriesWins[0]}-${liveSeriesWins[1]}] · ${
                     isMapDone ? "FINAL" : `VIVO R${shownRounds}`
                   }`}
@@ -1108,6 +1219,30 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
       {/* Share & Export PNG Bar */}
       {liveFinished && props.showShareBar !== false && <ShareBar series={series} />}
+
+      {/* Official VCT Series Victory Overlay Modal */}
+      {showVictoryModal && liveFinished && (
+        <SeriesVictoryModal
+          series={series}
+          meta={broadcastMeta}
+          teamMeta={teamMeta}
+          onInspectStats={() => setShowVictoryModal(false)}
+          onReturnAction={
+            props.onExternalClose
+              ? () => {
+                  setShowVictoryModal(false);
+                  props.onExternalClose?.();
+                }
+              : storeIsExternal
+                ? () => {
+                    setShowVictoryModal(false);
+                    setActiveSection("torneo");
+                  }
+                : undefined
+          }
+          returnLabel={props.onExternalClose ? "Volver a mi Club" : "Volver al Torneo"}
+        />
+      )}
     </div>
   );
 }

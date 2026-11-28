@@ -533,6 +533,7 @@ export interface ManagerViewerPayload {
   teamB: string;
   series: SeriesResult;
   label: string;
+  meta?: import("../broadcast/broadcastMeta.ts").BroadcastMatchMeta;
   matchId?: string;
   interactiveLive?: boolean;
   userTeamIdx?: 0 | 1;
