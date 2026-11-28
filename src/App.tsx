@@ -3,6 +3,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { ToastHost } from "./components/ToastHost.tsx";
 import { TopContextBar } from "./components/TopContextBar.tsx";
+import { VersionUpdateBanner } from "./components/VersionUpdateBanner.tsx";
 import { BroadcastViewer } from "./features/broadcast/BroadcastViewer.tsx";
 import { MatchPreview } from "./features/broadcast/MatchPreview.tsx";
 import { DatabaseSection } from "./features/database/DatabaseSection.tsx";
@@ -48,49 +49,44 @@ export default function App() {
     };
   }, [setHooks, simulateFull, stopLive, syncSharedHash, syncFromLocation]);
 
-  if (activeSection === "manager") {
-    return (
-      <div className="min-h-screen bg-canvas text-ink">
-        <ManagerPage />
-        <ErrorBoundary>
-          <FeedbackBoard mode="drawer" />
-        </ErrorBoundary>
-        <ToastHost />
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <Sidebar />
+      {activeSection === "manager" ? (
+        <ManagerPage />
+      ) : (
+        <>
+          <Sidebar />
 
-      <div className="lg:pl-[248px] flex min-h-screen flex-col">
-        <TopContextBar />
+          <div className="lg:pl-[248px] flex min-h-screen flex-col">
+            <TopContextBar />
 
-        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
-          <SharedResultCard />
+            <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+              <SharedResultCard />
 
-          {activeSection === "sim" && (
-            <>
-              <QuickMatchConsole />
-              {series && <BroadcastViewer />}
-              <MatchPreview />
-              <ErrorBoundary>
-                <FeedbackBoard mode="panel" defaultSection="sim" />
-              </ErrorBoundary>
-            </>
-          )}
+              {activeSection === "sim" && (
+                <>
+                  <QuickMatchConsole />
+                  {series && <BroadcastViewer />}
+                  <MatchPreview />
+                  <ErrorBoundary>
+                    <FeedbackBoard mode="panel" defaultSection="sim" />
+                  </ErrorBoundary>
+                </>
+              )}
 
-          {activeSection === "torneo" && <TournamentSection />}
-          {activeSection === "social" && <SocialSection />}
-          {activeSection === "database" && <DatabaseSection />}
-        </main>
-      </div>
+              {activeSection === "torneo" && <TournamentSection />}
+              {activeSection === "social" && <SocialSection />}
+              {activeSection === "database" && <DatabaseSection />}
+            </main>
+          </div>
+        </>
+      )}
 
       <ErrorBoundary>
         <FeedbackBoard mode="drawer" />
       </ErrorBoundary>
       <ToastHost />
+      <VersionUpdateBanner />
     </div>
   );
 }

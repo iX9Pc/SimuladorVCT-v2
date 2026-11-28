@@ -4,11 +4,45 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode}) => {
+  const buildVersion =
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    (mode === 'development' ? 'dev' : `build-${Date.now()}`);
+  const versionPayload = JSON.stringify(
+    {
+      version: buildVersion,
+      builtAt: new Date().toISOString(),
+    },
+    null,
+    2,
+  );
+
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(buildVersion),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      // Emits /version.json on every production build and serves it in dev
+      // so the client can detect newly deployed Vercel builds.
+      {
+        name: 'emit-version-manifest',
+        configureServer(server) {
+          server.middlewares.use('/version.json', (_req, res) => {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store');
+            res.end(versionPayload);
+          });
+        },
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'version.json',
+            source: versionPayload,
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
