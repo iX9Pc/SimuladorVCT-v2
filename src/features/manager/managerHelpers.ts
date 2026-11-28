@@ -222,6 +222,8 @@ export function collectUsedNames(
     }
     career.freeAgents.forEach((p) => used.add(p.n.toLowerCase()));
     career.academy.forEach((p) => used.add(p.n.toLowerCase()));
+    (career.scoutedPool || []).forEach((sp) => used.add(sp.player.n.toLowerCase()));
+    (career.rookieDraft?.prospects || []).forEach((rp) => used.add(rp.player.n.toLowerCase()));
   }
   for (const t of Object.keys(dbTeams)) {
     dbTeams[t].forEach((p) => used.add(p.n.toLowerCase()));
@@ -409,6 +411,20 @@ export function syncLearnedPoolsFromCareer(career: ManagerCareerState): void {
     });
   }
   (career.academy || []).forEach((p) => {
+    if (!PLAYER_AGENTS[p.n]) {
+      const prim = getPrimaryRoleFromStr(p.r);
+      PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
+    }
+  });
+  (career.scoutedPool || []).forEach((sp) => {
+    const p = sp.player;
+    if (!PLAYER_AGENTS[p.n]) {
+      const prim = getPrimaryRoleFromStr(p.r);
+      PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
+    }
+  });
+  (career.rookieDraft?.prospects || []).forEach((rp) => {
+    const p = rp.player;
     if (!PLAYER_AGENTS[p.n]) {
       const prim = getPrimaryRoleFromStr(p.r);
       PLAYER_AGENTS[p.n] = (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
@@ -1264,6 +1280,26 @@ export function migrateCareerState(raw: ManagerCareerState): ManagerCareerState 
     }
   }
 
+
+  // v4 expansion fields (safe defaults for v3 saves)
+  if (typeof career.rosterChemistry !== "number") career.rosterChemistry = 84;
+  if (typeof career.adaptationWeeks !== "number") career.adaptationWeeks = 0;
+  if (career.pendingDilemma === undefined) career.pendingDilemma = null;
+  if (typeof career.lastDilemmaWeek !== "number") career.lastDilemmaWeek = 0;
+  if (!career.rivalries || typeof career.rivalries !== "object") career.rivalries = {};
+  if (!Array.isArray(career.scoutMissions)) career.scoutMissions = [];
+  if (!Array.isArray(career.scoutedPool)) career.scoutedPool = [];
+  career.scoutedPool.forEach((sp) => ensureContractFields(sp.player));
+  if (career.rookieDraft === undefined) career.rookieDraft = null;
+  if (career.rookieDraft?.prospects) {
+    career.rookieDraft.prospects.forEach((rp) => ensureContractFields(rp.player));
+  }
+  if (!Array.isArray(career.seasonAwards)) career.seasonAwards = [];
+  if (!Array.isArray(career.hallOfFame)) career.hallOfFame = [];
+  if (!Array.isArray(career.achievements)) career.achievements = [];
+  if (typeof career.liveCoachingCalls !== "number") career.liveCoachingCalls = 0;
+  if (typeof career.clasicoWins !== "number") career.clasicoWins = 0;
+  if (career.activeChallenge === undefined) career.activeChallenge = null;
 
   return career;
 }

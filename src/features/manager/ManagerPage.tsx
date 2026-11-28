@@ -22,6 +22,7 @@ import {
   NegotiationDrawer
 } from "./ManagerScreens.tsx";
 import { HubTab, SquadTab, TacticsTab } from "./ManagerTabsMain.tsx";
+import { ChallengesTab } from "./ManagerExpansionPanels.tsx";
 import {
   AcademyTab,
   CalendarTab,
@@ -51,11 +52,14 @@ export function ManagerPage() {
   const viewerRevealedMaps = useManagerStore((s) => s.viewerRevealedMaps);
   const viewerActiveTab = useManagerStore((s) => s.viewerActiveTab);
   const viewerAutoPlaying = useManagerStore((s) => s.viewerAutoPlaying);
+  const viewerTimeoutPrompt = useManagerStore((s) => s.viewerTimeoutPrompt);
   const closeViewer = useManagerStore((s) => s.closeViewer);
   const stepViewerRound = useManagerStore((s) => s.stepViewerRound);
   const toggleViewerAutoPlay = useManagerStore((s) => s.toggleViewerAutoPlay);
   const stopViewerLive = useManagerStore((s) => s.stopViewerLive);
   const selectViewerTab = useManagerStore((s) => s.selectViewerTab);
+  const chooseLiveTimeoutDirective = useManagerStore((s) => s.chooseLiveTimeoutDirective);
+  const autoDecideLiveTimeout = useManagerStore((s) => s.autoDecideLiveTimeout);
 
   const teamsCount = useDbStore((s) => Object.keys(s.teams).length);
   const theme = useUiStore((s) => s.theme);
@@ -118,6 +122,8 @@ export function ManagerPage() {
         return <NewsTab />;
       case "finance":
         return <FinanceTab />;
+      case "challenges":
+        return <ChallengesTab />;
     }
   };
 
@@ -136,7 +142,8 @@ export function ManagerPage() {
           { id: "calendar", label: "Calendario (33S)" },
           { id: "clubs", label: "Postular & Clubes" },
           { id: "news", label: `Noticias (${M.news.length})` },
-          { id: "finance", label: "Finanzas & Legado" }
+          { id: "finance", label: "Finanzas & Legado" },
+          { id: "challenges", label: "Desafíos VCT" }
         ]
       : [];
 
@@ -239,10 +246,13 @@ export function ManagerPage() {
               externalActiveTab={viewerActiveTab}
               externalIsAutoPlaying={viewerAutoPlaying}
               externalContextLabel={viewerPayload.label}
+              externalTimeoutPrompt={viewerTimeoutPrompt}
               onExternalSelectTab={selectViewerTab}
               onExternalStepRound={stepViewerRound}
               onExternalToggleAutoPlay={toggleViewerAutoPlay}
               onExternalClose={closeViewer}
+              onExternalChooseDirective={chooseLiveTimeoutDirective}
+              onExternalAutoDirective={autoDecideLiveTimeout}
               showShareBar
             />
           </div>

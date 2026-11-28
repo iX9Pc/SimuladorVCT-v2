@@ -1,7 +1,23 @@
+import { useState } from "react";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
+import {
+  calcClubSalaryCap,
+  calcFreeAgentDemandSalary,
+  calcFreeAgentRequiredRep,
+  calcFreeAgentSigningBonus,
+  calcWeeklyLuxuryTax
+} from "./economyRules.ts";
+import {
+  AchievementsPanel,
+  HallOfFamePanel,
+  RivalriesPanel,
+  RookieDraftPanel,
+  ScoutingNetworkPanel,
+  SeasonAwardsPanel
+} from "./ManagerExpansionPanels.tsx";
 import {
   calcAcademyPriceByPot,
   calcManagerReputation,
@@ -22,6 +38,7 @@ export function AcademyTab() {
   const scoutMoreAcademy = useManagerStore((s) => s.scoutMoreAcademy);
   const academies = useDbStore((s) => s.academies);
   const teamMeta = useDbStore((s) => s.teamMeta);
+  const [subView, setSubView] = useState<"academy" | "scouting" | "draft">("academy");
 
   if (!M) return null;
 
@@ -29,15 +46,51 @@ export function AcademyTab() {
   const acad = getClubAcademyInfo(M.userTeam, academies, teamMeta, M.clubs);
   const qCol =
     acad.quality >= 8.5 ? "var(--gold)" : acad.quality >= 6.5 ? "var(--ok)" : "var(--vct-cyan)";
+  const draftOpen = Boolean(M.rookieDraft && !M.rookieDraft.completed);
 
   return (
     <>
-      <div className="mgr-panel" style={{ marginBottom: "10px" }}>
-        <div className="t-group-head" style={{ flexWrap: "wrap", gap: "8px" }}>
-          <div>
-            <b className="mono">
-              CALIDAD DE CANTERA: <span style={{ color: qCol }}>{acad.quality.toFixed(1)} / 10</span>
-            </b>
+      <div className="db-controls" style={{ marginBottom: "10px" }}>
+        <div className="region-tabs">
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "academy" ? "active" : ""}`}
+            onClick={() => setSubView("academy")}
+          >
+            CANTERA ({M.academy.length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "scouting" ? "active" : ""}`}
+            onClick={() => setSubView("scouting")}
+          >
+            RED DE OJEO ({(M.scoutedPool || []).length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "draft" ? "active" : ""}`}
+            onClick={() => setSubView("draft")}
+          >
+            ROOKIE DRAFT{draftOpen ? " · ABIERTO" : ""}
+          </button>
+        </div>
+        <span className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
+          CAJA DISPONIBLE: <b className="kd-pos">{fmtMoney(club.budget)}</b>
+        </span>
+      </div>
+
+      {subView === "scouting" ? (
+        <ScoutingNetworkPanel />
+      ) : subView === "draft" ? (
+        <RookieDraftPanel />
+      ) : (
+        <>
+          <div className="mgr-panel" style={{ marginBottom: "10px" }}>
+            <div className="t-group-head" style={{ flexWrap: "wrap", gap: "8px" }}>
+              <div>
+                <b className="mono">
+                  CALIDAD DE CANTERA: <span style={{ color: qCol }}>{acad.quality.toFixed(1)} / 10</span>
+                </b>
             <span className="igl-tag">{acad.tierLabel}</span>
             <span className="mono" style={{ fontSize: "11px", marginLeft: "6px", color: "var(--mut)" }}>
               {acad.source}
@@ -134,6 +187,8 @@ export function AcademyTab() {
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </>
   );
 }
@@ -252,12 +307,20 @@ export function MarketTab() {
   }
 
   const q = marketFilter.query.trim().toLowerCase();
+  const myRep = calcManagerReputation(M);
+  const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
+  const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
+  const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
+  const capPct = Math.min(100, Math.round((payroll / Math.max(1, salaryCap)) * 100));
+
   const list: Array<{
     p: (typeof M.freeAgents)[number];
     source: string;
     isFree: boolean;
     faIdx?: number;
     fee: number;
+    demandSalary: number;
+    reqRep: number;
   }> = [];
 
   if (marketFilter.source === "ALL" || marketFilter.source === "FREE") {
@@ -267,7 +330,9 @@ export function MarketTab() {
         source: "Agente Libre",
         isFree: true,
         faIdx: idx,
-        fee: Math.round((calcPlayerValue(p) * 0.35) / 1000) * 1000
+        fee: calcFreeAgentSigningBonus(p, costMult),
+        demandSalary: calcFreeAgentDemandSalary(p),
+        reqRep: calcFreeAgentRequiredRep(p)
       })
     );
   }
@@ -279,7 +344,9 @@ export function MarketTab() {
           p,
           source: cName,
           isFree: false,
-          fee: Math.round((calcPlayerValue(p) * 1.15) / 1000) * 1000
+          fee: Math.round((calcPlayerValue(p) * 1.15) / 1000) * 1000,
+          demandSalary: p.salary,
+          reqRep: 0
         })
       );
     }
@@ -366,6 +433,40 @@ export function MarketTab() {
         />
       </div>
 
+      <div className="mgr-panel" style={{ marginBottom: "10px" }}>
+        <div className="t-group-head" style={{ flexWrap: "wrap", gap: "8px" }}>
+          <b className="mono">
+            TOPE SALARIAL SEMANAL:{" "}
+            <span className={payroll > salaryCap ? "kd-neg" : "kd-pos"}>
+              {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
+            </span>
+          </b>
+          <span className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
+            {luxuryTax > 0 ? (
+              <b className="kd-neg">IMPUESTO DE LUJO ACTIVO: -{fmtMoney(luxuryTax)}/SEM</b>
+            ) : (
+              <>
+                MARGEN SALARIAL: <b className="kd-pos">{fmtMoney(salaryCap - payroll)}/SEM</b> · TU REP:{" "}
+                <b style={{ color: "var(--vct-cyan)" }}>{myRep}/99</b>
+              </>
+            )}
+          </span>
+        </div>
+        <div className="mgr-learn-track">
+          <i
+            style={{
+              width: `${capPct}%`,
+              background:
+                payroll > salaryCap
+                  ? "var(--vct-red)"
+                  : capPct >= 85
+                    ? "var(--gold)"
+                    : "var(--ok)"
+            }}
+          />
+        </div>
+      </div>
+
       <div className="sc">
         <table>
           <thead>
@@ -380,7 +481,7 @@ export function MarketTab() {
               <th>UTI</th>
               <th>IGL</th>
               <th>Sueldo/Sem</th>
-              <th>Coste</th>
+              <th>Prima / Coste</th>
               <th>Acción</th>
             </tr>
           </thead>
@@ -389,6 +490,7 @@ export function MarketTab() {
               const p = item.p;
               const ovr = calcPlayerOvr(p);
               const canAfford = club.budget >= item.fee;
+              const repLocked = item.isFree && item.reqRep > 0 && myRep < item.reqRep;
               return (
                 <tr key={`${item.source}-${p.n}-${idx}`}>
                   <td style={{ textAlign: "left" }}>
@@ -406,6 +508,17 @@ export function MarketTab() {
                     className={`mono ${item.isFree ? "kd-pos" : ""}`}
                   >
                     {item.source}
+                    {item.isFree && item.reqRep > 0 && (
+                      <small
+                        style={{
+                          display: "block",
+                          fontSize: "9.5px",
+                          color: repLocked ? "var(--vct-red)" : "var(--mut)"
+                        }}
+                      >
+                        REQ REP {item.reqRep}+
+                      </small>
+                    )}
                   </td>
                   <td className="mono" style={{ color: "var(--mut)" }}>
                     {p.age}
@@ -419,7 +532,7 @@ export function MarketTab() {
                   <td className="mono">{p.util}</td>
                   <td className="mono">{p.igl}</td>
                   <td className="mono" style={{ color: "var(--mut)" }}>
-                    {fmtMoney(p.salary)}
+                    {fmtMoney(item.demandSalary)}
                   </td>
                   <td className={`mono ${canAfford ? "" : "kd-neg"}`}>
                     <b>{fmtMoney(item.fee)}</b>
@@ -429,10 +542,15 @@ export function MarketTab() {
                       <button
                         type="button"
                         className="t-btn-sm mono t-btn-live"
-                        disabled={!canAfford}
+                        disabled={!canAfford || repLocked}
+                        title={
+                          repLocked
+                            ? `Exige Reputación de Manager ≥ ${item.reqRep} (actual: ${myRep})`
+                            : undefined
+                        }
                         onClick={() => signFreeAgent(item.faIdx!)}
                       >
-                        Fichar
+                        {repLocked ? `Rep ${item.reqRep}+` : "Fichar"}
                       </button>
                     ) : (
                       <button
@@ -848,6 +966,8 @@ export function ClubsTab() {
           </div>
         </div>
       </div>
+
+      <RivalriesPanel />
     </>
   );
 }
@@ -931,126 +1051,178 @@ export function NewsTab() {
 
 export function FinanceTab() {
   const M = useManagerStore((s) => s.career);
+  const [subView, setSubView] = useState<"finance" | "hof" | "awards" | "achievements">("finance");
   if (!M) return null;
 
   const club = M.clubs[M.userTeam];
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
+  const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
+  const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
 
   return (
-    <div className="t-groups-grid">
-      <div className="t-group-card">
-        <div className="t-group-head">
-          <b className="mono">MOVIMIENTOS FINANCIEROS</b>
-          <span className="mono" style={{ color: "var(--mut)" }}>
-            SPONSORS {fmtMoney(club.sponsorWeekly)} · NÓMINA {fmtMoney(payroll)}/SEM
-          </span>
+    <>
+      <div className="db-controls" style={{ marginBottom: "10px" }}>
+        <div className="region-tabs">
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "finance" ? "active" : ""}`}
+            onClick={() => setSubView("finance")}
+          >
+            FINANZAS &amp; PALMARÉS
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "hof" ? "active" : ""}`}
+            onClick={() => setSubView("hof")}
+          >
+            SALÓN DE LA FAMA ({(M.hallOfFame || []).length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "awards" ? "active" : ""}`}
+            onClick={() => setSubView("awards")}
+          >
+            PREMIOS TEMPORADA ({(M.seasonAwards || []).length})
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "achievements" ? "active" : ""}`}
+            onClick={() => setSubView("achievements")}
+          >
+            LOGROS ({(M.achievements || []).length}/16)
+          </button>
         </div>
-
-        {club.activeSponsors.length > 0 && (
-          <div className="mono" style={{ fontSize: "11px", marginBottom: "8px", color: "var(--ok)" }}>
-            Sponsors extra activos:{" "}
-            {club.activeSponsors.map((s) => `${s.name} (+${fmtMoney(s.weekly)}/sem)`).join(" · ")}
-          </div>
-        )}
-
-        <div className="sc" style={{ maxHeight: "280px", overflowY: "auto" }}>
-          <table>
-            <thead>
-              <tr>
-                <th style={{ textAlign: "left" }}>Sem</th>
-                <th style={{ textAlign: "left" }}>Concepto</th>
-                <th>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {M.financeLog.length > 0 ? (
-                M.financeLog.map((f, i) => (
-                  <tr key={i}>
-                    <td style={{ textAlign: "left", color: "var(--mut)" }} className="mono">
-                      T{f.s}-S{f.w}
-                    </td>
-                    <td style={{ textAlign: "left" }}>{f.concept}</td>
-                    <td className={`mono ${f.amount >= 0 ? "kd-pos" : "kd-neg"}`}>
-                      <b>{fmtMoney(f.amount)}</b>
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={3} className="mono" style={{ color: "var(--mut)" }}>
-                    Sin movimientos aún.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <span className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
+          TOPE SALARIAL:{" "}
+          <b className={luxuryTax > 0 ? "kd-neg" : "kd-pos"}>
+            {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
+          </b>
+        </span>
       </div>
 
-      <div className="t-group-card">
-        <div className="t-group-head">
-          <b className="mono">PALMARÉS DEL MANAGER &amp; FICHAJES</b>
-          <span className="mono" style={{ color: "var(--mut)" }}>
-            RÉCORD: {M.career.wins}W-{M.career.losses}L · RACHA: {M.bestStreak || 0}W
-          </span>
-        </div>
-
-        <div style={{ marginBottom: "8px", fontSize: "12px" }} className="mono">
-          {M.trophies.length > 0 ? (
-            M.trophies.map((t, i) => (
-              <span
-                key={i}
-                className="duel-badge"
-                style={{ margin: "0 5px 5px 0", display: "inline-block" }}
-              >
-                {t.season} · {t.title} ({t.club})
+      {subView === "hof" ? (
+        <HallOfFamePanel />
+      ) : subView === "awards" ? (
+        <SeasonAwardsPanel />
+      ) : subView === "achievements" ? (
+        <AchievementsPanel />
+      ) : (
+        <div className="t-groups-grid">
+          <div className="t-group-card">
+            <div className="t-group-head">
+              <b className="mono">MOVIMIENTOS FINANCIEROS</b>
+              <span className="mono" style={{ color: "var(--mut)" }}>
+                SPONSORS {fmtMoney(club.sponsorWeekly)} · NÓMINA {fmtMoney(payroll)}/SEM
               </span>
-            ))
-          ) : (
-            <span style={{ color: "var(--mut)" }}>Sin trofeos todavía.</span>
-          )}
-        </div>
+            </div>
 
-        <div className="sc" style={{ maxHeight: "230px", overflowY: "auto" }}>
-          <table>
-            <thead>
-              <tr>
-                <th style={{ textAlign: "left" }}>Op</th>
-                <th style={{ textAlign: "left" }}>Jugador</th>
-                <th style={{ textAlign: "left" }}>Movimiento</th>
-                <th>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {M.transferLog.length > 0 ? (
-                M.transferLog.map((tr, i) => (
-                  <tr key={i}>
-                    <td
-                      style={{ textAlign: "left" }}
-                      className={`mono ${tr.type === "VENTA" ? "kd-pos" : "kd-neg"}`}
-                    >
-                      {tr.type}
-                    </td>
-                    <td style={{ textAlign: "left" }}>
-                      <b>{tr.player}</b>
-                    </td>
-                    <td style={{ textAlign: "left", color: "var(--mut)" }}>
-                      {tr.from} → {tr.to}
-                    </td>
-                    <td className="mono">{fmtMoney(tr.fee)}</td>
+            {club.activeSponsors.length > 0 && (
+              <div className="mono" style={{ fontSize: "11px", marginBottom: "8px", color: "var(--ok)" }}>
+                Sponsors extra activos:{" "}
+                {club.activeSponsors.map((s) => `${s.name} (+${fmtMoney(s.weekly)}/sem)`).join(" · ")}
+              </div>
+            )}
+
+            <div className="sc" style={{ maxHeight: "280px", overflowY: "auto" }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left" }}>Sem</th>
+                    <th style={{ textAlign: "left" }}>Concepto</th>
+                    <th>Monto</th>
                   </tr>
+                </thead>
+                <tbody>
+                  {M.financeLog.length > 0 ? (
+                    M.financeLog.map((f, i) => (
+                      <tr key={i}>
+                        <td style={{ textAlign: "left", color: "var(--mut)" }} className="mono">
+                          T{f.s}-S{f.w}
+                        </td>
+                        <td style={{ textAlign: "left" }}>{f.concept}</td>
+                        <td className={`mono ${f.amount >= 0 ? "kd-pos" : "kd-neg"}`}>
+                          <b>{fmtMoney(f.amount)}</b>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={3} className="mono" style={{ color: "var(--mut)" }}>
+                        Sin movimientos aún.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="t-group-card">
+            <div className="t-group-head">
+              <b className="mono">PALMARÉS DEL MANAGER &amp; FICHAJES</b>
+              <span className="mono" style={{ color: "var(--mut)" }}>
+                RÉCORD: {M.career.wins}W-{M.career.losses}L · RACHA: {M.bestStreak || 0}W
+              </span>
+            </div>
+
+            <div style={{ marginBottom: "8px", fontSize: "12px" }} className="mono">
+              {M.trophies.length > 0 ? (
+                M.trophies.map((t, i) => (
+                  <span
+                    key={i}
+                    className="duel-badge"
+                    style={{ margin: "0 5px 5px 0", display: "inline-block" }}
+                  >
+                    {t.season} · {t.title} ({t.club})
+                  </span>
                 ))
               ) : (
-                <tr>
-                  <td colSpan={4} className="mono" style={{ color: "var(--mut)" }}>
-                    Sin fichajes realizados.
-                  </td>
-                </tr>
+                <span style={{ color: "var(--mut)" }}>Sin trofeos todavía.</span>
               )}
-            </tbody>
-          </table>
+            </div>
+
+            <div className="sc" style={{ maxHeight: "230px", overflowY: "auto" }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left" }}>Op</th>
+                    <th style={{ textAlign: "left" }}>Jugador</th>
+                    <th style={{ textAlign: "left" }}>Movimiento</th>
+                    <th>Monto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {M.transferLog.length > 0 ? (
+                    M.transferLog.map((tr, i) => (
+                      <tr key={i}>
+                        <td
+                          style={{ textAlign: "left" }}
+                          className={`mono ${tr.type === "VENTA" ? "kd-pos" : "kd-neg"}`}
+                        >
+                          {tr.type}
+                        </td>
+                        <td style={{ textAlign: "left" }}>
+                          <b>{tr.player}</b>
+                        </td>
+                        <td style={{ textAlign: "left", color: "var(--mut)" }}>
+                          {tr.from} → {tr.to}
+                        </td>
+                        <td className="mono">{fmtMoney(tr.fee)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={4} className="mono" style={{ color: "var(--mut)" }}>
+                        Sin fichajes realizados.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 }

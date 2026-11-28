@@ -34,7 +34,8 @@ export type ManagerTabId =
   | "calendar"
   | "clubs"
   | "news"
-  | "finance";
+  | "finance"
+  | "challenges";
 
 export type NewsCategory = "RUMOR" | "UPSET" | "DRAMA" | "OFICIAL";
 
@@ -111,6 +112,7 @@ export interface ManagerPlayer extends Player {
   salary: number;
   releaseClause: number;
   hireCost?: number;
+  trait?: string;
 }
 
 export interface ManagerCoach extends Coach {
@@ -217,7 +219,7 @@ export interface ManagerNewsItem {
 export interface TransferLogEntry {
   s: number;
   w: number;
-  type: "FICHAJE" | "VENTA" | "ACADEMIA";
+  type: "FICHAJE" | "VENTA" | "ACADEMIA" | "DRAFT";
   player: string;
   from: string;
   to: string;
@@ -297,6 +299,129 @@ export interface PendingJobOffer {
   reason: string;
 }
 
+/* ── FASE 2: Dilemas de Vestuario & Rivalidades ── */
+export interface DilemmaChoice {
+  id: string;
+  label: string;
+  preview: string;
+  budgetDelta?: number;
+  moraleDelta?: number;
+  fatigueDelta?: number;
+  boardDelta?: number;
+  chemistryDelta?: number;
+  prepBonus?: number;
+  newsHeadline?: string;
+  newsCat?: NewsCategory;
+  outcomeText: string;
+}
+
+export interface PendingDilemma {
+  id: string;
+  season: number;
+  week: number;
+  category: "VESTUARIO" | "SPONSOR" | "TÁCTICA" | "FINANZAS" | "PRENSA";
+  title: string;
+  body: string;
+  subjectPlayer?: string;
+  choices: DilemmaChoice[];
+}
+
+export interface ClubRivalryRecord {
+  opponent: string;
+  heat: number; // 0-100 (>= 60 = CLÁSICO VCT)
+  wins: number;
+  losses: number;
+  lastSeason: number;
+  lastWeek: number;
+  reason: string;
+}
+
+/* ── FASE 3: Red de Ojeo con Niebla de Guerra & Rookie Draft ── */
+export type ScoutRegionId = Region | "TIER2_GLOBAL";
+
+export interface ScoutedProspect {
+  id: string;
+  region: ScoutRegionId;
+  player: ManagerPlayer;
+  potMin: number;
+  potMax: number;
+  scoutedLevel: 1 | 2; // 1 = rango estimado, 2 = POT exacto + rasgo revelado + 15% dto
+  trait: string;
+  discoveredWeek: number;
+  discoveredSeason: number;
+}
+
+export interface ScoutMission {
+  id: string;
+  region: ScoutRegionId;
+  cost: number;
+  weeksLeft: number;
+  totalWeeks: number;
+}
+
+export interface RookieDraftProspect {
+  id: string;
+  player: ManagerPlayer;
+  combineRank: number;
+  potMin: number;
+  potMax: number;
+  trait: string;
+  draftedBy: string | null;
+  pickNumber: number | null;
+}
+
+export interface RookieDraftState {
+  season: number;
+  userPickNumber: number; // 1..8
+  completed: boolean;
+  userDraftedPlayer: string | null;
+  prospects: RookieDraftProspect[];
+}
+
+/* ── FASE 4: Premios de Temporada, Salón de la Fama & Logros ── */
+export interface SeasonAwardRecord {
+  season: number;
+  mvp: { name: string; club: string; role: string; rating: string; acs: number };
+  rookieOfYear: { name: string; club: string; role: string; age: number; rating: string };
+  coachOfYear: { name: string; club: string; ovr: number; titles: number };
+  clutchKing: { name: string; club: string; clutch: number; rating: string };
+  allVctTeam: Array<{ slot: string; name: string; club: string; rating: string }>;
+}
+
+export interface HallOfFameEntry {
+  id: string;
+  kind: "player" | "coach";
+  name: string;
+  role: string;
+  club: string;
+  inductedSeason: number;
+  peakOvr: number;
+  titlesWon: number;
+  mapsPlayed: number;
+  avgRating: string;
+  blurb: string;
+}
+
+export interface AchievementRecord {
+  id: string;
+  unlockedAtSeason: number;
+  unlockedAtWeek: number;
+  club: string;
+}
+
+/* ── FASE 5: Modo Desafíos & Escenarios Históricos VCT ── */
+export type ChallengeMedal = "bronze" | "silver" | "gold";
+
+export interface ActiveChallengeState {
+  id: string;
+  title: string;
+  kind: "match" | "season";
+  startedSeason: number;
+  startedWeek: number;
+  goalSummary: string;
+  completedMedal?: ChallengeMedal | null;
+}
+
 export interface ManagerCareerState {
   userTeam: string;
   season: number;
@@ -350,6 +475,22 @@ export interface ManagerCareerState {
   pendingJobOffers: PendingJobOffer[];
   pendingBoardMeeting?: PendingBoardMeeting | null;
   lastSavedAt?: string;
+
+  /* ── v4 Expansion State (migrated cleanly from v3 saves) ── */
+  rosterChemistry: number; // 45-100
+  adaptationWeeks: number; // 0-4
+  pendingDilemma: PendingDilemma | null;
+  lastDilemmaWeek: number;
+  rivalries: Record<string, ClubRivalryRecord>;
+  scoutMissions: ScoutMission[];
+  scoutedPool: ScoutedProspect[];
+  rookieDraft: RookieDraftState | null;
+  seasonAwards: SeasonAwardRecord[];
+  hallOfFame: HallOfFameEntry[];
+  achievements: AchievementRecord[];
+  liveCoachingCalls: number;
+  clasicoWins: number;
+  activeChallenge: ActiveChallengeState | null;
 }
 
 export interface ActiveNegotiation {
@@ -392,11 +533,15 @@ export interface ManagerViewerPayload {
   teamB: string;
   series: SeriesResult;
   label: string;
+  matchId?: string;
+  interactiveLive?: boolean;
+  userTeamIdx?: 0 | 1;
+  challengeId?: string;
 }
 
 export interface ManagerSaveV3Payload {
   format: "vct-sim-manager-save";
-  version: 3;
+  version: 3 | 4;
   exportedAt: string;
   academyAgentPools: Record<string, string[]>;
   career: ManagerCareerState;

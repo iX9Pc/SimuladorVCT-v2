@@ -3,7 +3,9 @@ import {
   ALL_MAPS,
   ALL_MAP_NAMES,
   HUSH_MASTERY,
-  draftTeamComp
+  calcCoachOvr,
+  draftTeamComp,
+  getCoachTier
 } from "../../core/index.ts";
 import type { CoreRole, MapName, RoleName } from "../../core/index.ts";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
@@ -15,6 +17,12 @@ import {
   PLAYER_PLANS,
   TRAINING_MODES
 } from "./constants.ts";
+import {
+  calcClubSalaryCap,
+  calcWeeklyLuxuryTax,
+  getRosterChemistrySummary
+} from "./economyRules.ts";
+import { getRivalryRecord, isClasicoHeat } from "./dilemmasAndRivalries.ts";
 import {
   calcLearningWeeks,
   calcManagerReputation,
@@ -46,6 +54,7 @@ export function HubTab() {
   const respondOffer = useManagerStore((s) => s.respondOffer);
   const openSellNeg = useManagerStore((s) => s.openSellNeg);
   const openLastBoxscore = useManagerStore((s) => s.openLastBoxscore);
+  const resolveDilemma = useManagerStore((s) => s.resolveDilemma);
 
   if (!M) return null;
 
@@ -57,6 +66,9 @@ export function HubTab() {
   const injured = club.players.filter((p) => p.injuredWeeks > 0);
   const healthyStarters = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0));
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
+  const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
+  const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
+  const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
   const travel = isTravelWeek(M.week);
   const confCls = M.boardConfidence >= 35 ? "kd-pos" : M.boardConfidence <= 0 ? "kd-neg" : "";
   const rep = calcManagerReputation(M);
@@ -66,13 +78,68 @@ export function HubTab() {
       : nextMatch.teamA!
     : null;
   const oppClub = oppName ? M.clubs[oppName] : null;
+  const oppRivalry = oppName ? getRivalryRecord(M, oppName) : null;
+  const isNextMatchClasico = Boolean(oppRivalry && isClasicoHeat(oppRivalry.heat));
   const objEval = evaluateSeasonObjective(M);
   const diffCfg = getDiffCfg(M);
   const estRewardBudget =
     Math.round((M.schedule.objective.rewardBudget * diffCfg.prizeMult) / 1000) * 1000;
+  const latestAward = M.seasonAwards?.[0] || null;
 
   return (
     <>
+      {M.activeChallenge && (
+        <div className="mgr-alert-bar" style={{ borderColor: "var(--gold)" }}>
+          <span className="mono">
+            <b style={{ color: "var(--gold)" }}>DESAFÍO ACTIVO · {M.activeChallenge.title}:</b>{" "}
+            Meta Oro: {M.activeChallenge.goalSummary}
+          </span>
+          <button
+            type="button"
+            className="t-btn-sm mono"
+            onClick={() => setActiveTab("challenges")}
+          >
+            Ver Desafíos
+          </button>
+        </div>
+      )}
+
+      {M.pendingDilemma && (
+        <div
+          className="rounded-lg border border-vct/55 bg-surface p-4 mb-3 space-y-3"
+          role="region"
+          aria-label="Evento de vestuario pendiente"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-line">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-vct/15 text-vct border border-vct/40">
+                DILEMA · {M.pendingDilemma.category}
+              </span>
+              <b className="font-display-vct text-base uppercase tracking-wide text-ink">
+                {M.pendingDilemma.title}
+              </b>
+            </div>
+            <span className="font-mono text-[10.5px] text-ink-muted">
+              T{M.pendingDilemma.season} · S{M.pendingDilemma.week}
+            </span>
+          </div>
+          <p className="text-xs text-ink-muted leading-relaxed">{M.pendingDilemma.body}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            {M.pendingDilemma.choices.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => resolveDilemma(ch.id)}
+                className="text-left rounded-md border border-line bg-elevated/70 p-3 hover:border-vct/60 hover:bg-elevated transition-colors cursor-pointer"
+              >
+                <div className="text-xs font-semibold text-ink">{ch.label}</div>
+                <div className="mt-1 font-mono text-[10.5px] text-accent-cyan">{ch.preview}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {M.pendingSponsorOffer && (
         <div className="mgr-alert-bar" style={{ borderColor: "var(--ok)" }}>
           <span className="mono">
@@ -203,16 +270,55 @@ export function HubTab() {
                 <b>{M.schedule.stage2.mastersChamp || "-"}</b> · VALORANT Champions:{" "}
                 <b style={{ color: "var(--gold)" }}>{M.schedule.championsChamp || "-"}</b>.
               </p>
-              <button type="button" className="p mono" onClick={() => advanceWeek(false)}>
-                Iniciar Temporada {M.season + 1}
-              </button>
+              {latestAward && latestAward.season === M.season && (
+                <p className="mono" style={{ margin: "0 0 10px", fontSize: "11.5px", color: "var(--mut)" }}>
+                  MVP: <b style={{ color: "var(--gold)" }}>{latestAward.mvp.name}</b> ({latestAward.mvp.club}) ·
+                  Novato: <b style={{ color: "var(--fg)" }}>{latestAward.rookieOfYear.name}</b> ·
+                  Coach: <b style={{ color: "var(--ok)" }}>{latestAward.coachOfYear.name}</b>
+                </p>
+              )}
+              <div className="btn-group">
+                <button type="button" className="p mono" onClick={() => advanceWeek(false)}>
+                  Iniciar Temporada {M.season + 1}
+                </button>
+                <button type="button" className="t-btn-sm mono" onClick={() => setActiveTab("academy")}>
+                  Ir al Rookie Draft
+                </button>
+                <button type="button" className="t-btn-sm mono" onClick={() => setActiveTab("finance")}>
+                  Ver Gala &amp; Premios
+                </button>
+              </div>
             </div>
           ) : nextMatch && oppName && oppClub ? (
-            <div className="mgr-panel mgr-matchday">
+            <div
+              className="mgr-panel mgr-matchday"
+              style={isNextMatchClasico ? { borderColor: "var(--vct-red)" } : undefined}
+            >
               <div className="t-group-head">
                 <b className="mono">PRÓXIMO PARTIDO · SEMANA {M.week}/33</b>
                 <span className="t-fmt-tag mono">BO{nextMatch.fmt}</span>
               </div>
+              {isNextMatchClasico && oppRivalry && (
+                <div
+                  className="mono"
+                  style={{
+                    fontSize: "11px",
+                    marginBottom: "8px",
+                    padding: "5px 8px",
+                    borderRadius: "6px",
+                    border: "1px solid var(--vct-red)",
+                    color: "var(--vct-red)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: "8px"
+                  }}
+                >
+                  <b>CLÁSICO VCT · CALOR {oppRivalry.heat}/100</b>
+                  <span>
+                    H2H {oppRivalry.wins}G-{oppRivalry.losses}P · Bono Moral y Directiva
+                  </span>
+                </div>
+              )}
               <div className="mgr-versus">
                 <div className="t-team-cell">
                   <span className="mgr-logo-frame">
@@ -346,10 +452,17 @@ export function HubTab() {
                 >
                   <div
                     className="mono"
-                    style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: "10.5px" }}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: "10px",
+                      width: "100%",
+                      fontSize: "10.5px"
+                    }}
                   >
-                    <b>{tm.name}</b>
-                    <span style={{ color: "var(--mut)" }}>
+                    <b style={{ lineHeight: 1.25 }}>{tm.name}</b>
+                    <span style={{ color: "var(--mut)", flexShrink: 0, whiteSpace: "nowrap" }}>
                       {tm.cost ? fmtMoney(tm.cost) : "FREE"}
                     </span>
                   </div>
@@ -461,18 +574,44 @@ export function HubTab() {
                 marginTop: "8px",
                 paddingTop: "8px",
                 borderTop: "1px solid var(--bd)",
-                color: "var(--mut)"
+                color: "var(--mut)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "4px"
               }}
             >
-              Récord Carrera:{" "}
-              <b style={{ color: "var(--fg)" }}>
-                {M.career.wins}W-{M.career.losses}L
-              </b>{" "}
-              · PTS VCT:{" "}
-              <b style={{ color: "var(--fg)" }}>{M.schedule.vctPoints[M.userTeam] || 0}</b> ·
-              Lesionados:{" "}
-              <b className={injured.length ? "kd-neg" : "kd-pos"}>{injured.length}</b> · Títulos:{" "}
-              <b style={{ color: "var(--gold)" }}>{M.trophies.length}</b>
+              <div>
+                Récord Carrera:{" "}
+                <b style={{ color: "var(--fg)" }}>
+                  {M.career.wins}W-{M.career.losses}L
+                </b>{" "}
+                · PTS VCT:{" "}
+                <b style={{ color: "var(--fg)" }}>{M.schedule.vctPoints[M.userTeam] || 0}</b> ·
+                Lesionados:{" "}
+                <b className={injured.length ? "kd-neg" : "kd-pos"}>{injured.length}</b> · Títulos:{" "}
+                <b style={{ color: "var(--gold)" }}>{M.trophies.length}</b>
+              </div>
+              <div>
+                Química:{" "}
+                <b
+                  className={
+                    chemSummary.tone === "bad"
+                      ? "kd-neg"
+                      : chemSummary.tone === "warn"
+                        ? "stat-elite"
+                        : "kd-pos"
+                  }
+                >
+                  {chemSummary.chemistry}% ({chemSummary.label})
+                </b>{" "}
+                · Tope Salarial:{" "}
+                <b className={luxuryTax > 0 ? "kd-neg" : "kd-pos"}>
+                  {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
+                </b>
+                {luxuryTax > 0 && (
+                  <span className="kd-neg"> · Tax -{fmtMoney(luxuryTax)}/s</span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -562,6 +701,11 @@ export function SquadTab() {
   const costMult = getDiffCfg(M).costMult;
   const c = club.coach;
   const isProspectCoach = c.tier === "prospect" || (c.exp || 5) <= 2;
+  const coachOvr = calcCoachOvr(c);
+  const coachTier = getCoachTier(c);
+  const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
+  const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
+  const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
 
   const agentsByRole: Record<CoreRole, string[]> = {
     Duelista: [],
@@ -597,7 +741,22 @@ export function SquadTab() {
     <>
       <div className="db-controls">
         <span className={`mono ${healthyStarters === 5 ? "kd-pos" : "kd-neg"}`} style={{ fontSize: "11.5px" }}>
-          TITULARES ACTIVOS: <b>{healthyStarters}/5</b> · Pasa a banca a cualquier titular para activar 1 o 2 suplentes
+          TITULARES: <b>{healthyStarters}/5</b> · QUÍMICA:{" "}
+          <b
+            className={
+              chemSummary.tone === "bad"
+                ? "kd-neg"
+                : chemSummary.tone === "warn"
+                  ? "stat-elite"
+                  : "kd-pos"
+            }
+          >
+            {chemSummary.chemistry}% ({chemSummary.label})
+          </b>{" "}
+          · NÓMINA:{" "}
+          <b className={payroll > salaryCap ? "kd-neg" : "kd-pos"}>
+            {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
+          </b>
         </span>
         <div className="btn-group">
           <button type="button" className="t-btn-sm mono" onClick={autoFillLineup}>
@@ -761,7 +920,7 @@ export function SquadTab() {
                   <td style={{ textAlign: "left" }}>
                     <select
                       className="cb-mini-sel mono"
-                      style={{ width: "124px" }}
+                      style={{ width: "164px", minWidth: "164px" }}
                       value={p.plan}
                       onChange={(e) => setPlayerPlan(idx, e.target.value as PlayerPlanId)}
                     >
@@ -817,7 +976,24 @@ export function SquadTab() {
               {isProspectCoach ? "PROMESA" : "CONSAGRADO"}
             </span>
             <span className="mono" style={{ fontSize: "11px", marginLeft: "6px", color: "var(--mut)" }}>
-              EXP {c.exp || 5} AÑOS · POT {c.pot || 92}
+              OVR <b style={{ color: "var(--fg)" }}>{coachOvr}</b> ·{" "}
+              <b
+                style={{
+                  color:
+                    coachTier === "mastermind"
+                      ? "var(--gold)"
+                      : coachTier === "tactical"
+                        ? "var(--vct-cyan)"
+                        : "var(--mut)"
+                }}
+              >
+                {coachTier === "mastermind"
+                  ? "COACHING MASTERMIND (4 OPCIONES)"
+                  : coachTier === "tactical"
+                    ? "COACHING TÁCTICO (3 OPCIONES)"
+                    : "COACHING BÁSICO (2 OPCIONES)"}
+              </b>{" "}
+              · EXP {c.exp || 5} AÑOS · POT {c.pot || 92}
             </span>
           </div>
           <span className="mono" style={{ fontSize: "10.5px", color: "var(--mut)" }}>

@@ -225,48 +225,48 @@ export function runCoachVeto(
 
   if (fmt === 3) {
     const ban1 = coachBan(A, B);
-    steps.push({ step: 1, type: "ban", actor: `1. Veto A (${A.name})`, mapName: ban1, detail: `DT ${A.coach.n} bloquea ${ban1}` });
+    steps.push({ step: 1, type: "ban", actor: `Veto A (${A.name})`, mapName: ban1, detail: `DT ${A.coach.n} bloquea ${ban1}` });
 
     const ban2 = coachBan(B, A);
-    steps.push({ step: 2, type: "ban", actor: `2. Veto B (${B.name})`, mapName: ban2, detail: `DT ${B.coach.n} bloquea ${ban2}` });
+    steps.push({ step: 2, type: "ban", actor: `Veto B (${B.name})`, mapName: ban2, detail: `DT ${B.coach.n} bloquea ${ban2}` });
 
     const pick1 = coachPick(A, B, forcedFirstMap !== "AUTO" ? forcedFirstMap : null);
-    registerPlayableMap(pick1, A.name, B, 3, `3. Pick M1 · A (${A.name})`);
+    registerPlayableMap(pick1, A.name, B, 3, `Pick M1 · A (${A.name})`);
 
     const pick2 = coachPick(B, A);
-    registerPlayableMap(pick2, B.name, A, 4, `4. Pick M2 · B (${B.name})`);
+    registerPlayableMap(pick2, B.name, A, 4, `Pick M2 · B (${B.name})`);
 
     const ban3 = coachBan(A, B);
-    steps.push({ step: 5, type: "ban", actor: `5. Veto A (${A.name})`, mapName: ban3, detail: `DT ${A.coach.n} descarta ${ban3}` });
+    steps.push({ step: 5, type: "ban", actor: `Veto A (${A.name})`, mapName: ban3, detail: `DT ${A.coach.n} descarta ${ban3}` });
 
     const ban4 = coachBan(B, A);
-    steps.push({ step: 6, type: "ban", actor: `6. Veto B (${B.name})`, mapName: ban4, detail: `DT ${B.coach.n} descarta ${ban4}` });
+    steps.push({ step: 6, type: "ban", actor: `Veto B (${B.name})`, mapName: ban4, detail: `DT ${B.coach.n} descarta ${ban4}` });
 
     const decider = remaining[0];
     removeMap(decider);
-    registerPlayableMap(decider, "DECIDER", A, 7, "7. M3 (Decider)");
+    registerPlayableMap(decider, "DECIDER", A, 7, "M3 (Decider)");
   } else if (fmt === 5) {
     const ban1 = coachBan(A, B);
-    steps.push({ step: 1, type: "ban", actor: `1. Veto A (${A.name})`, mapName: ban1, detail: `DT ${A.coach.n} bloquea ${ban1}` });
+    steps.push({ step: 1, type: "ban", actor: `Veto A (${A.name})`, mapName: ban1, detail: `DT ${A.coach.n} bloquea ${ban1}` });
 
     const ban2 = coachBan(B, A);
-    steps.push({ step: 2, type: "ban", actor: `2. Veto B (${B.name})`, mapName: ban2, detail: `DT ${B.coach.n} bloquea ${ban2}` });
+    steps.push({ step: 2, type: "ban", actor: `Veto B (${B.name})`, mapName: ban2, detail: `DT ${B.coach.n} bloquea ${ban2}` });
 
     const pick1 = coachPick(A, B, forcedFirstMap !== "AUTO" ? forcedFirstMap : null);
-    registerPlayableMap(pick1, A.name, B, 3, `3. Pick M1 · A (${A.name})`);
+    registerPlayableMap(pick1, A.name, B, 3, `Pick M1 · A (${A.name})`);
 
     const pick2 = coachPick(B, A);
-    registerPlayableMap(pick2, B.name, A, 4, `4. Pick M2 · B (${B.name})`);
+    registerPlayableMap(pick2, B.name, A, 4, `Pick M2 · B (${B.name})`);
 
     const pick3 = coachPick(A, B);
-    registerPlayableMap(pick3, A.name, B, 5, `5. Pick M3 · A (${A.name})`);
+    registerPlayableMap(pick3, A.name, B, 5, `Pick M3 · A (${A.name})`);
 
     const pick4 = coachPick(B, A);
-    registerPlayableMap(pick4, B.name, A, 6, `6. Pick M4 · B (${B.name})`);
+    registerPlayableMap(pick4, B.name, A, 6, `Pick M4 · B (${B.name})`);
 
     const decider = remaining[0];
     removeMap(decider);
-    registerPlayableMap(decider, "DECIDER", A, 7, "7. M5 (Decider)");
+    registerPlayableMap(decider, "DECIDER", A, 7, "M5 (Decider)");
   } else {
     for (let s = 1; s <= 6; s++) {
       const turnTeam = s % 2 === 1 ? A : B;
@@ -275,13 +275,13 @@ export function runCoachVeto(
       steps.push({
         step: s,
         type: "ban",
-        actor: `${s}. Veto ${s % 2 === 1 ? "A" : "B"} (${turnTeam.name})`,
+        actor: `Veto ${s % 2 === 1 ? "A" : "B"} (${turnTeam.name})`,
         mapName: bMap,
         detail: `DT ${turnTeam.coach.n} descarta ${bMap}`
       });
     }
     const decider = remaining[0];
-    registerPlayableMap(decider, "DECIDER", A, 7, "7. Mapa Único");
+    registerPlayableMap(decider, "DECIDER", A, 7, "Mapa Único");
   }
 
   return { duel, steps, scheduledMaps };

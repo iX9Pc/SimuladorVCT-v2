@@ -265,11 +265,54 @@ export interface ClutchInfo {
   won: boolean;
 }
 
+export type CoachTier = "basic" | "tactical" | "mastermind";
+export type RadarTacticalHint = "default" | "fast_exec" | "slow_control" | "stack_retake";
+
+export interface TacticalDirectiveModifiers {
+  openingMult?: number;
+  midRoundMult?: number;
+  clutchBonus?: number;
+  ecoBoost?: number;
+  varianceDelta?: number;
+  suppressEnemyMvp?: number;
+}
+
+export interface TacticalDirective {
+  id: string;
+  title: string;
+  shortTag: string;
+  statGate: "OVR" | "MAC" | "MIC" | "ADP" | "DISC";
+  statValue: number;
+  tierRequired: CoachTier;
+  risk: "bajo" | "medio" | "alto";
+  durationRounds: number;
+  summary: string;
+  radarHint: RadarTacticalHint;
+  modifiers: TacticalDirectiveModifiers;
+}
+
+export interface LiveTimeoutPrompt {
+  mapIdx: number;
+  roundNum: number;
+  teamIdx: 0 | 1;
+  coachName: string;
+  coachOvr: number;
+  coachTier: CoachTier;
+  reason: string;
+  diagnosis: string;
+  score: [number, number];
+  timeoutsRemaining: number;
+  options: TacticalDirective[];
+}
+
 export interface TimeoutEvent {
   ti: 0 | 1;
   coach: string;
   team: string;
   scoreCtx: string;
+  directiveTitle?: string;
+  coachTier?: CoachTier;
+  diagnosis?: string;
 }
 
 export interface HighlightEvent {
@@ -289,6 +332,8 @@ export interface RoundResult {
   timeouts: TimeoutEvent[];
   survivors: string[];
   score: [number, number];
+  radarHint?: RadarTacticalHint;
+  activeDirectiveLabel?: string;
 }
 
 export interface MatchResult {

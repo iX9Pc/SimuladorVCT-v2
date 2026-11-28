@@ -6,9 +6,11 @@ import type {
   AxisRecord,
   ClutchInfo,
   Coach,
+  CoachTier,
   EconType,
   HighlightEvent,
   KillEvent,
+  LiveTimeoutPrompt,
   MapConfig,
   MapName,
   MatchResult,
@@ -21,6 +23,7 @@ import type {
   SeriesOptions,
   SeriesResult,
   SimOptions,
+  TacticalDirective,
   TeamInput,
   TimeoutEvent
 } from "./types.ts";
@@ -397,6 +400,665 @@ export function simMatch(
     pickedBy: typeof mapSpec === "object" ? mapSpec.pickedBy : "VCT",
     sideChooser: typeof mapSpec === "object" ? mapSpec.sideChooser : tLeft.name,
     sideChosen: typeof mapSpec === "object" ? mapSpec.sideChosen : "ATK"
+  };
+}
+
+export function calcCoachOvr(coach: Coach): number {
+  return Math.round(
+    coach.macro * 0.28 +
+      coach.micro * 0.22 +
+      coach.adapt * 0.26 +
+      coach.disc * 0.14 +
+      coach.dev * 0.1
+  );
+}
+
+export function getCoachTier(coach: Coach): CoachTier {
+  const ovr = calcCoachOvr(coach);
+  if (ovr >= 87) return "mastermind";
+  if (ovr >= 78) return "tactical";
+  return "basic";
+}
+
+function analyzePlayedTelemetry(
+  map: MatchResult,
+  shownRounds: number,
+  teamIdx: 0 | 1
+): {
+  sc: [number, number];
+  ls: [number, number];
+  cr: [number, number];
+  timeoutsLeft: [number, number];
+  lastUserTimeoutRound: number;
+  myFbPct: number;
+  enemyMvpId: string | null;
+  enemyMvpName: string | null;
+  enemyMvpKills: number;
+  myEcoLosses: number;
+} {
+  const oppIdx: 0 | 1 = teamIdx === 0 ? 1 : 0;
+  const sc: [number, number] = [0, 0];
+  let cr: [number, number] = [800, 800];
+  let ls: [number, number] = [0, 0];
+  const timeoutsLeft: [number, number] = [2, 2];
+  let lastUserTimeoutRound = -10;
+  let fbMy = 0;
+  let fbTotal = 0;
+  let myEcoLosses = 0;
+  const enemyKills: Record<string, number> = {};
+
+  const played = map.rounds.slice(0, shownRounds);
+  for (const r of played) {
+    if (r.n === 13) {
+      cr = [800, 800];
+      ls = [0, 0];
+    }
+    for (const to of r.timeouts) {
+      if (timeoutsLeft[to.ti] > 0) timeoutsLeft[to.ti]--;
+      if (to.ti === teamIdx) lastUserTimeoutRound = r.n;
+    }
+    const fbEv = r.ev.find((e) => e.fb);
+    if (fbEv) {
+      fbTotal++;
+      if (Number(fbEv.k.split("-")[0]) === teamIdx) fbMy++;
+    }
+    for (const ev of r.ev) {
+      if (Number(ev.k.split("-")[0]) === oppIdx) {
+        enemyKills[ev.k] = (enemyKills[ev.k] || 0) + 1;
+      }
+    }
+    if (r.win !== teamIdx && (r.econ[teamIdx] === "Eco" || r.econ[teamIdx] === "Force")) {
+      myEcoLosses++;
+    }
+
+    const spend = (t: EconType) => (t === "Pistol" ? 800 : t === "Full" ? 3900 : t === "Force" ? 2400 : 0);
+    const ot = r.n > 24;
+    for (const i of [0, 1] as const) {
+      const w = i === r.win;
+      cr[i] =
+        Math.min(9000, Math.max(0, cr[i] - (ot ? 0 : spend(r.econ[i]) * (w ? 0.5 : 1)))) +
+        (w ? 3000 : 1900 + 500 * Math.min(ls[i], 2));
+      ls[i] = w ? 0 : ls[i] + 1;
+    }
+    if (ot) cr = [5000, 5000];
+    sc[r.win]++;
+  }
+
+  let enemyMvpId: string | null = null;
+  let enemyMvpKills = 0;
+  for (const [id, k] of Object.entries(enemyKills)) {
+    if (k > enemyMvpKills) {
+      enemyMvpKills = k;
+      enemyMvpId = id;
+    }
+  }
+  const enemyMvpName = enemyMvpId
+    ? map.teams[oppIdx].units[Number(enemyMvpId.split("-")[1])]?.p.n ?? null
+    : null;
+
+  return {
+    sc,
+    ls,
+    cr,
+    timeoutsLeft,
+    lastUserTimeoutRound,
+    myFbPct: fbTotal > 0 ? Math.round((fbMy / fbTotal) * 100) : 50,
+    enemyMvpId,
+    enemyMvpName,
+    enemyMvpKills,
+    myEcoLosses
+  };
+}
+
+export function shouldCoachCallLiveTimeout(
+  map: MatchResult,
+  shownRounds: number,
+  userTeamIdx: 0 | 1,
+  userTimeoutsCalledThisMap: number,
+  lastPromptedRound: number
+): { trigger: boolean; reason: string } {
+  if (shownRounds < 3 || shownRounds >= map.rounds.length) {
+    return { trigger: false, reason: "" };
+  }
+  if (userTimeoutsCalledThisMap >= 2) return { trigger: false, reason: "" };
+  const nextRoundNum = shownRounds + 1;
+  if (nextRoundNum === 13) return { trigger: false, reason: "" }; // Pistol cambio de lado
+  if (shownRounds - lastPromptedRound < 3) return { trigger: false, reason: "" };
+
+  const tel = analyzePlayedTelemetry(map, shownRounds, userTeamIdx);
+  const oppIdx: 0 | 1 = userTeamIdx === 0 ? 1 : 0;
+  const coach = map.teams[userTeamIdx].coach;
+  const tier = getCoachTier(coach);
+  const myLs = tel.ls[userTeamIdx];
+  const deficit = tel.sc[oppIdx] - tel.sc[userTeamIdx];
+
+  if (tel.sc[oppIdx] >= 12 && myLs >= 1) {
+    return { trigger: true, reason: `Match point rival (${tel.sc[0]}-${tel.sc[1]}): último ajuste clave` };
+  }
+  if (myLs >= 3) {
+    return { trigger: true, reason: `Racha rival de ${myLs} rondas seguidas (${tel.sc[0]}-${tel.sc[1]})` };
+  }
+  if (tier === "mastermind" && myLs >= 2 && (deficit >= 3 || tel.sc[oppIdx] >= 10)) {
+    return {
+      trigger: true,
+      reason: `Lectura temprana de DT ${coach.n}: frenar momentum rival (${tel.sc[0]}-${tel.sc[1]})`
+    };
+  }
+  if (tier === "tactical" && myLs >= 2 && tel.sc[oppIdx] >= 11) {
+    return { trigger: true, reason: `Zona crítica de cierre (${tel.sc[0]}-${tel.sc[1]})` };
+  }
+  if (shownRounds >= 7 && deficit >= 5 && myLs >= 2) {
+    return { trigger: true, reason: `Desventaja crítica de ${deficit} rondas en ${map.mapName}` };
+  }
+  return { trigger: false, reason: "" };
+}
+
+export function generateCoachTimeoutPrompt(
+  map: MatchResult,
+  mapIdx: number,
+  shownRounds: number,
+  userTeamIdx: 0 | 1,
+  reason: string,
+  userTimeoutsCalledThisMap: number
+): LiveTimeoutPrompt {
+  const coach = map.teams[userTeamIdx].coach;
+  const coachOvr = calcCoachOvr(coach);
+  const tier = getCoachTier(coach);
+  const tel = analyzePlayedTelemetry(map, shownRounds, userTeamIdx);
+  const oppIdx: 0 | 1 = userTeamIdx === 0 ? 1 : 0;
+  const oppName = map.teams[oppIdx].name;
+
+  const baseScale = tier === "mastermind" ? 1.25 : tier === "tactical" ? 1.0 : 0.72;
+
+  const basicOptions: TacticalDirective[] = [
+    {
+      id: "stabilize_default",
+      title: "Estabilizar Default & Control",
+      shortTag: "CONTROL",
+      statGate: "OVR",
+      statValue: coachOvr,
+      tierRequired: "basic",
+      risk: "bajo",
+      durationRounds: 2,
+      summary: "Reduce errores en mid-round, calma el ritmo y asegura intercambios limpios (+Estabilidad 2 rondas).",
+      radarHint: "slow_control",
+      modifiers: {
+        midRoundMult: 1 + 0.032 * baseScale,
+        varianceDelta: -0.008
+      }
+    },
+    {
+      id: "aggressive_duels",
+      title: "Presión Agresiva en Aperturas",
+      shortTag: "AGRESIVO",
+      statGate: "OVR",
+      statValue: coachOvr,
+      tierRequired: "basic",
+      risk: "alto",
+      durationRounds: 2,
+      summary: "Busca primeras bajas rápidas para romper el ritmo rival (+Duelos iniciales, mayor varianza).",
+      radarHint: "fast_exec",
+      modifiers: {
+        openingMult: 1 + 0.055 * baseScale,
+        varianceDelta: 0.01
+      }
+    }
+  ];
+
+  const tacticalPool: TacticalDirective[] = [
+    {
+      id: "anti_strat_macro",
+      title: "Anti-Strat Macro & Rotaciones",
+      shortTag: "MACRO",
+      statGate: "MAC",
+      statValue: coach.macro,
+      tierRequired: "tactical",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: `Reorganiza defaults y timings contra ${oppName} (+Macro y control de sitio durante 3 rondas).`,
+      radarHint: "stack_retake",
+      modifiers: {
+        midRoundMult: 1 + (0.038 + Math.max(0, coach.macro - 78) * 0.0022),
+        openingMult: 1 + 0.018
+      }
+    },
+    {
+      id: "utility_setplay",
+      title: "Set-Plays de Utilidad & Trades",
+      shortTag: "MICRO",
+      statGate: "MIC",
+      statValue: coach.micro,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: "Ejecuciones coordinadas de flashes y trades garantizados (+Aperturas y ventaja en rondas forzadas).",
+      radarHint: "fast_exec",
+      modifiers: {
+        openingMult: 1 + (0.045 + Math.max(0, coach.micro - 78) * 0.0024),
+        ecoBoost: 0.08
+      }
+    },
+    {
+      id: "mental_reset",
+      title: "Reset Mental & Protocolo Clutch",
+      shortTag: "MENTAL",
+      statGate: "DISC",
+      statValue: coach.disc,
+      tierRequired: "tactical",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Corta el tilt tras la racha rival: máxima sangre fría en situaciones 1vX y post-plant.",
+      radarHint: "slow_control",
+      modifiers: {
+        clutchBonus: 5 + Math.round(Math.max(0, coach.disc - 75) * 0.35),
+        midRoundMult: 1 + 0.03,
+        varianceDelta: -0.012
+      }
+    },
+    {
+      id: "adapt_tempo",
+      title: "Cambio Radical de Tempo",
+      shortTag: "ADAPT",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: "Alterna fakes lentos con explosiones tardías para descolocar las lecturas del IGL rival.",
+      radarHint: "fast_exec",
+      modifiers: {
+        openingMult: 1 + 0.035,
+        midRoundMult: 1 + (0.036 + Math.max(0, coach.adapt - 78) * 0.0024)
+      }
+    }
+  ];
+  tacticalPool.sort((a, b) => b.statValue - a.statValue);
+
+  const options: TacticalDirective[] = [];
+  if (tier === "basic") {
+    options.push(...basicOptions);
+  } else if (tier === "tactical") {
+    options.push(tacticalPool[0], tacticalPool[1], basicOptions[0]);
+  } else {
+    // Mastermind (OVR >= 87): 4 options including a telemetry-driven Mastermind signature call!
+    const mvpLabel = tel.enemyMvpName ? `Aislamiento Total a ${tel.enemyMvpName}` : "Anulación del Carry Rival";
+    const masterPlay: TacticalDirective =
+      tel.enemyMvpName && tel.enemyMvpKills >= 8
+        ? {
+            id: "mastermind_antimvp",
+            title: `Jugada Maestra: ${mvpLabel}`,
+            shortTag: "MASTERMIND",
+            statGate: "ADP",
+            statValue: coach.adapt,
+            tierRequired: "mastermind",
+            risk: "medio",
+            durationRounds: 3,
+            summary: `Protocolo de doble utilidad y re-peek coordinado para neutralizar a ${tel.enemyMvpName} (${tel.enemyMvpKills} kills) + bono macro global.`,
+            radarHint: "stack_retake",
+            modifiers: {
+              suppressEnemyMvp: 0.14,
+              midRoundMult: 1.055,
+              openingMult: 1.04
+            }
+          }
+        : {
+            id: "mastermind_econ_fake",
+            title: "Jugada Maestra: Lectura Total & Contragolpe",
+            shortTag: "MASTERMIND",
+            statGate: "MAC",
+            statValue: coach.macro,
+            tierRequired: "mastermind",
+            risk: "bajo",
+            durationRounds: 3,
+            summary: "Lectura exacta de economía y rotaciones rivales: doble bonificación en aperturas, mid-round y rondas de bajo presupuesto.",
+            radarHint: "slow_control",
+            modifiers: {
+              openingMult: 1.052,
+              midRoundMult: 1.058,
+              clutchBonus: 6,
+              ecoBoost: 0.12,
+              varianceDelta: -0.01
+            }
+          };
+
+    options.push(masterPlay, tacticalPool[0], tacticalPool[1], tacticalPool[2]);
+  }
+
+  let diagnosis: string;
+  if (tier === "mastermind") {
+    const mvpNote = tel.enemyMvpName
+      ? `${tel.enemyMvpName} lleva ${tel.enemyMvpKills} bajas marcando el ritmo rival.`
+      : `${oppName} está ganando las rotaciones intermedias.`;
+    diagnosis = `Diagnóstico Mastermind (OVR ${coachOvr}): ganamos solo el ${tel.myFbPct}% de primeras bajas en ${map.mapName}. ${mvpNote} Recomiendo golpe táctico inmediato para quebrar su economía.`;
+  } else if (tier === "tactical") {
+    diagnosis = `Lectura de DT ${coach.n} (OVR ${coachOvr}): tenemos ${tel.myFbPct}% en duelos de apertura contra ${oppName}. Hay margen claro para ajustar el plan de las próximas 3 rondas.`;
+  } else {
+    diagnosis = `DT ${coach.n} (OVR ${coachOvr}) pide pausa básica para ordenar al equipo. Mejora o ficha un Head Coach de élite para desbloquear lecturas avanzadas y jugadas maestras.`;
+  }
+
+  return {
+    mapIdx,
+    roundNum: shownRounds + 1,
+    teamIdx: userTeamIdx,
+    coachName: coach.n,
+    coachOvr,
+    coachTier: tier,
+    reason,
+    diagnosis,
+    score: [tel.sc[0], tel.sc[1]],
+    timeoutsRemaining: Math.max(0, 2 - userTimeoutsCalledThisMap),
+    options
+  };
+}
+
+export function resimulateMapFromCheckpoint(
+  map: MatchResult,
+  afterRoundCount: number,
+  teamIdx: 0 | 1,
+  directive: TacticalDirective,
+  exp = DEFAULT_EXP
+): MatchResult {
+  const mapMod = getMapConfig(map.mapName);
+  const keptRounds = map.rounds.slice(0, afterRoundCount);
+  const tel = analyzePlayedTelemetry(map, afterRoundCount, teamIdx);
+  const oppIdx: 0 | 1 = teamIdx === 0 ? 1 : 0;
+
+  const teams = map.teams;
+  const igm = teams.map(
+    (t) =>
+      1 +
+      (Math.max(...t.units.map((u) => u.p.igl)) * mapMod.igl - 80) / 800 +
+      (t.coach.macro * mapMod.igl - 80) / 1000
+  );
+
+  const sc: [number, number] = [tel.sc[0], tel.sc[1]];
+  let cr: [number, number] = [tel.cr[0], tel.cr[1]];
+  let ls: [number, number] = [tel.ls[0], tel.ls[1]];
+  const timeoutsLeft: [number, number] = [tel.timeoutsLeft[0], tel.timeoutsLeft[1]];
+  const timeoutActive: [number, number] = [0, 0];
+
+  // Consume user timeout and arm the active tactical directive
+  timeoutsLeft[teamIdx] = Math.max(0, timeoutsLeft[teamIdx] - 1);
+  timeoutActive[teamIdx] = Math.max(2, directive.durationRounds);
+  let directiveLeft = Math.max(2, directive.durationRounds);
+  let firstDirectiveRound = true;
+
+  const rounds: RoundResult[] = keptRounds.slice();
+  let n = keptRounds.length;
+
+  while (true) {
+    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 40) break;
+    n++;
+    if (n === 13) {
+      cr = [800, 800];
+      ls = [0, 0];
+    }
+    const ot = n > 24;
+    const pist = n === 1 || n === 13;
+
+    const leftIsAtkNow =
+      n <= 12 ? map.leftStartsAtk : !ot ? !map.leftStartsAtk : n % 2 === 1 ? map.leftStartsAtk : !map.leftStartsAtk;
+    const sideBias0 = leftIsAtkNow ? mapMod.atkBias : mapMod.defBias;
+    const sideBias1 = leftIsAtkNow ? mapMod.defBias : mapMod.atkBias;
+
+    const tp = ([0, 1] as const).map((i): [EconType, number, number] =>
+      pist
+        ? ["Pistol", 1, 800]
+        : ot
+          ? ["Full", 1, 0]
+          : cr[i] >= 3900
+            ? ["Full", 1, 3900]
+            : cr[i] >= 2400
+              ? ["Force", 0.9, 2400]
+              : ["Eco", 0.72, 0]
+    );
+
+    const calledTimeouts: TimeoutEvent[] = [];
+    if (firstDirectiveRound) {
+      firstDirectiveRound = false;
+      calledTimeouts.push({
+        ti: teamIdx,
+        coach: teams[teamIdx].coach.n,
+        team: teams[teamIdx].name,
+        scoreCtx: `[${sc[0]}-${sc[1]}]`,
+        directiveTitle: directive.title,
+        coachTier: getCoachTier(teams[teamIdx].coach)
+      });
+    }
+
+    // Rival AI coach can still call its own timeouts normally
+    if (!pist && timeoutsLeft[oppIdx] > 0 && (ls[oppIdx] === 3 || (n >= 10 && ls[oppIdx] === 2 && sc[teamIdx] >= 11))) {
+      timeoutsLeft[oppIdx]--;
+      timeoutActive[oppIdx] = 2;
+      calledTimeouts.push({
+        ti: oppIdx,
+        coach: teams[oppIdx].coach.n,
+        team: teams[oppIdx].name,
+        scoreCtx: `[${sc[0]}-${sc[1]}]`
+      });
+    }
+
+    const dirActiveNow = directiveLeft > 0;
+    const mods = dirActiveNow ? directive.modifiers : {};
+
+    const adp = ([0, 1] as const).map((i) => {
+      const flexBoost = 1 + Math.max(0, teams[i].comp.bonuses.flex) * 0.5;
+      let base = !pist && ls[i] >= 2 ? 1 + ((teams[i].coach.adapt - 75) / 600) * flexBoost : 1;
+      if (timeoutActive[i] > 0) base *= 1 + ((teams[i].coach.adapt - 68) / 380) * flexBoost;
+      if (i === teamIdx && dirActiveNow && mods.midRoundMult) {
+        base *= mods.midRoundMult;
+      }
+      return base;
+    });
+
+    const roundSwing = ([0, 1] as const).map((i) => {
+      const extraVar = i === teamIdx && dirActiveNow ? mods.varianceDelta || 0 : 0;
+      const sigma = Math.max(0.004, 0.012 + teams[i].comp.varianceBoost + extraVar);
+      return 1 + gauss() * sigma;
+    });
+
+    const al: [MatchUnit[], MatchUnit[]] = [teams[0].units.slice(), teams[1].units.slice()];
+    const ev: KillEvent[] = [];
+    const cs: [Omit<ClutchInfo, "won"> | null, Omit<ClutchInfo, "won"> | null] = [null, null];
+    const idOf = (ti: 0 | 1, u: MatchUnit) => `${ti}-${teams[ti].units.indexOf(u)}`;
+
+    let last: { kt: 0 | 1; k: MatchUnit; v: MatchUnit } | null = null;
+    let first = true;
+
+    while (al[0].length && al[1].length) {
+      const a = first ? wpick(al[0], mapMod) : rnd(al[0]);
+      const b = first ? wpick(al[1], mapMod) : rnd(al[1]);
+
+      const dirOpen0 = teamIdx === 0 && dirActiveNow && first && mods.openingMult ? mods.openingMult : 1;
+      const dirOpen1 = teamIdx === 1 && dirActiveNow && first && mods.openingMult ? mods.openingMult : 1;
+      const ecoMod0 =
+        teamIdx === 0 && dirActiveNow && mods.ecoBoost && (tp[0][0] === "Eco" || tp[0][0] === "Force")
+          ? Math.min(1, tp[0][1] + mods.ecoBoost)
+          : tp[0][1];
+      const ecoMod1 =
+        teamIdx === 1 && dirActiveNow && mods.ecoBoost && (tp[1][0] === "Eco" || tp[1][0] === "Force")
+          ? Math.min(1, tp[1][1] + mods.ecoBoost)
+          : tp[1][1];
+
+      const suppress0 =
+        teamIdx === 1 && dirActiveNow && mods.suppressEnemyMvp && tel.enemyMvpId === idOf(0, a)
+          ? 1 - mods.suppressEnemyMvp
+          : 1;
+      const suppress1 =
+        teamIdx === 0 && dirActiveNow && mods.suppressEnemyMvp && tel.enemyMvpId === idOf(1, b)
+          ? 1 - mods.suppressEnemyMvp
+          : 1;
+
+      const cluBonus0 =
+        teamIdx === 0 && dirActiveNow && mods.clutchBonus && al[0].length === 1 && al[1].length >= 2
+          ? 1 + mods.clutchBonus * 0.012
+          : 1;
+      const cluBonus1 =
+        teamIdx === 1 && dirActiveNow && mods.clutchBonus && al[1].length === 1 && al[0].length >= 2
+          ? 1 + mods.clutchBonus * 0.012
+          : 1;
+
+      const s0 =
+        calcStrength(
+          a,
+          first,
+          al[0].length === 1 && al[1].length >= 2,
+          ecoMod0,
+          igm[0] * adp[0] * sideBias0 * roundSwing[0] * dirOpen0 * (first ? 1 + (teams[0].coach.micro - 80) / 800 : 1),
+          mapMod,
+          tp[0][0],
+          leftIsAtkNow,
+          teams[0].comp.bonuses,
+          teams[0].comp.eqBonus,
+          exp
+        ) *
+        suppress0 *
+        cluBonus0;
+
+      const s1 =
+        calcStrength(
+          b,
+          first,
+          al[1].length === 1 && al[0].length >= 2,
+          ecoMod1,
+          igm[1] * adp[1] * sideBias1 * roundSwing[1] * dirOpen1 * (first ? 1 + (teams[1].coach.micro - 80) / 800 : 1),
+          mapMod,
+          tp[1][0],
+          !leftIsAtkNow,
+          teams[1].comp.bonuses,
+          teams[1].comp.eqBonus,
+          exp
+        ) *
+        suppress1 *
+        cluBonus1;
+
+      const kt: 0 | 1 = Math.random() < s0 / (s0 + s1) ? 0 : 1;
+      const vt: 0 | 1 = kt === 0 ? 1 : 0;
+      const k = kt ? b : a;
+      const v = kt ? a : b;
+      const mates = al[kt].filter((u) => u !== k);
+
+      ev.push({
+        k: idOf(kt, k),
+        v: idOf(vt, v),
+        fb: first,
+        tr: Boolean(last && last.kt !== kt && v === last.k),
+        as: mates.length && Math.random() < 0.45 ? idOf(kt, rnd(mates)) : null
+      });
+
+      last = { kt, k, v };
+      first = false;
+      al[vt] = al[vt].filter((u) => u !== v);
+
+      for (const i of [0, 1] as const) {
+        if (al[i].length === 1 && al[1 - i].length >= 2 && !cs[i]) {
+          cs[i] = { id: idOf(i, al[i][0]), x: al[1 - i].length };
+        }
+      }
+    }
+
+    const win: 0 | 1 = al[0].length ? 0 : 1;
+    const before: [number, number] = [sc[0], sc[1]];
+    const cl: ClutchInfo | null = cs[win] ? { ...cs[win]!, won: true } : null;
+
+    const nm = (id: string) => {
+      const [t, i] = id.split("-").map(Number);
+      return teams[t].units[i].p.n;
+    };
+    const agOf = (id: string) => {
+      const [t, i] = id.split("-").map(Number);
+      return teams[t].units[i].agent;
+    };
+
+    const cnt: Record<string, number> = {};
+    ev.forEach((e) => {
+      cnt[e.k] = (cnt[e.k] || 0) + 1;
+    });
+
+    const ctx = `[${before[0]}-${before[1]}]`;
+    const tn = teams[win].name;
+    const hl: HighlightEvent[] = [];
+    const end =
+      before[win] === 12
+        ? " Con esa ronda cierra el mapa."
+        : before[1 - win] === 12
+          ? " Evita el match point rival."
+          : "";
+
+    calledTimeouts.forEach((to) => {
+      hl.push({
+        r: n,
+        t: "to",
+        x: to.directiveTitle
+          ? `PAUSA TÁCTICA (${to.team}): DT ${to.coach} ejecuta "${to.directiveTitle}" en ${to.scoreCtx} (${directive.durationRounds} rondas).`
+          : `TIMEOUT TÁCTICO: DT ${to.coach} (${to.team}) pide pausa en ${to.scoreCtx} para ajustar lecturas (+Adaptación ${teams[to.ti].coach.adapt}).`
+      });
+    });
+
+    const isDecisiveRound = n === 12 || n >= 22 || (tp[win][0] === "Eco" && tp[1 - win][0] === "Full");
+    for (const id in cnt) {
+      const c = cnt[id];
+      const name = nm(id);
+      const ag = agOf(id);
+      if (c === 5) {
+        hl.push({ r: n, t: "ace", x: `ACE de ${name} (${ag}): limpia a los cinco rivales en R${n} ${ctx}.${end}` });
+      } else if (c === 4) {
+        hl.push({ r: n, t: "mk", x: `${name} (${ag}) conecta un 4K decisivo en R${n} ${ctx}.${end}` });
+      } else if (c === 3 && isDecisiveRound) {
+        hl.push({ r: n, t: "mk", x: `Triple kill clave de ${name} (${ag}) en ronda crítica (R${n} ${ctx}).${end}` });
+      }
+    }
+
+    if (cl && cl.x >= 2) {
+      hl.unshift({
+        r: n,
+        t: cl.x >= 3 ? "ace" : "cl",
+        x: `R${n} ${ctx}: CLUTCH 1v${cl.x} de ${nm(cl.id)} (${agOf(cl.id)}) para ${tn}.${end}`
+      });
+    }
+
+    if (tp[win][0] === "Eco" && tp[1 - win][0] === "Full") {
+      hl.push({ r: n, t: "up", x: `Batacazo eco (Thrifty): ${tn} gana R${n} ${ctx} contra un full buy.` });
+    }
+
+    for (const i of [0, 1] as const) {
+      const w = i === win;
+      cr[i] =
+        Math.min(9000, Math.max(0, cr[i] - tp[i][2] * (w ? 0.5 : 1))) +
+        (w ? 3000 : 1900 + 500 * Math.min(ls[i], 2));
+      ls[i] = w ? 0 : ls[i] + 1;
+      if (timeoutActive[i] > 0) timeoutActive[i]--;
+    }
+
+    if (ot) cr = [5000, 5000];
+    sc[win]++;
+
+    const survivors = Array.from(
+      new Set([...al[0].map((u) => idOf(0, u)), ...al[1].map((u) => idOf(1, u))])
+    );
+    rounds.push({
+      n,
+      before,
+      win,
+      econ: [tp[0][0], tp[1][0]],
+      ev,
+      cl,
+      hl,
+      timeouts: calledTimeouts,
+      survivors,
+      score: [sc[0], sc[1]],
+      radarHint: dirActiveNow ? directive.radarHint : undefined,
+      activeDirectiveLabel: dirActiveNow ? `${directive.title} (${directiveLeft}R)` : undefined
+    });
+
+    if (directiveLeft > 0) directiveLeft--;
+    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 40) break;
+  }
+
+  return {
+    ...map,
+    rounds,
+    sc
   };
 }
 

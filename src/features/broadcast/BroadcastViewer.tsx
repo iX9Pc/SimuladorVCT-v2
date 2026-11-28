@@ -1,12 +1,20 @@
 import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, SkipForward } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { AxisName, HighlightEvent, MatchResult, SeriesResult } from "../../core/index.ts";
+import type {
+  AxisName,
+  HighlightEvent,
+  LiveTimeoutPrompt,
+  MatchResult,
+  SeriesResult,
+  TacticalDirective
+} from "../../core/index.ts";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { ShareBar } from "../social/ShareBar.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useMatchStore } from "../../stores/useMatchStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
+import { CoachTimeoutPanel } from "./CoachTimeoutPanel.tsx";
 import { Radar2DCanvas } from "./Radar2DCanvas.tsx";
 import { StorySummary } from "./StorySummary.tsx";
 import {
@@ -26,6 +34,9 @@ export interface BroadcastViewerProps {
   externalRevealedMaps?: number;
   externalIsAutoPlaying?: boolean;
   externalContextLabel?: string | null;
+  externalTimeoutPrompt?: LiveTimeoutPrompt | null;
+  onExternalChooseDirective?: (directive: TacticalDirective) => void;
+  onExternalAutoDirective?: () => void;
   onExternalSelectTab?: (tab: number | "SERIES") => void;
   onExternalStepRound?: () => void;
   onExternalToggleAutoPlay?: () => void;
@@ -390,7 +401,11 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="h-2 w-2 rounded-full bg-vct shrink-0" />
             <span className="font-mono text-xs font-semibold uppercase tracking-wide text-ink truncate">
-              SERIE OFICIAL · {contextLabel || "Transmisión Oficial"}
+              SERIE OFICIAL ·{" "}
+              {(contextLabel || "Transmisión Oficial").replace(
+                /(\(bo\d+\))\s*\1/gi,
+                "$1"
+              )}
             </span>
           </div>
 
@@ -398,8 +413,9 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
             {props.onExternalStepRound && (
               <button
                 type="button"
+                disabled={Boolean(props.externalTimeoutPrompt)}
                 onClick={props.onExternalStepRound}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink hover:bg-canvas transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[11px] font-semibold text-ink hover:bg-canvas transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>+1 Ronda</span>
@@ -408,8 +424,9 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
             {props.onExternalToggleAutoPlay && (
               <button
                 type="button"
+                disabled={Boolean(props.externalTimeoutPrompt)}
                 onClick={props.onExternalToggleAutoPlay}
-                className="inline-flex items-center gap-1 rounded-md bg-vct px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md bg-vct px-2.5 py-1.5 font-mono text-[11px] font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {isAutoPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                 <span>{isAutoPlaying ? "Pausar" : "Auto-Play"}</span>
@@ -489,7 +506,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
                   >
                     <div className="flex items-start justify-between gap-1.5">
                       <span className="font-mono text-[9.5px] uppercase text-ink-muted leading-tight truncate">
-                        {st.step}. {st.actor}
+                        {st.step}. {st.actor.replace(/^\d+\.\s*/, "")}
                       </span>
                       <span
                         className={`rounded border px-1 py-0.5 font-mono text-[8.5px] font-bold uppercase shrink-0 leading-none ${tagCls}`}
@@ -534,6 +551,10 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           </button>
         )}
         {series.maps.map((m, idx) => {
+          const maxVisibleIdx = liveFinished
+            ? series.maps.length - 1
+            : Math.max(liveMapIdx, revealedMaps - 1);
+          if (!liveFinished && idx > maxVisibleIdx) return null;
           const locked = !liveFinished && idx > liveMapIdx;
           const isAct = activeTab === idx;
           let statusLabel = "PENDIENTE";
@@ -598,15 +619,19 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
           {/* Center Score */}
           <div className="text-center px-4">
-            <div className="inline-block rounded border border-line bg-canvas/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+            <div className="inline-block rounded border border-line bg-canvas/70 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted tabular-nums">
               {isSeriesView
                 ? `SERIE BO${series.format} · RESULTADO FINAL`
-                : `MAPA ${activeMapIdx + 1}/${series.maps.length}: ${activeMap.mapName} (PICK: ${activeMap.pickedBy}) · SERIE [${liveSeriesWins[0]}-${liveSeriesWins[1]}] · ${
-                    isMapDone ? "FINAL" : `VIVO R${shownRounds}/${activeMap.rounds.length}`
+                : `${
+                    liveFinished
+                      ? `MAPA ${activeMapIdx + 1}/${series.maps.length}`
+                      : `MAPA ${activeMapIdx + 1} · BO${series.format}`
+                  }: ${activeMap.mapName} (PICK: ${activeMap.pickedBy}) · SERIE [${liveSeriesWins[0]}-${liveSeriesWins[1]}] · ${
+                    isMapDone ? "FINAL" : `VIVO R${shownRounds}`
                   }`}
             </div>
 
-            <div className="mt-2 flex items-center justify-center gap-4 font-display-vct text-5xl sm:text-6xl font-bold leading-none">
+            <div className="mt-2 flex items-center justify-center gap-4 font-display-vct text-5xl sm:text-6xl font-bold leading-none tabular-nums">
               <span style={{ color: "var(--team-a)" }}>{mapScore[0]}</span>
               <span className="text-ink-muted text-3xl">:</span>
               <span style={{ color: "var(--team-b)" }}>{mapScore[1]}</span>
@@ -617,6 +642,14 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
                 ? series.maps.map((m) => `${m.mapName} ${m.sc[0]}-${m.sc[1]}`).join(" · ")
                 : getHalfSplits(activeMap, shownRounds)}
             </div>
+
+            {!isSeriesView &&
+              visibleRounds[visibleRounds.length - 1]?.activeDirectiveLabel && (
+                <div className="mt-1.5 inline-flex items-center gap-1.5 rounded border border-purple-tac/45 bg-purple-tac/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-purple-tac">
+                  DIRECTIVA ACTIVA ·{" "}
+                  {visibleRounds[visibleRounds.length - 1]?.activeDirectiveLabel}
+                </div>
+              )}
           </div>
 
           {/* Team B */}
@@ -641,6 +674,17 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           </div>
         </div>
       </section>
+
+      {/* LIVE HEAD COACH TACTICAL TIMEOUT BRIEFING */}
+      {props.externalTimeoutPrompt &&
+        props.onExternalChooseDirective &&
+        props.onExternalAutoDirective && (
+          <CoachTimeoutPanel
+            prompt={props.externalTimeoutPrompt}
+            onChooseDirective={props.onExternalChooseDirective}
+            onAutoDecide={props.onExternalAutoDirective}
+          />
+        )}
 
       {/* FULL COMPOSITION SIDE CARDS (Single Map View) */}
       {!isSeriesView && (
@@ -936,8 +980,10 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
                   Log de Rondas ({activeMap.mapName})
                 </span>
-                <span className="font-mono text-[10px] font-semibold text-ink-secondary">
-                  {visibleRounds.length} / {activeMap.rounds.length} RND
+                <span className="font-mono text-[10px] font-semibold text-ink-secondary tabular-nums">
+                  {isMapDone
+                    ? `${visibleRounds.length} / ${activeMap.rounds.length} RND`
+                    : `${visibleRounds.length} RND`}
                 </span>
               </div>
 
@@ -994,6 +1040,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
                                 className="rounded border border-purple-tac/40 bg-purple-tac/10 px-2 py-1 text-[10.5px] text-purple-tac"
                               >
                                 Timeout táctico: DT {to.coach} ({to.team})
+                                {to.directiveTitle ? ` · "${to.directiveTitle}"` : ""}
                               </div>
                             ))}
 
