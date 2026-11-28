@@ -526,6 +526,8 @@ export interface ManagerCareerState {
   career: {
     wins: number;
     losses: number;
+    clubStintWins?: number;
+    clubStintLosses?: number;
     regionalTitles: number;
     mastersTitles: number;
     championsTitles: number;

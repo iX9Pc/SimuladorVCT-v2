@@ -566,3 +566,122 @@ export function buildMapPoolNews(params: {
     hot: true
   };
 }
+
+export function buildManagerClubSwitchNews(params: {
+  managerName: string;
+  managerFlag?: string;
+  oldClub: string;
+  newClub: string;
+  newClubOvr: number;
+  oldClubTitles: number;
+  oldClubChampions: number;
+  oldClubMasters: number;
+  stintWins: number;
+  stintLosses: number;
+  wasFired: boolean;
+  rep: number;
+}): NewsDraft {
+  const {
+    managerName,
+    managerFlag,
+    oldClub,
+    newClub,
+    newClubOvr,
+    oldClubTitles,
+    oldClubChampions,
+    oldClubMasters,
+    stintWins,
+    stintLosses,
+    wasFired,
+    rep
+  } = params;
+
+  const cleanTag = managerName && managerName !== "Manager" ? managerName : "el técnico";
+  const dtLabel = `DT ${cleanTag}`;
+  const flagPrefix = managerFlag ? `${managerFlag} ` : "";
+  const totalMatches = stintWins + stintLosses;
+  const wr = totalMatches > 0 ? stintWins / totalMatches : 0;
+  const wrPct = Math.round(wr * 100);
+  const recordTxt = totalMatches > 0 ? `${stintWins}W-${stintLosses}L (${wrPct}% WR)` : "etapa reciente";
+
+  const titlesSummary =
+    oldClubTitles > 0
+      ? oldClubChampions > 0
+        ? `${oldClubTitles} título(s) incluyendo VALORANT Champions`
+        : oldClubMasters > 0
+          ? `${oldClubTitles} título(s) con corona internacional de Masters`
+          : `${oldClubTitles} título(s) oficiales`
+      : "";
+
+  // 1. Tremenda campaña / Era dominante en el club anterior
+  if (
+    !wasFired &&
+    (oldClubTitles >= 2 ||
+      oldClubChampions >= 1 ||
+      (oldClubTitles >= 1 && wr >= 0.62) ||
+      (totalMatches >= 6 && wr >= 0.72))
+  ) {
+    const headline = pick([
+      `${dtLabel} llega a ${newClub} después de una tremenda campaña con ${oldClub}, ¿podrá replicar su hazaña?`,
+      `BOMBAZO EN LOS BANQUILLOS: ${flagPrefix}${dtLabel} deja ${oldClub} por la puerta grande y firma con ${newClub}`,
+      `De triunfar en ${oldClub} a liderar ${newClub}: ${dtLabel} asume el proyecto más ambicioso del split`
+    ]);
+    const trophyClause = titlesSummary ? ` tras levantar ${titlesSummary}` : "";
+    return {
+      cat: "OFICIAL",
+      source: "VLR.GG · BOMBAZO DT",
+      headline,
+      body: `El movimiento que sacude toda la escena competitiva ya es oficial. ${flagPrefix}${dtLabel} (Rep ${rep}/99) toma las riendas de ${newClub} (OVR ${newClubOvr.toFixed(1)}) luego de firmar una campaña memorable al frente de ${oldClub}${trophyClause} con un registro de ${recordTxt}. La afición de ${newClub} sueña con repetir la fórmula ganadora de inmediato, mientras en ${oldClub} asimilan la salida de su arquitecto deportivo.`,
+      quote: `"Venir de una etapa tan dominante en ${oldClub} dispara la ilusión: si ${dtLabel} implanta ese mismo sello en ${newClub}, serán candidatos a todo." — Mesa de Análisis VCT`,
+      teams: [newClub, oldClub],
+      hot: true
+    };
+  }
+
+  // 2. Salida tras despido / Revancha en un nuevo banquillo
+  if (wasFired) {
+    return {
+      cat: "OFICIAL",
+      source: "FICHAJE DE BANQUILLO",
+      headline: pick([
+        `Revancha inmediata: ${dtLabel} firma con ${newClub} tras su salida de ${oldClub}`,
+        `${newClub} apuesta por la redención de ${dtLabel} después de su turbulento paso por ${oldClub}`
+      ]),
+      body: `Sin tiempo que perder tras su cese en ${oldClub} (${recordTxt}), ${flagPrefix}${dtLabel} regresa al servidor al frente de ${newClub} (OVR ${newClubOvr.toFixed(1)}). La directiva de su nuevo club confía en que su experiencia previa (Rep ${rep}/99) sirva para relanzar el proyecto y dejar atrás las dudas de su última etapa.`,
+      quote: `"Los técnicos con hambre de revancha suelen ser los más peligrosos; ${newClub} le da el escenario perfecto para responder." — VLR Insider`,
+      teams: [newClub, oldClub],
+      hot: true
+    };
+  }
+
+  // 3. Buena campaña / Paso sólido en el club anterior
+  if (oldClubTitles >= 1 || (totalMatches >= 4 && wr >= 0.52) || rep >= 65) {
+    return {
+      cat: "OFICIAL",
+      source: "VLR.GG · OFICIAL",
+      headline: pick([
+        `OFICIAL: ${dtLabel} cierra su sólido ciclo en ${oldClub} y asume el mando de ${newClub}`,
+        `${newClub} seduce a ${dtLabel} tras su buen trabajo en ${oldClub}: arranca una nueva era`
+      ]),
+      body: `${newClub} (OVR ${newClubOvr.toFixed(1)}) anunció la contratación de ${flagPrefix}${dtLabel} (Rep ${rep}/99) como nuevo líder deportivo. Procedente de ${oldClub}, donde dejó sensaciones muy competitivas (${recordTxt}${titlesSummary ? ` y ${titlesSummary}` : ""}), llega con el respaldo total de la directiva para dar el salto definitivo en la liga.`,
+      quote: `"Mostró estructura y criterio en ${oldClub}; ahora tendrá nuevas piezas en ${newClub} para demostrar hasta dónde puede llegar." — Panel Táctico VLR`,
+      teams: [newClub, oldClub],
+      hot: true
+    };
+  }
+
+  // 4. Cambio temprano o etapa irregular -> Nueva apuesta
+  return {
+    cat: "OFICIAL",
+    source: "MERCADO DE BANQUILLOS",
+    headline: pick([
+      `Cambio de aires en el VCT: ${dtLabel} deja ${oldClub} para dirigir a ${newClub}`,
+      `${dtLabel} inicia una nueva etapa en ${newClub} tras cerrar su ciclo en ${oldClub}`
+    ]),
+    body: `Movimiento inesperado en los despachos de la liga. ${flagPrefix}${dtLabel} pone fin a su etapa en ${oldClub} (${recordTxt}) y firma oficialmente con ${newClub} (OVR ${newClubOvr.toFixed(1)}). Con una nueva plantilla y confianza renovada desde la cúpula, buscará consolidar su identidad táctica desde la primera semana.`,
+    quote: `"A veces un cambio de entorno es justo lo que un proyecto necesita para despegar; todos los ojos estarán en su debut con ${newClub}." — Cobertura VCT`,
+    teams: [newClub, oldClub],
+    hot: true
+  };
+}
+

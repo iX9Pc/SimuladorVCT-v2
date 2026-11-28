@@ -111,6 +111,7 @@ import {
 } from "../features/manager/managerHelpers.ts";
 import {
   buildBoardMeetingNews,
+  buildManagerClubSwitchNews,
   buildMapPoolNews,
   buildMatchStarNews,
   buildMatchThrillerNews,
@@ -947,6 +948,20 @@ function rewardUserTitle(
       mvpRating = top.rating;
       mvpAcs = top.acs;
     }
+  } else if (club?.players?.length) {
+    const bestP = club.players
+      .slice()
+      .sort(
+        (a, b) =>
+          (b.seasonMaps > 0 ? b.seasonRatingSum / b.seasonMaps : 0) -
+          (a.seasonMaps > 0 ? a.seasonRatingSum / a.seasonMaps : 0)
+      )[0];
+    if (bestP) {
+      mvpName = bestP.n;
+      mvpRole = bestP.r;
+      mvpRating =
+        bestP.seasonMaps > 0 ? (bestP.seasonRatingSum / bestP.seasonMaps).toFixed(2) : undefined;
+    }
   }
 
   M.trophies.push({
@@ -1147,6 +1162,7 @@ function applyMatchImpactToClub(
 
     if (won) {
       M.career.wins++;
+      M.career.clubStintWins = (M.career.clubStintWins ?? M.career.wins - 1) + 1;
       M.lossStreak = 0;
       const basePrize =
         matchStage === "champions"
@@ -1192,6 +1208,7 @@ function applyMatchImpactToClub(
       }
     } else {
       M.career.losses++;
+      M.career.clubStintLosses = (M.career.clubStintLosses ?? M.career.losses - 1) + 1;
       M.winStreak = 0;
       M.lossStreak = (M.lossStreak || 0) + 1;
 
@@ -2324,11 +2341,33 @@ function switchManagerToClub(
   sourceLabel: string
 ): void {
   const oldTeam = M.userTeam;
+  const wasFired = Boolean(M.fired);
+  const oldTrophies = M.trophies.filter((t) => t.club === oldTeam);
+  const oldClubChampions = oldTrophies.filter(
+    (t) => t.tier === "champions" || t.title.toUpperCase().includes("CHAMPIONS")
+  ).length;
+  const oldClubMasters = oldTrophies.filter(
+    (t) => t.tier === "masters" || t.title.toUpperCase().includes("MASTERS")
+  ).length;
+  const isFirstClub = (M.career.clubsManaged || []).length <= 1;
+  const stintWins =
+    M.career.clubStintWins !== undefined ? M.career.clubStintWins : isFirstClub ? M.career.wins : 0;
+  const stintLosses =
+    M.career.clubStintLosses !== undefined
+      ? M.career.clubStintLosses
+      : isFirstClub
+        ? M.career.losses
+        : 0;
+  const rep = calcManagerReputation(M);
+  const mgrProf = normalizeManagerProfile(M.managerProfile);
+
   M.userTeam = targetClubName;
   M.fired = false;
   M.boardConfidence = 68;
   M.graceWeeks = 8;
   M.winStreak = 0;
+  M.career.clubStintWins = 0;
+  M.career.clubStintLosses = 0;
   M.pendingJobOffers = [];
   M.pendingOffer = null;
   M.pendingSponsorOffer = null;
@@ -2337,15 +2376,34 @@ function switchManagerToClub(
     M.career.clubsManaged.push(targetClubName);
   }
 
+  const newOvr = calcRosterOvr(M.clubs[targetClubName].players, M.clubs[targetClubName].coach);
+
   if (M.week <= 1) {
     M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
   } else {
     if (M.week <= 14) {
       M.schedule.stage2 = buildRegionalLeagueForStage(M.clubs, M.userTeam, M.season, 2, 15);
     }
-    const newOvr = calcRosterOvr(M.clubs[targetClubName].players, M.clubs[targetClubName].coach);
     M.schedule.objective = buildSeasonObjective(newOvr);
   }
+
+  pushNewsDraft(
+    M,
+    buildManagerClubSwitchNews({
+      managerName: mgrProf.name,
+      managerFlag: mgrProf.flag,
+      oldClub: oldTeam,
+      newClub: targetClubName,
+      newClubOvr: newOvr,
+      oldClubTitles: oldTrophies.length,
+      oldClubChampions,
+      oldClubMasters,
+      stintWins,
+      stintLosses,
+      wasFired,
+      rep
+    })
+  );
 
   addInbox(
     M,

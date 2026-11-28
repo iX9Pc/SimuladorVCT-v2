@@ -636,8 +636,20 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           if (!liveFinished && idx > maxVisibleIdx) return null;
           const locked = !liveFinished && idx > liveMapIdx;
           const isAct = activeTab === idx;
+          const mapConcluded =
+            liveFinished || idx < liveMapIdx || (idx === liveMapIdx && liveShown >= m.rounds.length);
+          const mapWinnerIdx: 0 | 1 | null = mapConcluded
+            ? m.sc[0] >= m.sc[1]
+              ? 0
+              : 1
+            : null;
+          const winnerColor =
+            mapWinnerIdx === 0 ? "var(--team-a)" : mapWinnerIdx === 1 ? "var(--team-b)" : null;
+          const winnerName =
+            mapWinnerIdx !== null ? m.teams[mapWinnerIdx]?.name : undefined;
+
           let statusLabel = "PENDIENTE";
-          if (liveFinished || idx < liveMapIdx) {
+          if (mapConcluded) {
             statusLabel = `${m.sc[0]}-${m.sc[1]}`;
           } else if (idx === liveMapIdx) {
             let s0 = 0;
@@ -655,13 +667,23 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
               type="button"
               disabled={locked}
               onClick={() => selectTab(idx)}
-              className={`rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold uppercase transition-colors cursor-pointer disabled:opacity-35 ${
+              title={winnerName ? `Mapa ganado por ${winnerName}` : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold uppercase transition-colors cursor-pointer disabled:opacity-35 ${
                 isAct
                   ? "bg-elevated text-ink border border-line-strong"
                   : "text-ink-muted hover:text-ink"
               }`}
             >
-              M{idx + 1} · {m.mapName} <span className="opacity-75">({statusLabel})</span>
+              {winnerColor && (
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-3 w-1.5 rounded-[2px] shrink-0"
+                  style={{ backgroundColor: winnerColor }}
+                />
+              )}
+              <span>
+                M{idx + 1} · {m.mapName} <span className="opacity-75">({statusLabel})</span>
+              </span>
             </button>
           );
         })}

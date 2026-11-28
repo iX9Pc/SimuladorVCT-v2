@@ -269,6 +269,9 @@ interface SimAgent {
   holdPt: Point2D;
   isLurker: boolean;
   rotated: boolean;
+  rotationTier: 0 | 1 | 2;
+  infoProbed: boolean;
+  repositionCooldown: number;
   plantProgress: number;
   defuseProgress: number;
 }
@@ -497,6 +500,9 @@ export function simulateTacticalRound(
         holdPt,
         isLurker: isAtk && i === lurkerIdx,
         rotated: false,
+        rotationTier: 0,
+        infoProbed: false,
+        repositionCooldown: 2.0 + rng() * 2.5,
         plantProgress: 0,
         defuseProgress: 0
       };
@@ -526,6 +532,10 @@ export function simulateTacticalRound(
   let retakeUtilThrown = false;
   let defAlertedSiteId: string | null = null;
   let defAlertTime: number | null = null;
+  let defAlertLevel: 0 | 1 | 2 = 0; // 1 = utilidad/contacto inicial, 2 = baja aliada o 2+ atacantes confirmados
+  let lastContactPos: Point2D | null = null;
+  let lastContactTime = -99;
+  const siteSpottedAttackers: Record<string, Set<string>> = {};
   let firstBloodDone = false;
   let lastKillTime = -99;
   let lastKillTeam: 0 | 1 | null = null;
@@ -533,6 +543,34 @@ export function simulateTacticalRound(
   let winReason = "Eliminación";
 
   logDebug(0, "PHASE", `BUY_SPAWN · ${strategy} hacia Site ${targetSite.id}`);
+
+  const findNearestSite = (pt: Point2D): NavSite =>
+    nav.sites.reduce((best, s) => {
+      const db = Math.hypot(pt[0] - best.pt[0], pt[1] - best.pt[1]);
+      const ds = Math.hypot(pt[0] - s.pt[0], pt[1] - s.pt[1]);
+      return ds < db ? s : best;
+    }, nav.sites[0]);
+
+  const raiseDefAlert = (
+    site: NavSite,
+    level: 1 | 2,
+    contactPt: Point2D,
+    t: number,
+    reason: string,
+    actorId?: string
+  ) => {
+    lastContactPos = [contactPt[0], contactPt[1]];
+    lastContactTime = t;
+    if (level > defAlertLevel || !defAlertedSiteId) {
+      defAlertedSiteId = site.id;
+      defAlertLevel = level;
+      defAlertTime = defAlertTime !== null ? Math.min(defAlertTime, t) : t;
+      logDebug(t, "ROTATE", reason, actorId);
+    } else if (defAlertedSiteId === site.id && level === 2 && defAlertLevel < 2) {
+      defAlertLevel = 2;
+      logDebug(t, "ROTATE", reason, actorId);
+    }
+  };
 
   const assignRoute = (a: SimAgent, dest: Point2D) => {
     const safeDest = nav.nearestWalkable(dest[0], dest[1], 2);
@@ -751,6 +789,14 @@ export function simulateTacticalRound(
             y: targetSite.pt[1],
             r: 9.5
           });
+          // La utilidad de ejecución alerta de inmediato a la defensa (rotación temprana de Mid/Flex)
+          raiseDefAlert(
+            targetSite,
+            1,
+            targetChoke,
+            t,
+            `Utilidad atacante detectada en Site ${targetSite.id} → rotación temprana defensora`
+          );
         }
         // Push pack onto site + post-plant angles
         mainPack.forEach((a, idx) => {
@@ -829,20 +875,21 @@ export function simulateTacticalRound(
               `${a.meta.name} detecta a ${b.meta.name} (dist ${visA.dist.toFixed(1)}u)`,
               a.meta.id
             );
-            // Defender intel triggers rotation callout!
-            if (!a.isAtk && !defAlertedSiteId) {
-              const nearSite = nav.sites.reduce((best, s) => {
-                const db = Math.hypot(b.x - best.pt[0], b.y - best.pt[1]);
-                const ds = Math.hypot(b.x - s.pt[0], b.y - s.pt[1]);
-                return ds < db ? s : best;
-              }, nav.sites[0]);
-              if (Math.hypot(b.x - nearSite.pt[0], b.y - nearSite.pt[1]) < 26) {
-                defAlertedSiteId = nearSite.id;
-                defAlertTime = t;
-                logDebug(
+            // Defender intel triggers rotation callout (escalates to full commit if 2+ attackers spotted!)
+            if (!a.isAtk) {
+              const nearSite = findNearestSite([b.x, b.y]);
+              if (Math.hypot(b.x - nearSite.pt[0], b.y - nearSite.pt[1]) < 32) {
+                siteSpottedAttackers[nearSite.id] = siteSpottedAttackers[nearSite.id] || new Set();
+                siteSpottedAttackers[nearSite.id].add(b.meta.id);
+                const level: 1 | 2 = siteSpottedAttackers[nearSite.id].size >= 2 ? 2 : 1;
+                raiseDefAlert(
+                  nearSite,
+                  level,
+                  [b.x, b.y],
                   t,
-                  "ROTATE",
-                  `${a.meta.name} canta presión en Site ${nearSite.id} → rotación defensora`,
+                  level === 2
+                    ? `${a.meta.name} confirma ${siteSpottedAttackers[nearSite.id].size} atacantes en Site ${nearSite.id} → rotación total`
+                    : `${a.meta.name} canta contacto en Site ${nearSite.id} → Mid/Flex rotan`,
                   a.meta.id
                 );
               }
@@ -857,19 +904,20 @@ export function simulateTacticalRound(
               `${b.meta.name} detecta a ${a.meta.name} (dist ${visB.dist.toFixed(1)}u)`,
               b.meta.id
             );
-            if (!b.isAtk && !defAlertedSiteId) {
-              const nearSite = nav.sites.reduce((best, s) => {
-                const da = Math.hypot(a.x - best.pt[0], a.y - best.pt[1]);
-                const ds = Math.hypot(a.x - s.pt[0], a.y - s.pt[1]);
-                return ds < da ? s : best;
-              }, nav.sites[0]);
-              if (Math.hypot(a.x - nearSite.pt[0], a.y - nearSite.pt[1]) < 26) {
-                defAlertedSiteId = nearSite.id;
-                defAlertTime = t;
-                logDebug(
+            if (!b.isAtk) {
+              const nearSite = findNearestSite([a.x, a.y]);
+              if (Math.hypot(a.x - nearSite.pt[0], a.y - nearSite.pt[1]) < 32) {
+                siteSpottedAttackers[nearSite.id] = siteSpottedAttackers[nearSite.id] || new Set();
+                siteSpottedAttackers[nearSite.id].add(a.meta.id);
+                const level: 1 | 2 = siteSpottedAttackers[nearSite.id].size >= 2 ? 2 : 1;
+                raiseDefAlert(
+                  nearSite,
+                  level,
+                  [a.x, a.y],
                   t,
-                  "ROTATE",
-                  `${b.meta.name} canta presión en Site ${nearSite.id} → rotación defensora`,
+                  level === 2
+                    ? `${b.meta.name} confirma ${siteSpottedAttackers[nearSite.id].size} atacantes en Site ${nearSite.id} → rotación total`
+                    : `${b.meta.name} canta contacto en Site ${nearSite.id} → Mid/Flex rotan`,
                   b.meta.id
                 );
               }
@@ -879,20 +927,98 @@ export function simulateTacticalRound(
       }
     }
 
-    // Trigger defender rotation on intel or Spike plant
-    if ((defAlertedSiteId && defAlertTime !== null && t >= defAlertTime + 1.1) || spikePlanted) {
+    // Dynamic Defender Rotations, Info-Gathering Probes & Flanks
+    if ((defAlertedSiteId && defAlertTime !== null && t >= defAlertTime + 0.45) || spikePlanted) {
       const rotSite =
         nav.sites.find((s) => s.id === (spikePlanted ? targetSite.id : defAlertedSiteId)) ||
         targetSite;
-      for (const d of aliveDef) {
-        if (d.rotated) continue;
-        if (d.assignedSiteId !== rotSite.id || spikePlanted) {
+      const effectiveLevel: 1 | 2 = spikePlanted ? 2 : defAlertLevel >= 2 ? 2 : 1;
+      const offSiteDefs = aliveDef.filter((d) => d.assignedSiteId !== rotSite.id);
+
+      // Sort off-site defenders: Mid/closest rotate first
+      offSiteDefs.sort((d1, d2) => {
+        const m1 = d1.assignedSiteId === "MID" ? -25 : 0;
+        const m2 = d2.assignedSiteId === "MID" ? -25 : 0;
+        const dist1 = Math.hypot(d1.x - rotSite.retake[0], d1.y - rotSite.retake[1]) + m1;
+        const dist2 = Math.hypot(d2.x - rotSite.retake[0], d2.y - rotSite.retake[1]) + m2;
+        return dist1 - dist2;
+      });
+
+      offSiteDefs.forEach((d, idx) => {
+        if (d.state === "ENGAGING") return;
+        if (effectiveLevel === 1) {
+          // Tier 1 alert (utilidad / 1er contacto): Mid y 1er flex rotan rápido; 1 ancla opuesto busca info
+          if (d.rotationTier >= 1) return;
+          if (idx <= 1 || d.assignedSiteId === "MID") {
+            d.rotationTier = 1;
+            const dest =
+              idx === 0
+                ? pickWalkableNear(nav, rotSite.retake, 4.2, rng, 2)
+                : rotSite.holdSpots[1]?.pt || pickWalkableNear(nav, nav.midHold.pt, 4.5, rng, 2);
+            assignRoute(d, dest);
+          } else if (!d.infoProbed) {
+            // Ancla del site opuesto avanza cautelosamente a recolectar info en su choke/Mid
+            d.infoProbed = true;
+            d.rotationTier = 1;
+            const ownSite = nav.sites.find((s) => s.id === d.assignedSiteId);
+            const infoDest = ownSite
+              ? pickWalkableNear(nav, ownSite.choke, 4.0, rng, 2)
+              : nav.midPt;
+            assignRoute(d, infoDest);
+          }
+        } else {
+          // Tier 2 alert (compañero caído / 2+ atacantes / Spike): rotación total + 1 flanqueo táctico
+          if (d.rotationTier >= 2) return;
+          d.rotationTier = 2;
           d.rotated = true;
+          const shouldFlank = !spikePlanted && idx === offSiteDefs.length - 1 && aliveDef.length >= 3;
           const dest = spikePlanted
             ? pickWalkableNear(nav, rotSite.retake, 4.5, rng, 2)
-            : rotSite.holdSpots[1]?.pt || rotSite.retake;
+            : shouldFlank
+              ? pickWalkableNear(nav, nav.midPt, 4.0, rng, 2)
+              : idx === 0
+                ? rotSite.holdSpots[1]?.pt || pickWalkableNear(nav, rotSite.retake, 3.8, rng, 2)
+                : pickWalkableNear(nav, rotSite.retake, 4.5, rng, 2);
           assignRoute(d, dest);
         }
+      });
+
+      // Si el defensor que quedó en el site atacado está solo y en Tier 2, reposicionar a ángulo seguro/retake
+      const onSiteDefs = aliveDef.filter((d) => d.assignedSiteId === rotSite.id);
+      if (effectiveLevel === 2 && onSiteDefs.length === 1 && !spikePlanted) {
+        const solo = onSiteDefs[0];
+        if (solo.rotationTier < 2 && solo.state !== "ENGAGING") {
+          solo.rotationTier = 2;
+          const safeSpot = rotSite.holdSpots[1]?.pt || rotSite.retake;
+          if (Math.hypot(solo.x - safeSpot[0], solo.y - safeSpot[1]) > 3.5) {
+            assignRoute(solo, pickWalkableNear(nav, safeSpot, 3.0, rng, 2));
+          }
+        }
+      }
+    } else if (phase === "EXECUTE" && t >= 4.2 && defAlertLevel === 0) {
+      // Sin contacto todavía: 1 defensor de Mid o zona tranquila hace un "jump-spot / info probe"
+      const probeCandidate = aliveDef.find(
+        (d) =>
+          !d.infoProbed &&
+          d.state === "HOLDING_ANGLE" &&
+          (d.assignedSiteId === "MID" || d.meta.roleClass === "Duelista" || d.meta.roleClass === "Iniciador")
+      );
+      if (probeCandidate) {
+        probeCandidate.infoProbed = true;
+        const ownSite = nav.sites.find((s) => s.id === probeCandidate.assignedSiteId);
+        const probeDest =
+          probeCandidate.assignedSiteId === "MID"
+            ? pickWalkableNear(nav, nav.midPt, 4.5, rng, 2)
+            : ownSite
+              ? pickWalkableNear(nav, ownSite.choke, 4.2, rng, 2)
+              : pickWalkableNear(nav, nav.midPt, 4.5, rng, 2);
+        assignRoute(probeCandidate, probeDest);
+        logDebug(
+          t,
+          "ROTATE",
+          `${probeCandidate.meta.name} avanza a recolectar información`,
+          probeCandidate.meta.id
+        );
       }
     }
 
@@ -1165,6 +1291,44 @@ export function simulateTacticalRound(
                 `${a.meta.name} [${w.name}${isHeadshot ? " HS" : ""}] → ${bestTarget.meta.name} (${bestTargetDist.toFixed(1)}u)`,
                 a.meta.id
               );
+
+              // Reacción táctica inmediata de los compañeros de la víctima (callout por comms)
+              lastContactPos = [a.x, a.y];
+              lastContactTime = t;
+              if (!bestTarget.isAtk) {
+                // Murió un defensor: alerta inmediata Tier 2 sobre ese site y aviso por comms a toda la defensa
+                const fallenSite = findNearestSite([bestTarget.x, bestTarget.y]);
+                raiseDefAlert(
+                  fallenSite,
+                  2,
+                  [a.x, a.y],
+                  t,
+                  `Baja defensora (${bestTarget.meta.name}) en Site ${fallenSite.id} → rotación y cobertura inmediata`,
+                  bestTarget.meta.id
+                );
+                for (const mate of agents) {
+                  if (mate.state === "DEAD" || mate.ti !== bestTarget.ti || mate === bestTarget) continue;
+                  mate.lastHeardPos = [a.x, a.y];
+                  mate.lastHeardAt = t;
+                  // Permitir re-rotación si estaba quieto en un ángulo lejano
+                  if (mate.state === "HOLDING_ANGLE" && mate.assignedSiteId !== fallenSite.id) {
+                    mate.rotationTier = Math.min(mate.rotationTier, 1) as 0 | 1 | 2;
+                  }
+                }
+              } else {
+                // Murió un atacante: compañeros cercanos giran y buscan trade-frag inmediato
+                for (const mate of agents) {
+                  if (mate.state === "DEAD" || mate.ti !== bestTarget.ti || mate === bestTarget) continue;
+                  const distMate = Math.hypot(mate.x - bestTarget.x, mate.y - bestTarget.y);
+                  if (distMate <= 24) {
+                    mate.lastHeardPos = [a.x, a.y];
+                    mate.lastHeardAt = t;
+                    if (mate.state === "HOLDING_ANGLE" && !mate.hasSpike) {
+                      assignRoute(mate, pickWalkableNear(nav, [bestTarget.x, bestTarget.y], 4.0, rng, 2));
+                    }
+                  }
+                }
+              }
             }
           }
 
@@ -1191,10 +1355,55 @@ export function simulateTacticalRound(
         }
       } else if (a.state === "HOLDING_ANGLE") {
         commitMove(a, 0, 0, 0, t);
+        if (a.repositionCooldown > 0) a.repositionCooldown = Math.max(0, a.repositionCooldown - DT);
+
+        // Reposicionamiento dinámico para no quedarse congelados cuando hay información o acción en otra zona
+        if (a.repositionCooldown <= 0 && phase !== "BUY_SPAWN") {
+          if (!a.isAtk && defAlertedSiteId && !spikePlanted) {
+            const alertSite = nav.sites.find((s) => s.id === defAlertedSiteId);
+            if (alertSite) {
+              const distToAlert = Math.hypot(a.x - alertSite.pt[0], a.y - alertSite.pt[1]);
+              if (distToAlert > 20 && defAlertLevel >= 2) {
+                // Defensor todavía lejos tras confirmación: acercarse al site / flanco
+                a.repositionCooldown = 3.2;
+                const dest =
+                  lastContactPos && rng() < 0.45
+                    ? pickWalkableNear(nav, lastContactPos, 5.0, rng, 2)
+                    : pickWalkableNear(nav, alertSite.retake, 4.5, rng, 2);
+                assignRoute(a, dest);
+              } else if (distToAlert <= 18 && lastContactPos && t - lastContactTime < 5.0) {
+                // Micro-ajuste de ángulo en el site en disputa
+                a.repositionCooldown = 3.5 + rng() * 2.0;
+                const shiftSpot = pickWalkableNear(nav, alertSite.holdSpots[0]?.pt || alertSite.pt, 4.2, rng, 2);
+                if (Math.hypot(shiftSpot[0] - a.x, shiftSpot[1] - a.y) > 2.2) {
+                  assignRoute(a, shiftSpot);
+                }
+              }
+            }
+          } else if (t >= 11.5 && t - lastContactTime >= 3.2) {
+            // Ronda avanzada sin contacto reciente: limpiar zona activa / último contacto para evitar parálisis
+            a.repositionCooldown = 3.6;
+            const huntDest = spikePlanted
+              ? !a.isAtk
+                ? spikePos
+                : pickWalkableNear(nav, targetSite.pt, 6.5, rng, 2)
+              : lastContactPos
+                ? pickWalkableNear(nav, lastContactPos, 5.5, rng, 2)
+                : a.isAtk
+                  ? pickWalkableNear(nav, targetSite.pt, 5.5, rng, 2)
+                  : pickWalkableNear(nav, nav.midPt, 5.5, rng, 2);
+            if (Math.hypot(huntDest[0] - a.x, huntDest[1] - a.y) > 4.0) {
+              assignRoute(a, huntDest);
+            }
+          }
+        }
+
         // Orient toward recently heard sound or best tactical sightline
         let desiredLook = a.holdLookAngle;
-        if (a.lastHeardPos && t - a.lastHeardAt < 2.6) {
+        if (a.lastHeardPos && t - a.lastHeardAt < 3.2) {
           desiredLook = Math.atan2(a.lastHeardPos[1] - a.y, a.lastHeardPos[0] - a.x);
+        } else if (lastContactPos && t - lastContactTime < 4.5 && !a.isAtk) {
+          desiredLook = Math.atan2(lastContactPos[1] - a.y, lastContactPos[0] - a.x);
         } else if (spikePlanted) {
           desiredLook = a.isAtk
             ? Math.atan2(targetSite.retake[1] - a.y, targetSite.retake[0] - a.x)

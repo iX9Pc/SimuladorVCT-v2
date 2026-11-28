@@ -105,6 +105,26 @@ function enrichTrophyForDisplay(M: ManagerCareerState, raw: TrophyEntry): Trophy
     vctPoints = tier === "masters" ? 7 : tier === "regional" ? 5 : undefined;
   }
 
+  // Fallback MVP for legacy trophies saved before per-final MVP capture
+  let mvpName = raw.mvpName;
+  let mvpRating = raw.mvpRating;
+  let mvpRole = raw.mvpRole;
+  if (!mvpName && M.clubs[raw.club]) {
+    const bestP = M.clubs[raw.club].players
+      .slice()
+      .sort(
+        (a, b) =>
+          (b.seasonMaps > 0 ? b.seasonRatingSum / b.seasonMaps : 0) -
+          (a.seasonMaps > 0 ? a.seasonRatingSum / a.seasonMaps : 0)
+      )[0];
+    if (bestP) {
+      mvpName = bestP.n;
+      mvpRole = bestP.r;
+      mvpRating =
+        bestP.seasonMaps > 0 ? (bestP.seasonRatingSum / bestP.seasonMaps).toFixed(2) : undefined;
+    }
+  }
+
   return {
     ...raw,
     tier,
@@ -112,6 +132,9 @@ function enrichTrophyForDisplay(M: ManagerCareerState, raw: TrophyEntry): Trophy
     opponent,
     score,
     mapsLine,
+    mvpName,
+    mvpRole,
+    mvpRating,
     prizeMoney,
     vctPoints
   };
