@@ -538,7 +538,10 @@ export function NegotiationDrawer() {
           </button>
         </div>
         {activeRenew.feedback && (
-          <div className="mono kd-neg" style={{ fontSize: "11.5px", marginBottom: "8px" }}>
+          <div
+            className={`mono ${activeRenew.feedback.startsWith("Nota del agente:") ? "stat-elite" : "kd-neg"}`}
+            style={{ fontSize: "11.5px", marginBottom: "8px" }}
+          >
             {activeRenew.feedback}
           </div>
         )}

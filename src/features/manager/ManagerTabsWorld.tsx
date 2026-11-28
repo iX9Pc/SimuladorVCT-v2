@@ -18,6 +18,7 @@ import {
   ScoutingNetworkPanel,
   SeasonAwardsPanel
 } from "./ManagerExpansionPanels.tsx";
+import { FinanceAndLegacyOverview, SalaryCapProgressBar } from "./FinancePanels.tsx";
 import {
   calcAcademyPriceByPot,
   calcManagerReputation,
@@ -1092,12 +1093,11 @@ export function FinanceTab() {
             LOGROS ({(M.achievements || []).length}/16)
           </button>
         </div>
-        <span className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
-          TOPE SALARIAL:{" "}
-          <b className={luxuryTax > 0 ? "kd-neg" : "kd-pos"}>
-            {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
-          </b>
-        </span>
+        <SalaryCapProgressBar
+          payroll={payroll}
+          salaryCap={salaryCap}
+          luxuryTax={luxuryTax}
+        />
       </div>
 
       {subView === "hof" ? (
@@ -1107,121 +1107,7 @@ export function FinanceTab() {
       ) : subView === "achievements" ? (
         <AchievementsPanel />
       ) : (
-        <div className="t-groups-grid">
-          <div className="t-group-card">
-            <div className="t-group-head">
-              <b className="mono">MOVIMIENTOS FINANCIEROS</b>
-              <span className="mono" style={{ color: "var(--mut)" }}>
-                SPONSORS {fmtMoney(club.sponsorWeekly)} · NÓMINA {fmtMoney(payroll)}/SEM
-              </span>
-            </div>
-
-            {club.activeSponsors.length > 0 && (
-              <div className="mono" style={{ fontSize: "11px", marginBottom: "8px", color: "var(--ok)" }}>
-                Sponsors extra activos:{" "}
-                {club.activeSponsors.map((s) => `${s.name} (+${fmtMoney(s.weekly)}/sem)`).join(" · ")}
-              </div>
-            )}
-
-            <div className="sc" style={{ maxHeight: "280px", overflowY: "auto" }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: "left" }}>Sem</th>
-                    <th style={{ textAlign: "left" }}>Concepto</th>
-                    <th>Monto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {M.financeLog.length > 0 ? (
-                    M.financeLog.map((f, i) => (
-                      <tr key={i}>
-                        <td style={{ textAlign: "left", color: "var(--mut)" }} className="mono">
-                          T{f.s}-S{f.w}
-                        </td>
-                        <td style={{ textAlign: "left" }}>{f.concept}</td>
-                        <td className={`mono ${f.amount >= 0 ? "kd-pos" : "kd-neg"}`}>
-                          <b>{fmtMoney(f.amount)}</b>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={3} className="mono" style={{ color: "var(--mut)" }}>
-                        Sin movimientos aún.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="t-group-card">
-            <div className="t-group-head">
-              <b className="mono">PALMARÉS DEL MANAGER &amp; FICHAJES</b>
-              <span className="mono" style={{ color: "var(--mut)" }}>
-                RÉCORD: {M.career.wins}W-{M.career.losses}L · RACHA: {M.bestStreak || 0}W
-              </span>
-            </div>
-
-            <div style={{ marginBottom: "8px", fontSize: "12px" }} className="mono">
-              {M.trophies.length > 0 ? (
-                M.trophies.map((t, i) => (
-                  <span
-                    key={i}
-                    className="duel-badge"
-                    style={{ margin: "0 5px 5px 0", display: "inline-block" }}
-                  >
-                    {t.season} · {t.title} ({t.club})
-                  </span>
-                ))
-              ) : (
-                <span style={{ color: "var(--mut)" }}>Sin trofeos todavía.</span>
-              )}
-            </div>
-
-            <div className="sc" style={{ maxHeight: "230px", overflowY: "auto" }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: "left" }}>Op</th>
-                    <th style={{ textAlign: "left" }}>Jugador</th>
-                    <th style={{ textAlign: "left" }}>Movimiento</th>
-                    <th>Monto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {M.transferLog.length > 0 ? (
-                    M.transferLog.map((tr, i) => (
-                      <tr key={i}>
-                        <td
-                          style={{ textAlign: "left" }}
-                          className={`mono ${tr.type === "VENTA" ? "kd-pos" : "kd-neg"}`}
-                        >
-                          {tr.type}
-                        </td>
-                        <td style={{ textAlign: "left" }}>
-                          <b>{tr.player}</b>
-                        </td>
-                        <td style={{ textAlign: "left", color: "var(--mut)" }}>
-                          {tr.from} → {tr.to}
-                        </td>
-                        <td className="mono">{fmtMoney(tr.fee)}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="mono" style={{ color: "var(--mut)" }}>
-                        Sin fichajes realizados.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <FinanceAndLegacyOverview />
       )}
     </>
   );

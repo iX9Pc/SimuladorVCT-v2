@@ -113,6 +113,8 @@ export interface ManagerPlayer extends Player {
   releaseClause: number;
   hireCost?: number;
   trait?: string;
+  titlesWon?: number;
+  majorTitlesWon?: number;
 }
 
 export interface ManagerCoach extends Coach {
@@ -122,10 +124,24 @@ export interface ManagerCoach extends Coach {
   fee?: number;
 }
 
+export type SponsorReqType = "rep" | "top4" | "board" | "winrate";
+
 export interface ActiveSponsor {
   name: string;
   weekly: number;
   season: number;
+  weeksRemaining?: number;
+  totalWeeks?: number;
+  reqType?: SponsorReqType;
+  reqTarget?: number;
+  reqLabel?: string;
+  breachWeeks?: number;
+}
+
+export interface ClubFacilities {
+  gamingHouse: number; // 1-5: reduces weekly fatigue & injury risk
+  academyLab: number; // 1-5: boosts club academy quality (+0.9/lvl)
+  analyticsDept: number; // 1-5: permanent map prep bonus (+1.0%/lvl)
 }
 
 export interface ManagerClub {
@@ -138,6 +154,7 @@ export interface ManagerClub {
   budget: number;
   sponsorWeekly: number;
   activeSponsors: ActiveSponsor[];
+  facilities?: ClubFacilities;
 }
 
 export interface CoachCourse {
@@ -237,6 +254,19 @@ export interface TrophyEntry {
   season: number;
   title: string;
   club: string;
+  tier?: "regional" | "masters" | "champions";
+  opponent?: string;
+  score?: string;
+  mapsLine?: string;
+  mvpName?: string;
+  mvpRole?: string;
+  mvpAgent?: string;
+  mvpKda?: string;
+  mvpRating?: string;
+  mvpAcs?: number;
+  prizeMoney?: number;
+  vctPoints?: number;
+  format?: SeriesFormat;
 }
 
 export interface SeasonHistoryEntry {
@@ -491,6 +521,7 @@ export interface ManagerCareerState {
   liveCoachingCalls: number;
   clasicoWins: number;
   activeChallenge: ActiveChallengeState | null;
+  budgetHistory?: BoardHistoryPoint[];
 }
 
 export interface ActiveNegotiation {

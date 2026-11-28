@@ -39,13 +39,26 @@ import {
   TRAINING_MODES
 } from "../features/manager/constants.ts";
 import {
+  DEFAULT_CLUB_FACILITIES,
+  FACILITY_DEFS,
+  calcChampionRenewalDemands,
   calcClubSalaryCap,
+  calcFacilityWeeklyUpkeep,
   calcFreeAgentDemandSalary,
   calcFreeAgentRequiredRep,
   calcFreeAgentSigningBonus,
   calcWeeklyLuxuryTax,
-  getRosterChemistrySummary
+  createSponsorContractMeta,
+  evaluateSponsorCompliance,
+  formatCleanTrophyTitle,
+  getAnalyticsMapPrepBonus,
+  getClubFacilities,
+  getFacilityUpgradeCost,
+  getGamingHouseFatigueConfig,
+  getRosterChemistrySummary,
+  normalizeActiveSponsor
 } from "../features/manager/economyRules.ts";
+import type { FacilityKey } from "../features/manager/economyRules.ts";
 import {
   isClasicoHeat,
   maybeGenerateWeeklyDilemma,
@@ -278,12 +291,27 @@ function buildTeamPayloadForEngine(M: ManagerCareerState, clubName: string): Tea
     .slice(0, 5)
     .map((p) => ({ ...p, _mgrMod: getPlayerMgrMod(p, prep + chemMod + diffMod) }));
 
+  // Permanent Analytics Dept map prep bonus across all active maps
+  let mergedMapPrep: Partial<Record<MapName, number>> | undefined = undefined;
+  if (isUser) {
+    const analyticsBonus = getAnalyticsMapPrepBonus(club);
+    const basePrep = M.mapPrep || {};
+    mergedMapPrep = { ...basePrep };
+    if (analyticsBonus > 0) {
+      for (const mName of M.activeMapPool) {
+        mergedMapPrep[mName] = Number(
+          Math.min(0.085, (mergedMapPrep[mName] || 0) + analyticsBonus).toFixed(4)
+        );
+      }
+    }
+  }
+
   return {
     name: clubName,
     players: activePlayers,
     coach: { ...club.coach },
     customComp: isUser ? M.customComps || {} : undefined,
-    mapPrep: isUser ? M.mapPrep || {} : undefined
+    mapPrep: mergedMapPrep
   };
 }
 
@@ -794,33 +822,134 @@ function rewardUserTitle(
   tier: "regional" | "masters" | "champions",
   titleLabel: string,
   prizeMoney: number,
-  confBoost: number
+  confBoost: number,
+  finalCtx?: { match?: ManagerMatch; series?: SeriesResult; vctPoints?: number }
 ): void {
   const club = M.clubs[M.userTeam];
+  const cleanTitle = formatCleanTrophyTitle(M.season, titleLabel);
   club.budget += prizeMoney;
-  M.trophies.push({ season: M.season, title: titleLabel, club: M.userTeam });
+
+  // Extract final match opponent, score, and full-series MVP if available
+  const fm = finalCtx?.match;
+  const fs = finalCtx?.series;
+  let opponent: string | undefined;
+  let score: string | undefined;
+  let mapsLine: string | undefined;
+  let mvpName: string | undefined;
+  let mvpRole: string | undefined;
+  let mvpAgent: string | undefined;
+  let mvpKda: string | undefined;
+  let mvpRating: string | undefined;
+  let mvpAcs: number | undefined;
+
+  if (fm && fm.teamA && fm.teamB) {
+    const userIsA = fm.teamA === M.userTeam;
+    opponent = userIsA ? fm.teamB : fm.teamA;
+    score = userIsA ? `${fm.scoreA}-${fm.scoreB}` : `${fm.scoreB}-${fm.scoreA}`;
+    mapsLine = fm.mapsLine || undefined;
+  }
+
+  if (fs && fs.maps.length > 0) {
+    const allStats = Object.values(computeSeriesStats(fs, fs.maps.length, true));
+    allStats.sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating) || b.acs - a.acs);
+    const top = allStats[0];
+    if (top) {
+      const agCounts: Record<string, number> = {};
+      for (const mp of fs.maps) {
+        const unit = mp.teams[top.ti]?.units.find((u) => u.p.n === top.u.p.n);
+        if (unit?.agent) agCounts[unit.agent] = (agCounts[unit.agent] || 0) + 1;
+      }
+      const bestAg = Object.entries(agCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || top.u.agent;
+      mvpName = top.u.p.n;
+      mvpRole = top.u.p.r;
+      mvpAgent = bestAg;
+      mvpKda = `${top.k}/${top.d}/${top.a}`;
+      mvpRating = top.rating;
+      mvpAcs = top.acs;
+    }
+  } else {
+    // Fallback MVP from current season best performer on the club
+    const bestClubP = club.players
+      .slice()
+      .sort(
+        (a, b) =>
+          (b.seasonMaps > 0 ? b.seasonRatingSum / b.seasonMaps : 0) -
+          (a.seasonMaps > 0 ? a.seasonRatingSum / a.seasonMaps : 0)
+      )[0];
+    if (bestClubP) {
+      mvpName = bestClubP.n;
+      mvpRole = bestClubP.r;
+      mvpRating =
+        bestClubP.seasonMaps > 0
+          ? (bestClubP.seasonRatingSum / bestClubP.seasonMaps).toFixed(2)
+          : "1.18";
+    }
+  }
+
+  M.trophies.push({
+    season: M.season,
+    title: cleanTitle,
+    club: M.userTeam,
+    tier,
+    opponent,
+    score,
+    mapsLine,
+    mvpName,
+    mvpRole,
+    mvpAgent,
+    mvpKda,
+    mvpRating,
+    mvpAcs,
+    prizeMoney,
+    vctPoints: finalCtx?.vctPoints,
+    format: fm?.fmt || 5
+  });
   if (tier === "regional") M.career.regionalTitles++;
   else if (tier === "masters") M.career.mastersTitles++;
   else M.career.championsTitles++;
+
+  // Title prestige on roster + automatic title bonuses (primas por título)
+  const bonusMult = tier === "champions" ? 3.5 : tier === "masters" ? 2.0 : 1.0;
+  let totalTitleBonuses = 0;
+  club.players.forEach((p) => {
+    p.titlesWon = (p.titlesWon || 0) + 1;
+    if (tier === "masters" || tier === "champions") {
+      p.majorTitlesWon = (p.majorTitlesWon || 0) + 1;
+    }
+    p.morale = clamp(p.morale + (tier === "champions" ? 16 : 10), 15, 100);
+    if (!p.sub) {
+      totalTitleBonuses += Math.round(((p.winBonus || 2500) * bonusMult) / 500) * 500;
+    }
+  });
+
+  if (totalTitleBonuses > 0) {
+    club.budget -= totalTitleBonuses;
+    M.financeLog.unshift({
+      s: M.season,
+      w: M.week,
+      concept: `Primas de plantilla por título (${cleanTitle})`,
+      amount: -totalTitleBonuses
+    });
+  }
 
   M.boardConfidence = clamp(M.boardConfidence + confBoost, -100, 100);
   M.financeLog.unshift({
     s: M.season,
     w: M.week,
-    concept: `Premio Título: ${titleLabel}`,
+    concept: `Premio Título: ${cleanTitle}`,
     amount: prizeMoney
   });
   addInbox(
     M,
     "TÍTULO",
-    `CAMPEONES: ${titleLabel}`,
-    `Premio de ${fmtMoney(prizeMoney)} acreditado (+${confBoost} Confianza).`
+    `CAMPEONES: ${cleanTitle}`,
+    `Premio de ${fmtMoney(prizeMoney)} acreditado (+${confBoost} Confianza). Primas abonadas al roster: ${fmtMoney(totalTitleBonuses)}.`
   );
   pushNewsDraft(
     M,
     buildTitleNews({
       teamName: M.userTeam,
-      titleLabel,
+      titleLabel: cleanTitle,
       prizeFormatted: fmtMoney(prizeMoney),
       coachName: club.coach.n,
       tier
@@ -829,7 +958,7 @@ function rewardUserTitle(
 
   const candidates = SPONSORS_CATALOG.filter((sp) => sp.tier === tier);
   const sp = candidates[Math.floor(Math.random() * candidates.length)] || SPONSORS_CATALOG[0];
-  M.pendingSponsorOffer = { ...sp, reason: titleLabel };
+  M.pendingSponsorOffer = { ...sp, reason: cleanTitle };
   addInbox(
     M,
     "SPONSOR",
@@ -1222,7 +1351,8 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
     const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
     const salaryCap = isUser ? calcClubSalaryCap(club, M.settings.difficulty) : Infinity;
     const luxuryTax = isUser ? calcWeeklyLuxuryTax(payroll, salaryCap) : 0;
-    const net = club.sponsorWeekly - payroll - luxuryTax;
+    const facilityUpkeep = isUser ? calcFacilityWeeklyUpkeep(club) : 0;
+    const net = club.sponsorWeekly - payroll - luxuryTax - facilityUpkeep;
     club.budget += net;
     if (isUser) {
       M.financeLog.unshift({
@@ -1231,6 +1361,14 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
         concept: `Semanal (Sponsors ${fmtMoney(club.sponsorWeekly)} - Nómina ${fmtMoney(payroll)})`,
         amount: club.sponsorWeekly - payroll
       });
+      if (facilityUpkeep > 0) {
+        M.financeLog.unshift({
+          s: M.season,
+          w: M.week,
+          concept: "Mantenimiento de Infraestructura",
+          amount: -facilityUpkeep
+        });
+      }
       if (luxuryTax > 0) {
         M.financeLog.unshift({
           s: M.season,
@@ -1240,7 +1378,52 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
         });
         adjustBoard(M, -2);
       }
-      if (M.financeLog.length > 50) M.financeLog = M.financeLog.slice(0, 50);
+
+      // Vigencia y cumplimiento de Sponsors extra activos
+      if (Array.isArray(club.activeSponsors) && club.activeSponsors.length > 0) {
+        const remainingSponsors = [];
+        for (const rawSp of club.activeSponsors) {
+          const sp = normalizeActiveSponsor(rawSp);
+          const comp = evaluateSponsorCompliance(M, sp);
+          sp.weeksRemaining = Math.max(0, sp.weeksRemaining - 1);
+          sp.breachWeeks = comp.ok ? 0 : sp.breachWeeks + 1;
+
+          if (sp.breachWeeks >= 3) {
+            club.sponsorWeekly = Math.max(12000, club.sponsorWeekly - sp.weekly);
+            addInbox(
+              M,
+              "SPONSOR",
+              `Rescisión de contrato: ${sp.name}`,
+              `${sp.name} canceló su acuerdo (-${fmtMoney(sp.weekly)}/sem) por incumplir 3 semanas seguidas la cláusula "${sp.reqLabel}".`
+            );
+            continue;
+          }
+
+          if (sp.weeksRemaining <= 0) {
+            club.sponsorWeekly = Math.max(12000, club.sponsorWeekly - sp.weekly);
+            const loyaltyBonus = sp.weekly * 2;
+            club.budget += loyaltyBonus;
+            M.financeLog.unshift({
+              s: M.season,
+              w: M.week,
+              concept: `Bono cierre contrato Sponsor: ${sp.name}`,
+              amount: loyaltyBonus
+            });
+            addInbox(
+              M,
+              "SPONSOR",
+              `Contrato completado: ${sp.name}`,
+              `Finalizó el vínculo con ${sp.name} cumpliendo objetivos. Recibiste un bono de fidelidad de ${fmtMoney(loyaltyBonus)}.`
+            );
+            continue;
+          }
+
+          remainingSponsors.push(sp);
+        }
+        club.activeSponsors = remainingSponsors;
+      }
+
+      if (M.financeLog.length > 160) M.financeLog = M.financeLog.slice(0, 160);
 
       // Química de plantilla y recuperación de adaptación
       if ((M.adaptationWeeks || 0) > 0) {
@@ -1270,10 +1453,14 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
       }
     }
 
+    const ghCfg = isUser
+      ? getGamingHouseFatigueConfig(club)
+      : { gainMult: 1, passiveRecovery: 0, injuryMult: 1 };
+
     club.players.forEach((p) => {
       if (p.injuredWeeks > 0) {
         p.injuredWeeks--;
-        p.fatigue = clamp(p.fatigue - (travel ? 30 : 24), 0, 100);
+        p.fatigue = clamp(p.fatigue - (travel ? 30 : 24) - ghCfg.passiveRecovery, 0, 100);
         if (p.injuredWeeks === 0) {
           const prevInj = p.injuryType;
           p.injuryType = "";
@@ -1286,7 +1473,11 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
       }
 
       const discFactor = 1 - Math.max(0, club.coach.disc - 75) / 160;
-      let fDelta = mode.fatigueDelta > 0 ? Math.round(mode.fatigueDelta * discFactor) : mode.fatigueDelta;
+      let fDelta =
+        mode.fatigueDelta > 0
+          ? Math.round(mode.fatigueDelta * discFactor * ghCfg.gainMult)
+          : mode.fatigueDelta;
+      fDelta -= ghCfg.passiveRecovery;
       if (travel) fDelta -= 15;
       p.fatigue = clamp(p.fatigue + fDelta, 0, 100);
       p.morale = clamp(p.morale + mode.moraleDelta + (travel ? 2 : 0), 15, 100);
@@ -1315,7 +1506,13 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
         false,
         mode.hushMult || 1.0
       );
-      checkPlayerInjury(M, club, p, travel ? mode.injuryMult * 0.35 : mode.injuryMult * 0.75, isUser);
+      checkPlayerInjury(
+        M,
+        club,
+        p,
+        (travel ? mode.injuryMult * 0.35 : mode.injuryMult * 0.75) * ghCfg.injuryMult,
+        isUser
+      );
 
       if (isUser) {
         advancePlayerLearning(M, p, club);
@@ -1378,7 +1575,11 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
   }
 }
 
-function processStageTransitions(M: ManagerCareerState, stageNum: 1 | 2): void {
+function processStageTransitions(
+  M: ManagerCareerState,
+  stageNum: 1 | 2,
+  seriesByMatchId?: Map<string, SeriesResult>
+): void {
   const stageObj = stageNum === 1 ? M.schedule.stage1 : M.schedule.stage2;
 
   if (!stageObj.poSeeded && stageObj.matches.every((m) => m.played)) {
@@ -1417,7 +1618,11 @@ function processStageTransitions(M: ManagerCareerState, stageNum: 1 | 2): void {
     M.schedule.vctPoints[runnerUp] = (M.schedule.vctPoints[runnerUp] || 0) + 3;
 
     if (stageObj.regChamp === M.userTeam) {
-      rewardUserTitle(M, "regional", `${stageObj.leagueName} ${M.season}`, 100000, 25);
+      rewardUserTitle(M, "regional", stageObj.leagueName, 100000, 25, {
+        match: gfReg,
+        series: seriesByMatchId?.get(gfReg.id),
+        vctPoints: 5
+      });
     } else if (runnerUp === M.userTeam) {
       M.clubs[M.userTeam].budget += 55000;
       M.boardConfidence = clamp(M.boardConfidence + 10, -100, 100);
@@ -1482,7 +1687,11 @@ function processStageTransitions(M: ManagerCareerState, stageNum: 1 | 2): void {
     });
 
     if (stageObj.mastersChamp === M.userTeam) {
-      rewardUserTitle(M, "masters", `VCT Masters ${stageNum} (${M.season})`, 350000, 35);
+      rewardUserTitle(M, "masters", `VCT Masters ${stageNum}`, 350000, 35, {
+        match: gfMs,
+        series: seriesByMatchId?.get(gfMs.id),
+        vctPoints: 7
+      });
     } else if (runnerUp === M.userTeam) {
       M.clubs[M.userTeam].budget += 150000;
       M.boardConfidence = clamp(M.boardConfidence + 16, -100, 100);
@@ -1707,7 +1916,10 @@ function evaluateObjectiveProgressAndMeetings(M: ManagerCareerState, isSeasonClo
   }
 }
 
-function closeCurrentSeason(M: ManagerCareerState): void {
+function closeCurrentSeason(
+  M: ManagerCareerState,
+  seriesByMatchId?: Map<string, SeriesResult>
+): void {
   const sc = M.schedule;
   if (sc.seasonClosed) return;
   sc.seasonClosed = true;
@@ -1717,7 +1929,10 @@ function closeCurrentSeason(M: ManagerCareerState): void {
     sc.championsChamp = gfCh.winner;
     const runnerUp = gfCh.winner === gfCh.teamA ? gfCh.teamB : gfCh.teamA;
     if (sc.championsChamp === M.userTeam) {
-      rewardUserTitle(M, "champions", `VALORANT Champions ${M.season}`, 1000000, 50);
+      rewardUserTitle(M, "champions", "VALORANT Champions", 1000000, 50, {
+        match: gfCh,
+        series: seriesByMatchId?.get(gfCh.id)
+      });
     } else if (runnerUp === M.userTeam) {
       M.clubs[M.userTeam].budget += 400000;
       M.boardConfidence = clamp(M.boardConfidence + 25, -100, 100);
@@ -2008,6 +2223,7 @@ interface ManagerStoreState {
 
   respondOffer: (accept: boolean) => void;
   respondSponsor: (accept: boolean) => void;
+  upgradeFacility: (key: FacilityKey) => void;
   acceptJobOffer: (offerIdx: number) => void;
   dismissJobOffers: () => void;
   applyForClub: (targetClub: string) => void;
@@ -2280,7 +2496,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           coach,
           budget: startBudget,
           sponsorWeekly,
-          activeSponsors: []
+          activeSponsors: [],
+          facilities: { ...DEFAULT_CLUB_FACILITIES }
         };
       }
 
@@ -2349,7 +2566,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         achievements: [],
         liveCoachingCalls: 0,
         clasicoWins: 0,
-        activeChallenge: null
+        activeChallenge: null,
+        budgetHistory: [{ s: 2027, w: 1, val: clubs[teamName].budget }]
       };
 
       M.academy = generateAcademyBatch(12, teamName, M, db.teams, db.academies, db.teamMeta);
@@ -2485,9 +2703,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       runWeeklyTrainingAndHealth(M);
 
       let userSeriesPlayed: ManagerViewerPayload | null = null;
+      const weekSeriesMap = new Map<string, SeriesResult>();
       weekMatches.forEach((m) => {
         if (m.played || !m.teamA || !m.teamB) return;
         const s = simManagerSeries(M, m.teamA, m.teamB, m.fmt);
+        weekSeriesMap.set(m.id, s);
         m.scoreA = s.seriesScore[0];
         m.scoreB = s.seriesScore[1];
         m.winner = m.scoreA > m.scoreB ? m.teamA : m.teamB;
@@ -2585,8 +2805,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       M.nextMatchPrepBonus = 0;
 
-      processStageTransitions(M, 1);
-      processStageTransitions(M, 2);
+      processStageTransitions(M, 1, weekSeriesMap);
+      processStageTransitions(M, 2, weekSeriesMap);
       seedChampionsIfReady(M);
       evaluateObjectiveProgressAndMeetings(M, false);
       maybeGenerateIncomingOffer(M);
@@ -2630,8 +2850,13 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         }
       }
       if (M.week === 33) {
-        closeCurrentSeason(M);
+        closeCurrentSeason(M, weekSeriesMap);
       }
+
+      // Snapshot semanal del presupuesto para la mini-gráfica financiera
+      M.budgetHistory = M.budgetHistory || [];
+      M.budgetHistory.push({ s: M.season, w: M.week, val: M.clubs[M.userTeam].budget });
+      if (M.budgetHistory.length > 42) M.budgetHistory = M.budgetHistory.slice(-42);
 
       if (!M.pendingBoardMeeting && !M.fired && !M.ended) {
         const dil = maybeGenerateWeeklyDilemma(M);
@@ -3300,18 +3525,19 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       if (!cur) return;
       const p = cur.clubs[cur.userTeam].players[idx];
       if (!p) return;
-      const minSal = Math.max(p.salary, calcPlayerSalary(p));
+      const diffMult = getDiffCfg(cur).costMult;
+      const demands = calcChampionRenewalDemands(p, diffMult);
       set({
         activeNeg: null,
         activeRenew: {
           idx,
           playerName: p.n,
           years: 2,
-          salary: Math.round((minSal * 1.08) / 100) * 100,
+          salary: demands.wantedSalary,
           promisedRole: calcPlayerOvr(p) >= 85 ? "starter" : p.promisedRole || "rotation",
           releaseClause: Math.round((calcPlayerValue(p) * 1.4) / 1000) * 1000,
-          winBonus: p.winBonus || 2500,
-          feedback: ""
+          winBonus: demands.wantedWinBonus,
+          feedback: demands.reasonTag ? `Nota del agente: ${demands.reasonTag}.` : ""
         }
       });
     },
@@ -3333,11 +3559,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       const diffMult = getDiffCfg(M).costMult;
       const ovr = calcPlayerOvr(p);
-      const wantedSal =
-        Math.round(
-          (Math.max(p.salary, calcPlayerSalary(p)) * (p.transferRequested ? 1.25 : 1.05) * diffMult) /
-            100
-        ) * 100;
+      const demands = calcChampionRenewalDemands(p, diffMult);
+      const wantedSal = demands.wantedSalary;
       const wantsStarter = ovr >= 86;
 
       if (wantsStarter && activeRenew.promisedRole !== "starter" && activeRenew.salary < wantedSal * 1.18) {
@@ -3353,7 +3576,18 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         set({
           activeRenew: {
             ...activeRenew,
-            feedback: `Oferta rechazada: ${p.n} pide al menos ${fmtMoney(wantedSal)}/sem para renovar ${activeRenew.years} temporada(s).`
+            feedback: `Oferta rechazada: ${p.n} pide al menos ${fmtMoney(wantedSal)}/sem${
+              demands.reasonTag ? ` (${demands.reasonTag})` : ""
+            } para renovar ${activeRenew.years} temporada(s).`
+          }
+        });
+        return;
+      }
+      if ((p.majorTitlesWon || 0) > 0 && activeRenew.winBonus < demands.wantedWinBonus * 0.85) {
+        set({
+          activeRenew: {
+            ...activeRenew,
+            feedback: `Como campeón internacional, ${p.n} exige una prima por título de al menos ${fmtMoney(demands.wantedWinBonus)}.`
           }
         });
         return;
@@ -3371,7 +3605,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "CONTRATO",
         `Renovación cerrada: ${p.n}`,
-        `${p.n} firmó por ${p.contractYears} temp. (${fmtMoney(p.salary)}/sem · ${ROLE_PROMISE_LABELS[p.promisedRole]} · Cláusula ${fmtMoney(p.releaseClause)}).`
+        `${p.n} firmó por ${p.contractYears} temp. (${fmtMoney(p.salary)}/sem · ${ROLE_PROMISE_LABELS[p.promisedRole]} · Prima ${fmtMoney(p.winBonus)} · Cláusula ${fmtMoney(p.releaseClause)}).`
       );
       commit(M, { activeRenew: null });
       notify(`Renovación cerrada con ${p.n}.`, "success");
@@ -3716,7 +3950,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         club.budget += sp.upfront;
         club.sponsorWeekly += sp.weekly;
         club.activeSponsors = club.activeSponsors || [];
-        club.activeSponsors.push({ name: sp.name, weekly: sp.weekly, season: M.season });
+        const contract = createSponsorContractMeta(sp.name, sp.tier, sp.weekly, M.season);
+        club.activeSponsors.push(contract);
         M.boardConfidence = clamp(M.boardConfidence + 6, -100, 100);
         M.financeLog.unshift({
           s: M.season,
@@ -3728,10 +3963,52 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           M,
           "SPONSOR",
           `Acuerdo firmado con ${sp.name}`,
-          `Ingresaste ${fmtMoney(sp.upfront)} y tu ingreso semanal subió a ${fmtMoney(club.sponsorWeekly)}/sem.`
+          `Ingresaste ${fmtMoney(sp.upfront)} (+${fmtMoney(sp.weekly)}/sem durante ${contract.totalWeeks} sem · Cláusula: ${contract.reqLabel}).`
         );
       }
       commit(M);
+    },
+
+    upgradeFacility: (key) => {
+      const cur = get().career;
+      if (!cur) return;
+      const M = cloneCareer(cur);
+      const club = M.clubs[M.userTeam];
+      const fac = getClubFacilities(club);
+      const curLvl = fac[key];
+      const cost = getFacilityUpgradeCost(key, curLvl);
+      const def = FACILITY_DEFS.find((d) => d.key === key);
+      if (!def || cost === null) {
+        notify("Esta instalación ya está al nivel máximo (Nv. 5).", "info");
+        return;
+      }
+      if (club.budget < cost) {
+        notify(`Fondos insuficientes: necesitas ${fmtMoney(cost)} para mejorar ${def.name}.`, "error");
+        return;
+      }
+
+      const nextLvl = curLvl + 1;
+      club.budget -= cost;
+      club.facilities = { ...fac, [key]: nextLvl };
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Inversión Infraestructura: ${def.shortName} Nv.${nextLvl}`,
+        amount: -cost
+      });
+      M.budgetHistory = M.budgetHistory || [];
+      M.budgetHistory.push({ s: M.season, w: M.week, val: club.budget });
+      if (M.budgetHistory.length > 42) M.budgetHistory = M.budgetHistory.slice(-42);
+
+      adjustBoard(M, 2);
+      addInbox(
+        M,
+        "INFRAESTRUCTURA",
+        `${def.name} mejorada a Nv.${nextLvl}`,
+        `Inversión de ${fmtMoney(cost)}. Beneficio activo: ${def.effectSummary(nextLvl)}.`
+      );
+      commit(M);
+      notify(`${def.shortName} mejorada a Nivel ${nextLvl}/5.`, "success");
     },
 
     acceptJobOffer: (offerIdx) => {

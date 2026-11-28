@@ -186,11 +186,10 @@ export function getClubAcademyInfo(
   const reg: Region =
     careerClubs?.[clubName]?.reg || teamMeta[clubName]?.reg || "AMERICAS";
   const hasOwn = Boolean(entry && entry.hasOwnAcademy && typeof entry.quality === "number");
-  const quality = clamp(
-    hasOwn ? (entry!.quality as number) : cfg.regionalTier2?.[reg] || 5.0,
-    1,
-    10
-  );
+  const baseQuality = hasOwn ? (entry!.quality as number) : cfg.regionalTier2?.[reg] || 5.0;
+  const facLvl = clamp(careerClubs?.[clubName]?.facilities?.academyLab ?? 1, 1, 5);
+  const facBoost = (facLvl - 1) * 0.9;
+  const quality = clamp(baseQuality + facBoost, 1, 10);
   const jewelMult = Number((0.45 + (quality / 10) * 1.45).toFixed(2));
   const jewelChancePct = Math.min(38, Math.round(10 * jewelMult));
   const tierLabel =
@@ -204,7 +203,14 @@ export function getClubAcademyInfo(
   return {
     quality: Number(quality.toFixed(1)),
     rank: hasOwn ? entry!.rank : null,
-    source: hasOwn ? `Academia Propia (#${entry!.rank})` : `Escena Tier 2 ${reg}`,
+    source:
+      facLvl > 1
+        ? hasOwn
+          ? `Academia Propia (#${entry!.rank}) · Nv.${facLvl}`
+          : `Cantera Club · Nv.${facLvl}`
+        : hasOwn
+          ? `Academia Propia (#${entry!.rank})`
+          : `Escena Tier 2 ${reg}`,
     jewelMult,
     jewelChancePct,
     tierLabel
@@ -1300,6 +1306,46 @@ export function migrateCareerState(raw: ManagerCareerState): ManagerCareerState 
   if (typeof career.liveCoachingCalls !== "number") career.liveCoachingCalls = 0;
   if (typeof career.clasicoWins !== "number") career.clasicoWins = 0;
   if (career.activeChallenge === undefined) career.activeChallenge = null;
+
+  // Club facilities & sponsor contract normalization for existing saves
+  for (const cName of Object.keys(career.clubs || {})) {
+    const cl = career.clubs[cName];
+    if (!cl.facilities) {
+      cl.facilities = { gamingHouse: 1, academyLab: 1, analyticsDept: 1 };
+    }
+    if (!Array.isArray(cl.activeSponsors)) cl.activeSponsors = [];
+  }
+
+  // Backfill budgetHistory for saves created before budget sparkline existed
+  if (!Array.isArray(career.budgetHistory) || career.budgetHistory.length === 0) {
+    const uClub = career.clubs?.[career.userTeam];
+    if (uClub) {
+      const pts: Array<{ s: number; w: number; val: number }> = [];
+      const logs = Array.isArray(career.financeLog) ? career.financeLog : [];
+      if (logs.length > 0) {
+        // Reconstruct weekly snapshots backwards from current budget
+        let running = uClub.budget;
+        const byTick = new Map<string, { s: number; w: number; val: number }>();
+        byTick.set(`${career.season}-${career.week}`, {
+          s: career.season,
+          w: career.week,
+          val: running
+        });
+        for (const f of logs) {
+          running -= f.amount;
+          const key = `${f.s}-${Math.max(1, f.w - 1)}`;
+          byTick.set(key, { s: f.s, w: Math.max(1, f.w - 1), val: running });
+        }
+        const sorted = Array.from(byTick.values()).sort((a, b) => a.s - b.s || a.w - b.w);
+        pts.push(...sorted.slice(-36));
+      } else {
+        pts.push({ s: career.season, w: career.week, val: uClub.budget });
+      }
+      career.budgetHistory = pts;
+    } else {
+      career.budgetHistory = [];
+    }
+  }
 
   return career;
 }
