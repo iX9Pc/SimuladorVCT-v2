@@ -1,3 +1,4 @@
+import { getSeasonVenues } from "../../core/index.ts";
 import type { Coach, MapName, Player, Region, SeriesResult, TeamMeta } from "../../core/index.ts";
 import { OPEN_CIRCUIT_CLUBS } from "./constants.ts";
 import { getPhaseMeta } from "./legendHelpers.ts";
@@ -239,7 +240,7 @@ export function createLegendEditorialItem(
     tag?: LegendNewsItem["tag"];
   }
 ): LegendNewsItem {
-  const phaseMeta = getPhaseMeta(C.phase);
+  const phaseMeta = getPhaseMeta(C.phase, C.season, C.club.territory);
   return {
     id: `LN-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     season: C.season,
@@ -398,7 +399,7 @@ export function generateGlobalLegendNewsBatch(
   dbMeta: Record<string, TeamMeta>,
   count = 3
 ): LegendNewsItem[] {
-  const phaseMeta = getPhaseMeta(C.phase);
+  const phaseMeta = getPhaseMeta(C.phase, C.season, C.club.territory);
   const pool =
     C.activeMapPool.length >= 3
       ? C.activeMapPool
@@ -848,6 +849,29 @@ export function generateGlobalLegendNewsBatch(
         quote: `"En fase regular cualquiera brilla, pero cuando llegue el escenario grande veremos quién aguanta la presión." — ${speaker}`,
         teams: clubB ? [clubA, clubB] : [clubA],
         hot: false
+      });
+    },
+
+    // 9. Global Tour Venue Preview (Dynamic Rotating City & Arena)
+    () => {
+      const venues = getSeasonVenues(C.season);
+      const isChampNext = C.phase === "CUP_2" || C.phase === "CHAMPIONS" || C.phase === "PLAYINS_C2";
+      const isM2Next = C.phase === "CUP_1" || C.phase === "MASTERS_2" || C.phase === "PLAYINS_C1";
+      const target = isChampNext ? venues.champions : isM2Next ? venues.masters2 : venues.masters1;
+      const tourName = isChampNext
+        ? `VALORANT Champions ${target.city} ${C.season}`
+        : `VCT Masters ${target.city}`;
+      const favClub = pickFreshFrom(allPartnerNames, allPartnerNames);
+      usedInBatch.add(favClub);
+
+      return createLegendEditorialItem(C, {
+        cat: "OFICIAL",
+        source: "VCT GLOBAL TOUR",
+        headline: `Cuenta regresiva en ${target.city}: el ${target.arena} espera por ${tourName}`,
+        body: `Entradas agotadas en ${target.city} (${target.country}) para recibir a la élite de las cuatro regiones internacionales. ${favClub} figura entre los grandes candidatos a brillar sobre el escenario del ${target.arena}.`,
+        quote: `"Jugar un LAN en el ${target.arena} con el público de ${target.city} es uno de los mayores sueños del circuito." — Broadcast Desk`,
+        teams: [favClub],
+        hot: isChampNext
       });
     }
   ];

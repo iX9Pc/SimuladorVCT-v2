@@ -18,6 +18,7 @@ import {
   X
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { getSeasonVenues } from "../../core/index.ts";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
@@ -943,32 +944,55 @@ export function SeasonRecapModal({
 
         <div className="p-6 space-y-5">
           {/* 1. Campeones Internacionales */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {[
-              { label: "VCT MASTERS 1", winner: recap.masters1Champ, tone: "text-cyan-tac" },
-              { label: "VCT MASTERS 2", winner: recap.masters2Champ, tone: "text-cyan-tac" },
-              { label: `VALORANT CHAMPIONS ${recap.season}`, winner: recap.championsChamp, tone: "text-warn" }
-            ].map((ev) => (
-              <div
-                key={ev.label}
-                className="rounded-xl border border-line bg-canvas/75 p-3.5 flex items-center gap-3"
-              >
-                {career.clubs[ev.winner] ? (
-                  <TeamLogo teamName={ev.winner} className="h-10 w-10 shrink-0" />
-                ) : (
-                  <Trophy className={`h-7 w-7 shrink-0 ${ev.tone}`} />
-                )}
-                <div className="min-w-0">
-                  <div className={`font-mono text-[10px] font-bold uppercase ${ev.tone}`}>
-                    {ev.label}
+          {(() => {
+            const sv = getSeasonVenues(recap.season);
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {[
+                  {
+                    label: `MASTERS ${sv.masters1.city.toUpperCase()}`,
+                    arena: sv.masters1.arena,
+                    winner: recap.masters1Champ,
+                    tone: "text-cyan-tac"
+                  },
+                  {
+                    label: `MASTERS ${sv.masters2.city.toUpperCase()}`,
+                    arena: sv.masters2.arena,
+                    winner: recap.masters2Champ,
+                    tone: "text-cyan-tac"
+                  },
+                  {
+                    label: `CHAMPIONS ${sv.champions.city.toUpperCase()} ${recap.season}`,
+                    arena: sv.champions.arena,
+                    winner: recap.championsChamp,
+                    tone: "text-warn"
+                  }
+                ].map((ev) => (
+                  <div
+                    key={ev.label}
+                    className="rounded-xl border border-line bg-canvas/75 p-3.5 flex items-center gap-3"
+                  >
+                    {career.clubs[ev.winner] ? (
+                      <TeamLogo teamName={ev.winner} className="h-10 w-10 shrink-0" />
+                    ) : (
+                      <Trophy className={`h-7 w-7 shrink-0 ${ev.tone}`} />
+                    )}
+                    <div className="min-w-0">
+                      <div className={`font-mono text-[10px] font-bold uppercase ${ev.tone}`}>
+                        {ev.label}
+                      </div>
+                      <div className="font-mono text-[9.5px] text-ink-muted truncate">
+                        {ev.arena}
+                      </div>
+                      <div className="font-display-vct text-xl font-bold text-ink truncate leading-tight mt-0.5">
+                        {ev.winner}
+                      </div>
+                    </div>
                   </div>
-                  <div className="font-display-vct text-xl font-bold text-ink truncate leading-tight mt-0.5">
-                    {ev.winner}
-                  </div>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()}
 
           {/* 2. Gala de Premios */}
           <div className="rounded-xl border border-line bg-canvas/60 p-4 space-y-3">

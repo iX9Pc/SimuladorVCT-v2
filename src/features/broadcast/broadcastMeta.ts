@@ -1,4 +1,10 @@
-import type { SeriesResult, TeamMeta } from "../../core/index.ts";
+import {
+  getRegionalVenue,
+  getSeasonVenues,
+  type Region,
+  type SeriesResult,
+  type TeamMeta
+} from "../../core/index.ts";
 import { fmtMoney } from "../manager/managerHelpers.ts";
 
 export type BroadcastTier =
@@ -13,6 +19,7 @@ export interface BroadcastMatchMeta {
   tier: BroadcastTier;
   tournamentName: string;
   phaseName: string;
+  venueLabel?: string;
   formatLabel: string;
   accentColor: string;
   accentSecondary?: string;
@@ -34,6 +41,14 @@ export interface VictoryConsequence {
   rewards: string[];
   isUserWin?: boolean;
   isTitleWin: boolean;
+}
+
+function inferRegionFromText(text: string): Region {
+  const up = text.toUpperCase();
+  if (up.includes("EMEA")) return "EMEA";
+  if (up.includes("PACIFIC")) return "PACIFIC";
+  if (up.includes("CHINA") || up.includes("CN")) return "CHINA";
+  return "AMERICAS";
 }
 
 function getRegionalAccent(text: string): { color: string; secondary: string } {
@@ -86,6 +101,7 @@ export function buildManagerMatchMeta(params: {
 }): BroadcastMatchMeta {
   const { stage, roundKey, label, fmt, leagueName, season, week, userTeam, prizeMult } = params;
   const formatLabel = `BO${fmt}`;
+  const venues = getSeasonVenues(season);
 
   if (stage === "champions") {
     const phase =
@@ -98,7 +114,8 @@ export function buildManagerMatchMeta(params: {
             : "OCTAVOS DE FINAL";
     return {
       tier: "champions",
-      tournamentName: `VALORANT CHAMPIONS ${season}`,
+      tournamentName: `CHAMPIONS ${venues.champions.city.toUpperCase()} ${season}`,
+      venueLabel: venues.champions.arena.toUpperCase(),
       phaseName: phase,
       formatLabel,
       accentColor: "#F5B731",
@@ -116,7 +133,7 @@ export function buildManagerMatchMeta(params: {
   }
 
   if (stage === "masters1" || stage === "masters2") {
-    const num = stage === "masters1" ? 1 : 2;
+    const v = stage === "masters1" ? venues.masters1 : venues.masters2;
     const phase =
       roundKey === "GF"
         ? "GRAN FINAL"
@@ -125,7 +142,8 @@ export function buildManagerMatchMeta(params: {
           : "CUARTOS DE FINAL";
     return {
       tier: "masters",
-      tournamentName: `VCT MASTERS ${num}`,
+      tournamentName: `MASTERS ${v.city.toUpperCase()}`,
+      venueLabel: v.arena.toUpperCase(),
       phaseName: phase,
       formatLabel,
       accentColor: "#7C5CFF",
@@ -145,12 +163,15 @@ export function buildManagerMatchMeta(params: {
   const regBase = leagueName.replace(/\s*Stage\s*\d+/i, "").trim().toUpperCase();
   const stageNum = stage.includes("2") ? 2 : 1;
   const regAccent = getRegionalAccent(regBase);
+  const regVenue = getRegionalVenue(inferRegionFromText(regBase));
+  const regVenueLabel = `${regVenue.city.toUpperCase()} · ${regVenue.arena.toUpperCase()}`;
 
   if (stage === "stage1_po" || stage === "stage2_po") {
     const isGF = roundKey === "GF" || /gran final/i.test(label);
     return {
       tier: "playoffs",
       tournamentName: regBase || "VCT REGIONAL",
+      venueLabel: regVenueLabel,
       phaseName: isGF
         ? `STAGE ${stageNum} · GRAN FINAL REGIONAL`
         : `STAGE ${stageNum} · SEMIFINAL PLAYOFFS`,
@@ -173,6 +194,7 @@ export function buildManagerMatchMeta(params: {
   return {
     tier: "regular",
     tournamentName: regBase || "VCT REGIONAL",
+    venueLabel: regVenueLabel,
     phaseName: `STAGE ${stageNum} · SEMANA ${week}`,
     formatLabel,
     accentColor: regAccent.color,

@@ -5,6 +5,8 @@ import {
   PLAYER_AGENTS,
   ROLE_DEFAULT_AGENTS,
   getPrimaryRoleFromStr,
+  getRegionalVenue,
+  getSeasonVenues,
   parsePlayerRoles
 } from "../../core/index.ts";
 import type { AcademiesJson, Coach, Player, Region, RoleName, TeamMeta } from "../../core/index.ts";
@@ -532,24 +534,37 @@ export function getClubPersonality(club: ManagerClub): {
 export const isTravelWeek = (w: number): boolean =>
   w === 9 || w === 10 || w === 22 || w === 23 || w === 27 || w === 28;
 
-export function getWeekPhaseName(w: number): string {
+export function getWeekPhaseName(w: number, season?: number, region?: Region): string {
+  const venues = season ? getSeasonVenues(season) : null;
+  const regVenue = region ? getRegionalVenue(region) : null;
+  const regSuffix = regVenue ? ` · ${regVenue.city.toUpperCase()} (${regVenue.arena.toUpperCase()})` : "";
+  const m1Label = venues
+    ? `MASTERS ${venues.masters1.city.toUpperCase()} • ${venues.masters1.arena.toUpperCase()}`
+    : "VCT MASTERS 1";
+  const m2Label = venues
+    ? `MASTERS ${venues.masters2.city.toUpperCase()} • ${venues.masters2.arena.toUpperCase()}`
+    : "VCT MASTERS 2";
+  const chLabel = venues
+    ? `CHAMPIONS ${venues.champions.city.toUpperCase()} • ${venues.champions.arena.toUpperCase()}`
+    : "VALORANT CHAMPIONS";
+
   if (w === 1) return "PRETEMPORADA & MERCADO";
-  if (w <= 6) return `STAGE 1 · LIGA J${w - 1}/5`;
-  if (w === 7) return "STAGE 1 · SEMIFINALES REGIONALES";
-  if (w === 8) return "STAGE 1 · GRAN FINAL REGIONAL";
-  if (w === 9 || w === 10) return `VIAJE Y DESCANSO PRE-MASTERS 1 (SEM ${w - 8}/2)`;
-  if (w <= 13) return `VCT MASTERS 1 · ${w === 11 ? "CUARTOS" : w === 12 ? "SEMIS" : "GRAN FINAL"}`;
+  if (w <= 6) return `STAGE 1 · LIGA J${w - 1}/5${regSuffix}`;
+  if (w === 7) return `STAGE 1 · SEMIFINALES REGIONALES${regSuffix}`;
+  if (w === 8) return `STAGE 1 · GRAN FINAL REGIONAL${regSuffix}`;
+  if (w === 9 || w === 10) return `VIAJE Y DESCANSO PRE-${venues ? `MASTERS ${venues.masters1.city.toUpperCase()}` : "MASTERS 1"} (SEM ${w - 8}/2)`;
+  if (w <= 13) return `${m1Label} · ${w === 11 ? "CUARTOS" : w === 12 ? "SEMIS" : "GRAN FINAL"}`;
   if (w === 14) return "VENTANA DE MITAD DE TEMPORADA";
-  if (w <= 19) return `STAGE 2 · LIGA J${w - 14}/5`;
-  if (w === 20) return "STAGE 2 · SEMIFINALES REGIONALES";
-  if (w === 21) return "STAGE 2 · GRAN FINAL REGIONAL";
-  if (w === 22 || w === 23) return `VIAJE Y DESCANSO PRE-MASTERS 2 (SEM ${w - 21}/2)`;
-  if (w <= 26) return `VCT MASTERS 2 · ${w === 24 ? "CUARTOS" : w === 25 ? "SEMIS" : "GRAN FINAL"}`;
-  if (w === 27 || w === 28) return `VIAJE Y DESCANSO PRE-CHAMPIONS (SEM ${w - 26}/2)`;
-  if (w === 29) return "VALORANT CHAMPIONS · OCTAVOS (R16)";
-  if (w === 30) return "VALORANT CHAMPIONS · CUARTOS";
-  if (w === 31) return "VALORANT CHAMPIONS · SEMIFINALES";
-  if (w === 32) return "VALORANT CHAMPIONS · GRAN FINAL";
+  if (w <= 19) return `STAGE 2 · LIGA J${w - 14}/5${regSuffix}`;
+  if (w === 20) return `STAGE 2 · SEMIFINALES REGIONALES${regSuffix}`;
+  if (w === 21) return `STAGE 2 · GRAN FINAL REGIONAL${regSuffix}`;
+  if (w === 22 || w === 23) return `VIAJE Y DESCANSO PRE-${venues ? `MASTERS ${venues.masters2.city.toUpperCase()}` : "MASTERS 2"} (SEM ${w - 21}/2)`;
+  if (w <= 26) return `${m2Label} · ${w === 24 ? "CUARTOS" : w === 25 ? "SEMIS" : "GRAN FINAL"}`;
+  if (w === 27 || w === 28) return `VIAJE Y DESCANSO PRE-${venues ? `CHAMPIONS ${venues.champions.city.toUpperCase()}` : "CHAMPIONS"} (SEM ${w - 26}/2)`;
+  if (w === 29) return `${chLabel} · OCTAVOS (R16)`;
+  if (w === 30) return `${chLabel} · CUARTOS`;
+  if (w === 31) return `${chLabel} · SEMIFINALES`;
+  if (w === 32) return `${chLabel} · GRAN FINAL`;
   return "CIERRE DE TEMPORADA & GALA VCT";
 }
 
@@ -639,14 +654,18 @@ export function buildRegionalLeagueForStage(
     { id: `S${season}-ST${stageNum}-GF`, week: poWeek + 1, stage: `stage${stageNum}_po`, roundKey: "GF", label: `Stage ${stageNum} · Gran Final Regional (Bo5)`, teamA: null, teamB: null, fmt: 5, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: null, nextSlot: null }
   ];
 
+  const seasonVenues = getSeasonVenues(season);
+  const mVenue = stageNum === 1 ? seasonVenues.masters1 : seasonVenues.masters2;
+  const mTitle = `VCT Masters ${mVenue.city}`;
+
   const masters: ManagerMatch[] = [
-    { id: `S${season}-M${stageNum}-QF1`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `VCT Masters ${stageNum} · Cuartos 1`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF1`, nextSlot: 0 },
-    { id: `S${season}-M${stageNum}-QF2`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `VCT Masters ${stageNum} · Cuartos 2`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF1`, nextSlot: 1 },
-    { id: `S${season}-M${stageNum}-QF3`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `VCT Masters ${stageNum} · Cuartos 3`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF2`, nextSlot: 0 },
-    { id: `S${season}-M${stageNum}-QF4`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `VCT Masters ${stageNum} · Cuartos 4`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF2`, nextSlot: 1 },
-    { id: `S${season}-M${stageNum}-SF1`, week: msWeek + 1, stage: `masters${stageNum}`, roundKey: "SF", label: `VCT Masters ${stageNum} · Semifinal 1`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-GF`, nextSlot: 0 },
-    { id: `S${season}-M${stageNum}-SF2`, week: msWeek + 1, stage: `masters${stageNum}`, roundKey: "SF", label: `VCT Masters ${stageNum} · Semifinal 2`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-GF`, nextSlot: 1 },
-    { id: `S${season}-M${stageNum}-GF`, week: msWeek + 2, stage: `masters${stageNum}`, roundKey: "GF", label: `VCT Masters ${stageNum} · Gran Final (Bo5)`, teamA: null, teamB: null, fmt: 5, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: null, nextSlot: null }
+    { id: `S${season}-M${stageNum}-QF1`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `${mTitle} · Cuartos 1`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF1`, nextSlot: 0 },
+    { id: `S${season}-M${stageNum}-QF2`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `${mTitle} · Cuartos 2`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF1`, nextSlot: 1 },
+    { id: `S${season}-M${stageNum}-QF3`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `${mTitle} · Cuartos 3`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF2`, nextSlot: 0 },
+    { id: `S${season}-M${stageNum}-QF4`, week: msWeek, stage: `masters${stageNum}`, roundKey: "QF", label: `${mTitle} · Cuartos 4`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-SF2`, nextSlot: 1 },
+    { id: `S${season}-M${stageNum}-SF1`, week: msWeek + 1, stage: `masters${stageNum}`, roundKey: "SF", label: `${mTitle} · Semifinal 1`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-GF`, nextSlot: 0 },
+    { id: `S${season}-M${stageNum}-SF2`, week: msWeek + 1, stage: `masters${stageNum}`, roundKey: "SF", label: `${mTitle} · Semifinal 2`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${season}-M${stageNum}-GF`, nextSlot: 1 },
+    { id: `S${season}-M${stageNum}-GF`, week: msWeek + 2, stage: `masters${stageNum}`, roundKey: "GF", label: `${mTitle} · Gran Final (Bo5)`, teamA: null, teamB: null, fmt: 5, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: null, nextSlot: null }
   ];
 
   return {
@@ -663,6 +682,8 @@ export function buildRegionalLeagueForStage(
 }
 
 export function buildChampionsBracket(seasonYear: number): ManagerMatch[] {
+  const chVenue = getSeasonVenues(seasonYear).champions;
+  const chTitle = `Champions ${chVenue.city}`;
   const ch: ManagerMatch[] = [];
   for (let i = 1; i <= 8; i++) {
     const qfNum = Math.ceil(i / 2);
@@ -671,7 +692,7 @@ export function buildChampionsBracket(seasonYear: number): ManagerMatch[] {
       week: 29,
       stage: "champions",
       roundKey: "R16",
-      label: `Champions · Octavos ${i}`,
+      label: `${chTitle} · Octavos ${i}`,
       teamA: null,
       teamB: null,
       fmt: 3,
@@ -691,7 +712,7 @@ export function buildChampionsBracket(seasonYear: number): ManagerMatch[] {
       week: 30,
       stage: "champions",
       roundKey: "QF",
-      label: `Champions · Cuartos ${i}`,
+      label: `${chTitle} · Cuartos ${i}`,
       teamA: null,
       teamB: null,
       fmt: 3,
@@ -705,9 +726,9 @@ export function buildChampionsBracket(seasonYear: number): ManagerMatch[] {
     });
   }
   ch.push(
-    { id: `S${seasonYear}-CH-SF-1`, week: 31, stage: "champions", roundKey: "SF", label: "Champions · Semifinal 1", teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${seasonYear}-CH-GF`, nextSlot: 0 },
-    { id: `S${seasonYear}-CH-SF-2`, week: 31, stage: "champions", roundKey: "SF", label: "Champions · Semifinal 2", teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${seasonYear}-CH-GF`, nextSlot: 1 },
-    { id: `S${seasonYear}-CH-GF`, week: 32, stage: "champions", roundKey: "GF", label: "VALORANT CHAMPIONS · GRAN FINAL (Bo5)", teamA: null, teamB: null, fmt: 5, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: null, nextSlot: null }
+    { id: `S${seasonYear}-CH-SF-1`, week: 31, stage: "champions", roundKey: "SF", label: `${chTitle} · Semifinal 1`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${seasonYear}-CH-GF`, nextSlot: 0 },
+    { id: `S${seasonYear}-CH-SF-2`, week: 31, stage: "champions", roundKey: "SF", label: `${chTitle} · Semifinal 2`, teamA: null, teamB: null, fmt: 3, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: `S${seasonYear}-CH-GF`, nextSlot: 1 },
+    { id: `S${seasonYear}-CH-GF`, week: 32, stage: "champions", roundKey: "GF", label: `CHAMPIONS ${chVenue.city.toUpperCase()} • ${chVenue.arena.toUpperCase()} · GRAN FINAL (Bo5)`, teamA: null, teamB: null, fmt: 5, played: false, scoreA: 0, scoreB: 0, winner: null, mapsLine: "", nextId: null, nextSlot: null }
   );
   return ch;
 }

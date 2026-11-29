@@ -8,6 +8,7 @@ import type {
   SeriesResult,
   TacticalDirective
 } from "../../core/index.ts";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { ShareBar } from "../social/ShareBar.tsx";
@@ -200,8 +201,14 @@ function PlayerBoxscoreTable({
                 </td>
                 <td style={{ textAlign: "left" }} className="text-ink-secondary font-mono text-[11px]">
                   <div className="inline-flex items-center gap-1.5">
-                    {!isSeriesView && (
-                      <RoleIcon roleStr={s.u.agentRole} className="h-3 w-3 shrink-0 opacity-85" />
+                    {isSeriesView ? (
+                      <span className="inline-flex items-center gap-1">
+                        {s.agents.slice(0, 3).map((ag) => (
+                          <AgentIcon key={ag} agent={ag} className="h-5 w-5" />
+                        ))}
+                      </span>
+                    ) : (
+                      <AgentIcon agent={s.u.agent} className="h-5 w-5" />
                     )}
                     <span>{agentsTxt}</span>
                     {!isSeriesView && s.u.isOpBoost && (
@@ -362,6 +369,14 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
     };
   }, [isLiveDuckActive]);
 
+  // Switch to a Champions anthem automatically when entering a VALORANT Champions broadcast
+  const isChampionsMatch = broadcastMeta?.tier === "champions";
+  const metaSeason = broadcastMeta?.season;
+  useEffect(() => {
+    if (!isChampionsMatch) return;
+    useAudioStore.getState().playChampionsAnthem(metaSeason);
+  }, [isChampionsMatch, metaSeason]);
+
   if (!series || !activeMap || !broadcastMeta) return null;
 
   const teamAName = activeMap.teams[0].name;
@@ -483,6 +498,16 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
               >
                 {broadcastMeta.tournamentName}
               </span>
+              {broadcastMeta.venueLabel && (
+                <>
+                  <span className="text-ink-muted font-mono text-xs" aria-hidden="true">
+                    •
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-secondary whitespace-nowrap">
+                    {broadcastMeta.venueLabel}
+                  </span>
+                </>
+              )}
               {broadcastMeta.phaseName && (
                 <>
                   <span className="text-ink-muted font-mono text-xs" aria-hidden="true">

@@ -272,6 +272,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     code: "6K",
     color: "#10B981",
     logo: "SixKarma.png",
+    logoCls: "logo-invert",
     territory: "AMERICAS",
     subregionId: "latam",
     tier: "OPEN",
@@ -344,6 +345,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Apeks Open",
     code: "APK",
     color: "#F97316",
+    logo: "Apeks.png",
     territory: "EMEA",
     subregionId: "eu_west",
     tier: "OPEN",
@@ -357,6 +359,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Joblife",
     code: "JL",
     color: "#06B6D4",
+    logo: "Joblife.png",
     territory: "EMEA",
     subregionId: "eu_west",
     tier: "OPEN",
@@ -370,6 +373,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Fire Flux Esports",
     code: "FF",
     color: "#EF4444",
+    logo: "FireFluxEsports.png",
     territory: "EMEA",
     subregionId: "tr",
     tier: "OPEN",
@@ -383,6 +387,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Team Falcons MENA",
     code: "FLC",
     color: "#22C55E",
+    logo: "TeamFalcons.png",
     territory: "EMEA",
     subregionId: "mena",
     tier: "OPEN",
@@ -396,6 +401,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "G2 Gozen",
     code: "GOZ",
     color: "#E11D48",
+    logo: "G2Gozen.png",
     territory: "EMEA",
     subregionId: "eu_west",
     tier: "GAME_CHANGERS",
@@ -409,6 +415,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "KPI Gaming",
     code: "KPI",
     color: "#A855F7",
+    logo: "KPIGaming.png",
     territory: "EMEA",
     subregionId: "cis",
     tier: "OPEN",
@@ -424,6 +431,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Dplus KIA",
     code: "DK",
     color: "#22D3EE",
+    logo: "DplusKIA.png",
     territory: "PACIFIC",
     subregionId: "kr",
     tier: "OPEN",
@@ -437,6 +445,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "RIDDLE ORDER",
     code: "RID",
     color: "#F43F5E",
+    logo: "RiddleOrder.png",
     territory: "PACIFIC",
     subregionId: "jp",
     tier: "OPEN",
@@ -450,6 +459,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "BOOM Esports",
     code: "BME",
     color: "#EAB308",
+    logo: "BoomEsports.png",
     territory: "PACIFIC",
     subregionId: "sea",
     tier: "OPEN",
@@ -463,6 +473,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Bonkers OCE",
     code: "BNK",
     color: "#38BDF8",
+    logo: "BonkersOC.png",
     territory: "PACIFIC",
     subregionId: "oce",
     tier: "OPEN",
@@ -476,6 +487,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Orangutan",
     code: "OGN",
     color: "#F97316",
+    logo: "Orangutan.png",
     territory: "PACIFIC",
     subregionId: "sa",
     tier: "OPEN",
@@ -489,6 +501,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Xipto Esports GC",
     code: "XPT",
     color: "#C084FC",
+    logo: "XiptoEsports.png",
     territory: "PACIFIC",
     subregionId: "sea",
     tier: "GAME_CHANGERS",
@@ -504,6 +517,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Rare Atom",
     code: "RA",
     color: "#A855F7",
+    logo: "RareAtom.png",
     territory: "CHINA",
     subregionId: "cn",
     tier: "VISITOR_CN",
@@ -517,6 +531,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "Dragon Ranger",
     code: "DRG",
     color: "#22C55E",
+    logo: "DragonRangerGaming.png",
     territory: "CHINA",
     subregionId: "cn",
     tier: "VISITOR_CN",
@@ -530,6 +545,7 @@ export const OPEN_CIRCUIT_CLUBS: OpenClubSeed[] = [
     name: "KeepBest Gaming",
     code: "KBG",
     color: "#F59E0B",
+    logo: "KeepBestGaming.png",
     territory: "CHINA",
     subregionId: "cn",
     tier: "OPEN",
@@ -804,14 +820,14 @@ export const VCT_2027_PHASES: Array<{
     short: "Kickoff",
     label: "VCT Kickoff LAN",
     tierLabel: "Tier 1 Regional",
-    desc: "12 equipos (8 Partners + 4 Open / 8+2+2 en CN). Top 3 a Masters Seúl; el resto cae a Play-Ins."
+    desc: "12 equipos en el estudio oficial de la liga. Top 3 a Masters 1 global; el resto cae a Play-Ins."
   },
   {
     id: "MASTERS_1",
     short: "Masters 1",
-    label: "VCT Masters Seúl",
+    label: "VCT Masters 1",
     tierLabel: "Tier 1 Global",
-    desc: "Primer gran LAN internacional ($200,000 garantizados para equipos Open)."
+    desc: "Primer gran LAN internacional con sede rotativa anual ($200,000 garantizados para equipos Open)."
   },
   {
     id: "PLAYINS_C1",
@@ -825,14 +841,14 @@ export const VCT_2027_PHASES: Array<{
     short: "Cup 1",
     label: "VCT Cup 1 LAN",
     tierLabel: "Tier 1 Regional",
-    desc: "Torneo LAN regional de mitad de año. Top 3 a Masters Valencia."
+    desc: "Torneo LAN regional de mitad de año en estudio oficial. Top 3 clasifica a Masters 2."
   },
   {
     id: "MASTERS_2",
     short: "Masters 2",
-    label: "VCT Masters Valencia",
+    label: "VCT Masters 2",
     tierLabel: "Tier 1 Global",
-    desc: "Segundo Masters internacional y puntos decisivos hacia Champions."
+    desc: "Segundo Masters internacional con sede rotativa y puntos decisivos hacia Champions."
   },
   {
     id: "PLAYINS_C2",
@@ -851,9 +867,9 @@ export const VCT_2027_PHASES: Array<{
   {
     id: "CHAMPIONS",
     short: "Champions",
-    label: "VALORANT Champions Austin",
+    label: "VALORANT Champions",
     tierLabel: "Mundial VCT",
-    desc: "Campeonato Mundial de 2027 ($400,000 garantizados para equipos Open)."
+    desc: "Campeonato Mundial de temporada con sede global rotativa ($400,000 garantizados para equipos Open)."
   },
   {
     id: "OFFSEASON",
@@ -1209,7 +1225,7 @@ export const LEGEND_ACHIEVEMENTS_CATALOG: Array<{
   {
     id: "masters_debut",
     title: "Escenario Global",
-    desc: "Debuta en un torneo internacional VCT Masters (Seúl o Valencia)."
+    desc: "Debuta en un torneo internacional VCT Masters."
   },
   {
     id: "masters_champ",
@@ -1250,6 +1266,11 @@ export const LEGEND_ACHIEVEMENTS_CATALOG: Array<{
     id: "season_mvp_award",
     title: "Jugador del Año VCT",
     desc: "Gana un premio individual en la Gala de Fin de Temporada VCT."
+  },
+  {
+    id: "creator_tier1",
+    title: "Estrella de Twitch & LAN",
+    desc: "Supera 250k seguidores y firma un contrato paralelo de Creador Tier 1."
   }
 ];
 

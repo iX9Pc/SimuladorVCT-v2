@@ -5,9 +5,11 @@ import {
   HUSH_MASTERY,
   calcCoachOvr,
   draftTeamComp,
-  getCoachTier
+  getCoachTier,
+  getSeasonVenues
 } from "../../core/index.ts";
 import type { CoreRole, MapName, RoleName } from "../../core/index.ts";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
@@ -266,11 +268,17 @@ export function HubTab() {
                 <b className="mono">GALA DE CIERRE · TEMPORADA {M.season}</b>
                 <span className="duel-badge">FIN DE AÑO</span>
               </div>
-              <p style={{ margin: "6px 0 10px", fontSize: "13px" }}>
-                Masters 1: <b>{M.schedule.stage1.mastersChamp || "-"}</b> · Masters 2:{" "}
-                <b>{M.schedule.stage2.mastersChamp || "-"}</b> · VALORANT Champions:{" "}
-                <b style={{ color: "var(--gold)" }}>{M.schedule.championsChamp || "-"}</b>.
-              </p>
+              {(() => {
+                const sv = getSeasonVenues(M.season);
+                return (
+                  <p style={{ margin: "6px 0 10px", fontSize: "13px" }}>
+                    Masters {sv.masters1.city}: <b>{M.schedule.stage1.mastersChamp || "-"}</b> · Masters{" "}
+                    {sv.masters2.city}: <b>{M.schedule.stage2.mastersChamp || "-"}</b> · Champions{" "}
+                    {sv.champions.city}:{" "}
+                    <b style={{ color: "var(--gold)" }}>{M.schedule.championsChamp || "-"}</b>.
+                  </p>
+                );
+              })()}
               {latestAward && latestAward.season === M.season && (
                 <p className="mono" style={{ margin: "0 0 8px", fontSize: "11.5px", color: "var(--mut)" }}>
                   MVP: <b style={{ color: "var(--gold)" }}>{latestAward.mvp.name}</b> ({latestAward.mvp.club}) ·
@@ -385,7 +393,7 @@ export function HubTab() {
             <div className="mgr-panel" style={{ borderColor: "var(--vct-cyan)" }}>
               <div className="t-group-head">
                 <b className="mono" style={{ color: "var(--vct-cyan)" }}>
-                  {getWeekPhaseName(M.week)}
+                  {getWeekPhaseName(M.week, M.season, club.reg)}
                 </b>
                 <span className="t-fmt-tag mono">RECUPERACIÓN -15 FAT</span>
               </div>
@@ -408,7 +416,7 @@ export function HubTab() {
               <div className="t-group-head">
                 <b className="mono">SEMANA {M.week}/33 · SIN PARTIDO OFICIAL</b>
                 <span className="mono" style={{ color: "var(--mut)" }}>
-                  {getWeekPhaseName(M.week)}
+                  {getWeekPhaseName(M.week, M.season, club.reg)}
                 </span>
               </div>
               <p style={{ margin: "6px 0 10px", fontSize: "12.5px", color: "var(--mut)" }}>
@@ -1146,7 +1154,8 @@ export function SquadTab() {
                       <div className="mgr-agent-pills mono">
                         {known.slice(0, 6).map((a) => (
                           <span key={a} className={`mgr-ag-chip ${a === "Hush" ? "is-hush" : ""}`}>
-                            {a}
+                            <AgentIcon agent={a} className="h-4 w-4" />
+                            <span>{a}</span>
                           </span>
                         ))}
                         {known.length > 6 && (
@@ -1451,12 +1460,16 @@ export function TacticsTab() {
                         <b>{a.playerName}</b>
                       </td>
                       <td style={{ textAlign: "left" }} className="mono">
-                        <RoleIcon roleStr={a.role} /> <b>{a.agent}</b>{" "}
-                        {a.manual ? (
-                          <span className="igl-tag">MANUAL</span>
-                        ) : (
-                          <span style={{ fontSize: "10px", color: "var(--mut)" }}>(AUTO)</span>
-                        )}
+                        <span className="inline-flex items-center gap-1.5">
+                          <AgentIcon agent={a.agent} className="h-5 w-5" />
+                          <RoleIcon roleStr={a.role} />
+                          <b>{a.agent}</b>
+                          {a.manual ? (
+                            <span className="igl-tag">MANUAL</span>
+                          ) : (
+                            <span style={{ fontSize: "10px", color: "var(--mut)" }}>(AUTO)</span>
+                          )}
+                        </span>
                       </td>
                       <td style={{ textAlign: "left", fontSize: "11px", color: "var(--mut)" }} className="mono">
                         <span style={agObj?.cannotSoloRole ? { color: "var(--gold)" } : undefined}>

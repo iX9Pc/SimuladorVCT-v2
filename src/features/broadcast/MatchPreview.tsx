@@ -2,11 +2,13 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   ALL_MAPS,
+  getPlayerAgents,
   getPrimaryRoleFromStr,
   getTeamOvr,
   scoreTeamOnMap
 } from "../../core/index.ts";
 import type { MapName, Player, TeamInput } from "../../core/index.ts";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useMatchStore } from "../../stores/useMatchStore.ts";
@@ -265,7 +267,9 @@ export function MatchPreview() {
                   {side.name} — Perfiles Titulares
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {side.players.map((p) => (
+                  {side.players.map((p) => {
+                    const topAgents = getPlayerAgents(p).slice(0, 3);
+                    return (
                     <div
                       key={p.n}
                       className="rounded-lg border border-line bg-canvas px-2 py-2.5 text-center"
@@ -276,8 +280,14 @@ export function MatchPreview() {
                         <span>{getPrimaryRoleFromStr(p.r).slice(0, 4)}</span>
                       </div>
                       <PlayerRadarSvg player={p} color={side.color} />
+                      <div className="mt-1 flex items-center justify-center gap-1">
+                        {topAgents.map((ag) => (
+                          <AgentIcon key={ag} agent={ag} className="h-4 w-4" />
+                        ))}
+                      </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}

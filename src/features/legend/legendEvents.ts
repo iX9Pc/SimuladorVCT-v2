@@ -1,4 +1,10 @@
-import { getPrimaryRoleFromStr } from "../../core/index.ts";
+import {
+  formatRegionalVenueTag,
+  formatTournamentVenueBanner,
+  getPrimaryRoleFromStr,
+  getRegionalVenue,
+  getSeasonVenues
+} from "../../core/index.ts";
 import type { Coach, Player, Region, RoleName, TeamMeta } from "../../core/index.ts";
 import { calcClubAvgOvr, calcLegendOvr, clamp } from "./legendHelpers.ts";
 import type {
@@ -781,7 +787,8 @@ export function buildLegendSeasonRecap(
     return (pool[Math.floor(Math.random() * pool.length)]?.name) || C.club.name;
   };
 
-  // 1. Champions of the Year
+  // 1. Champions of the Year (with dynamic rotating venues!)
+  const seasonVenues = getSeasonVenues(season);
   const champions: LegendSeasonChampionEntry[] = [];
   const usedGlobal: string[] = [];
 
@@ -790,30 +797,40 @@ export function buildLegendSeasonRecap(
   usedGlobal.push(championsWinner);
   champions.push({
     id: `CH-WORLD-${season}`,
-    title: `VALORANT Champions Austin ${season}`,
+    title: `VALORANT Champions ${seasonVenues.champions.city} ${season}`,
+    venueLabel: formatTournamentVenueBanner("CHAMPIONS", seasonVenues.champions),
     tier: "CHAMPIONS",
     winnerClub: championsWinner,
     runnerUpClub: champTrophy ? champTrophy.opponent : pickBestClub(undefined, usedGlobal),
     isUserClub: championsWinner === C.club.name
   });
 
-  const m2Trophy = seasonTrophies.find((t) => t.title.includes("Valencia"));
+  const m2Trophy = seasonTrophies.find(
+    (t) => t.tier === "MASTERS" && (t.title.includes(seasonVenues.masters2.city) || t.title.includes("Masters 2"))
+  );
   const m2Winner = m2Trophy ? m2Trophy.club : pickBestClub(undefined, usedGlobal);
   usedGlobal.push(m2Winner);
   champions.push({
     id: `CH-M2-${season}`,
-    title: `VCT Masters Valencia ${season}`,
+    title: `VCT Masters ${seasonVenues.masters2.city} ${season}`,
+    venueLabel: formatTournamentVenueBanner("MASTERS", seasonVenues.masters2),
     tier: "MASTERS",
     winnerClub: m2Winner,
     runnerUpClub: m2Trophy ? m2Trophy.opponent : pickBestClub(undefined, [m2Winner]),
     isUserClub: m2Winner === C.club.name
   });
 
-  const m1Trophy = seasonTrophies.find((t) => t.title.includes("Seúl"));
+  const m1Trophy = seasonTrophies.find(
+    (t) =>
+      t.tier === "MASTERS" &&
+      t !== m2Trophy &&
+      (t.title.includes(seasonVenues.masters1.city) || t.title.includes("Masters 1") || !m2Trophy)
+  );
   const m1Winner = m1Trophy ? m1Trophy.club : pickBestClub(undefined, usedGlobal);
   champions.push({
     id: `CH-M1-${season}`,
-    title: `VCT Masters Seúl ${season}`,
+    title: `VCT Masters ${seasonVenues.masters1.city} ${season}`,
+    venueLabel: formatTournamentVenueBanner("MASTERS", seasonVenues.masters1),
     tier: "MASTERS",
     winnerClub: m1Winner,
     runnerUpClub: m1Trophy ? m1Trophy.opponent : pickBestClub(undefined, [m1Winner]),
@@ -836,6 +853,7 @@ export function buildLegendSeasonRecap(
     champions.push({
       id: `CH-REG-${reg}-${season}`,
       title: `Campeón Regional · ${label}`,
+      venueLabel: formatRegionalVenueTag(getRegionalVenue(reg)),
       tier: "REGIONAL",
       region: reg,
       winnerClub: winner,

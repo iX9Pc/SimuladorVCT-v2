@@ -6,12 +6,14 @@ import {
   STORAGE_KEYS,
   generateCoachTimeoutPrompt,
   getPrimaryRoleFromStr,
+  getSeasonVenues,
   resimulateMapFromCheckpoint,
   rotateActiveMapPool,
   runCoachVeto,
   shouldCoachCallLiveTimeout,
   simMatch
 } from "../core/index.ts";
+import { useAudioStore } from "./useAudioStore.ts";
 import type {
   LiveTimeoutPrompt,
   MapName,
@@ -1755,11 +1757,13 @@ function processStageTransitions(
         concept: `Subcampeón ${stageObj.leagueName}`,
         amount: 55000
       });
+      const venues = getSeasonVenues(M.season);
+      const mVenue = stageNum === 1 ? venues.masters1 : venues.masters2;
       addInbox(
         M,
         "MASTERS",
-        `Clasificados al VCT Masters ${stageNum}`,
-        "Premio de $55,000 (+10 Confianza). Tienes 2 semanas de viaje y descanso antes de Cuartos de Final."
+        `Clasificados a VCT Masters ${mVenue.city} (${mVenue.arena})`,
+        `Premio de $55,000 (+10 Confianza). Tienes 2 semanas de viaje hacia ${mVenue.city}, ${mVenue.country} antes de Cuartos de Final.`
       );
     }
 
@@ -1809,8 +1813,9 @@ function processStageTransitions(
       }
     });
 
+    const mVenueEnd = stageNum === 1 ? getSeasonVenues(M.season).masters1 : getSeasonVenues(M.season).masters2;
     if (stageObj.mastersChamp === M.userTeam) {
-      rewardUserTitle(M, "masters", `VCT Masters ${stageNum}`, 350000, 35, {
+      rewardUserTitle(M, "masters", `VCT Masters ${mVenueEnd.city}`, 350000, 35, {
         match: gfMs,
         series: seriesByMatchId?.get(gfMs.id),
         vctPoints: 7
@@ -1821,13 +1826,13 @@ function processStageTransitions(
       M.financeLog.unshift({
         s: M.season,
         w: M.week,
-        concept: `Subcampeón VCT Masters ${stageNum}`,
+        concept: `Subcampeón VCT Masters ${mVenueEnd.city}`,
         amount: 150000
       });
       addInbox(
         M,
         "MASTERS",
-        `Subcampeones de VCT Masters ${stageNum}`,
+        `Subcampeones de VCT Masters ${mVenueEnd.city} (${mVenueEnd.arena})`,
         "Gran campaña internacional: +$150,000 (+16 Confianza)."
       );
     }
@@ -1879,21 +1884,22 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
   });
   sc.championsSeeded = true;
 
+  const chVenue = getSeasonVenues(M.season).champions;
   if (top16.includes(M.userTeam)) {
     M.boardConfidence = clamp(M.boardConfidence + 10, -100, 100);
     addInbox(
       M,
       "CHAMPIONS",
-      `CLASIFICADOS A VALORANT CHAMPIONS ${M.season}`,
-      `${M.userTeam} entra al Top 16 mundial. Tienes 2 semanas de viaje y preparación antes de Octavos (Semana 29).`
+      `CLASIFICADOS A CHAMPIONS ${chVenue.city.toUpperCase()} ${M.season}`,
+      `${M.userTeam} entra al Top 16 mundial rumbo al ${chVenue.arena} (${chVenue.city}, ${chVenue.country}). Tienes 2 semanas de viaje y preparación antes de Octavos (Semana 29).`
     );
   } else {
     adjustBoard(M, -14, "Sin clasificación a Champions");
     addInbox(
       M,
       "CHAMPIONS",
-      `Fuera de VALORANT Champions ${M.season}`,
-      `${M.userTeam} no alcanzó los Puntos VCT para el Top 16 global.`
+      `Fuera de VALORANT Champions ${chVenue.city} ${M.season}`,
+      `${M.userTeam} no alcanzó los Puntos VCT para el Top 16 global en ${chVenue.city}.`
     );
   }
 }
@@ -1933,26 +1939,27 @@ function evaluateObjectiveProgressAndMeetings(M: ManagerCareerState, isSeasonClo
   if (obj.tier === "contender") {
     const wonReg = M.schedule.stage1.regChamp === M.userTeam || M.schedule.stage2.regChamp === M.userTeam;
     if (!wonReg) {
+      const sVenues = getSeasonVenues(M.season);
       const checks: Array<{ key: number; seeded: boolean; inEvent: boolean; label: string; pen: number }> = [
         {
           key: 1,
           seeded: M.schedule.stage1.mastersSeeded,
           inEvent: M.schedule.stage1.masters.some((m) => m.teamA === M.userTeam || m.teamB === M.userTeam),
-          label: "VCT Masters 1",
+          label: `VCT Masters ${sVenues.masters1.city}`,
           pen: -12
         },
         {
           key: 2,
           seeded: M.schedule.stage2.mastersSeeded,
           inEvent: M.schedule.stage2.masters.some((m) => m.teamA === M.userTeam || m.teamB === M.userTeam),
-          label: "VCT Masters 2",
+          label: `VCT Masters ${sVenues.masters2.city}`,
           pen: -12
         },
         {
           key: 3,
           seeded: M.schedule.championsSeeded,
           inEvent: M.schedule.champions.some((m) => m.teamA === M.userTeam || m.teamB === M.userTeam),
-          label: `VALORANT Champions ${M.season}`,
+          label: `VALORANT Champions ${sVenues.champions.city} ${M.season}`,
           pen: -10
         }
       ];
@@ -2048,12 +2055,13 @@ function closeCurrentSeason(
   if (sc.seasonClosed) return;
   sc.seasonClosed = true;
 
+  const closeVenues = getSeasonVenues(M.season);
   const gfCh = sc.champions[sc.champions.length - 1];
   if (gfCh && gfCh.played && gfCh.winner && gfCh.teamA && gfCh.teamB) {
     sc.championsChamp = gfCh.winner;
     const runnerUp = gfCh.winner === gfCh.teamA ? gfCh.teamB : gfCh.teamA;
     if (sc.championsChamp === M.userTeam) {
-      rewardUserTitle(M, "champions", "VALORANT Champions", 1000000, 50, {
+      rewardUserTitle(M, "champions", `VALORANT Champions ${closeVenues.champions.city}`, 1000000, 50, {
         match: gfCh,
         series: seriesByMatchId?.get(gfCh.id)
       });
@@ -2063,14 +2071,14 @@ function closeCurrentSeason(
       M.financeLog.unshift({
         s: M.season,
         w: 33,
-        concept: `Subcampeón VALORANT Champions ${M.season}`,
+        concept: `Subcampeón Champions ${closeVenues.champions.city} ${M.season}`,
         amount: 400000
       });
       addInbox(
         M,
         "CHAMPIONS",
-        `Subcampeones del Mundo (${M.season})`,
-        "Premio de $400,000 ingresado (+25 Confianza)."
+        `Subcampeones del Mundo en ${closeVenues.champions.city} (${M.season})`,
+        `Premio de $400,000 ingresado (+25 Confianza) en el ${closeVenues.champions.arena}.`
       );
     }
   }
@@ -2262,7 +2270,7 @@ function closeCurrentSeason(
     M,
     "CIERRE",
     `Fin de Temporada ${M.season} · Roster Mania & Rookie Draft`,
-    `Masters 1: ${sc.stage1.mastersChamp} · Masters 2: ${sc.stage2.mastersChamp} · Champions: ${sc.championsChamp}. Retiros: ${retiredPlayers.length} · Rookie Draft (Pick #${M.rookieDraft.userPickNumber}) abierto.`
+    `Masters ${closeVenues.masters1.city}: ${sc.stage1.mastersChamp} · Masters ${closeVenues.masters2.city}: ${sc.stage2.mastersChamp} · Champions ${closeVenues.champions.city}: ${sc.championsChamp}. Retiros: ${retiredPlayers.length} · Rookie Draft (Pick #${M.rookieDraft.userPickNumber}) abierto.`
   );
 }
 
@@ -3170,6 +3178,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             `Quedan 5 semanas de temporada y finalizan contrato: ${expiring.join(", ")}. Renuévalos desde Plantilla.`
           );
         }
+      }
+      if (M.week === 29) {
+        useAudioStore.getState().playChampionsAnthem(M.season);
       }
       if (M.week === 33) {
         closeCurrentSeason(M, weekSeriesMap);

@@ -46,7 +46,9 @@ export type LegendPhaseId =
   | "CHAMPIONS"
   | "OFFSEASON";
 
-export type LegendTabId = "week" | "profile" | "circuit" | "offers" | "news" | "legacy";
+export type LegendTabId = "week" | "streaming" | "profile" | "circuit" | "offers" | "news" | "legacy";
+
+export type LegendStreamActivityId = "watchparty" | "ranked_grind" | "chill_qa";
 
 export type LegendMatchFocusId = "standard" | "carry" | "support" | "clutch";
 
@@ -97,6 +99,7 @@ export interface OpenClubSeed {
   color: string;
   logo?: string;
   logoFallback?: string;
+  logoCls?: string;
   territory: Region;
   subregionId: SubregionId;
   tier: Exclude<LegendClubTier, "PARTNER">;
@@ -325,6 +328,7 @@ export interface LegendMvpInterviewPrompt {
 export interface LegendSeasonChampionEntry {
   id: string;
   title: string;
+  venueLabel?: string;
   tier: "CHAMPIONS" | "MASTERS" | "REGIONAL";
   region?: Region;
   winnerClub: string;
@@ -479,6 +483,56 @@ export interface LegendCircuitLeaderboardRow {
   inPlayIns?: boolean;
 }
 
+export interface LegendCreatorBrandContract {
+  orgName: string;
+  orgCode: string;
+  orgColor: string;
+  monthlySalary: number;
+  signedSeason: number;
+  seasonsLeft: number;
+  followerBoostPct: number;
+  hypeBonus: number;
+}
+
+export interface LegendCreatorOffer {
+  id: string;
+  orgName: string;
+  orgCode: string;
+  orgColor: string;
+  monthlySalary: number;
+  seasons: number;
+  followerBoostPct: number;
+  hypeBonus: number;
+  reason: string;
+  expiresInSteps: number;
+}
+
+export interface LegendStreamLogEntry {
+  id: string;
+  season: number;
+  phaseLabel: string;
+  activityId: LegendStreamActivityId;
+  title: string;
+  peakViewers: number;
+  followersGained: number;
+  revenue: number;
+  summary: string;
+  eventTag?: string;
+}
+
+export interface LegendStreamingState {
+  followers: number;
+  avgViewers: number;
+  streamHype: number; // 0..100
+  creatorBrand: LegendCreatorBrandContract | null;
+  creatorOffers: LegendCreatorOffer[];
+  lastStreamWeekKey: string | null;
+  totalStreams: number;
+  peakViewersRecord: number;
+  rankedFormBuff: number; // +0..+2 temporary Aim/Conf buff for next series
+  history: LegendStreamLogEntry[];
+}
+
 export interface LegendCareerState {
   version: number;
   season: number;
@@ -530,6 +584,7 @@ export interface LegendCareerState {
   mvpInterviewsCompleted?: number;
   news: LegendNewsItem[];
   financeLog: LegendFinanceEntry[];
+  streaming?: LegendStreamingState;
   retired: boolean;
   lastSavedAt: string;
 }

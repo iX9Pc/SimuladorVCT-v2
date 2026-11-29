@@ -5,3 +5,4 @@ export * from "./agents.ts";
 export * from "./composition.ts";
 export * from "./veto.ts";
 export * from "./simulation.ts";
+export * from "./tournamentVenues.ts";

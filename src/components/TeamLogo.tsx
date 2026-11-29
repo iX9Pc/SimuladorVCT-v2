@@ -4,11 +4,17 @@ import { useDbStore } from "../stores/useDbStore.ts";
 
 const OPEN_CLUB_META: Record<
   string,
-  { logo?: string; logoFallback?: string; color: string; code: string }
+  { logo?: string; logoFallback?: string; logoCls?: string; color: string; code: string }
 > = Object.fromEntries(
   OPEN_CIRCUIT_CLUBS.map((c) => [
     c.name,
-    { logo: c.logo, logoFallback: c.logoFallback, color: c.color, code: c.code }
+    {
+      logo: c.logo,
+      logoFallback: c.logoFallback,
+      logoCls: c.logoCls,
+      color: c.color,
+      code: c.code
+    }
   ])
 );
 
@@ -28,7 +34,7 @@ export function TeamLogo({ teamName, className = "h-7 w-7", size }: TeamLogoProp
   const code = (dbMeta?.code || openMeta?.code || teamName.slice(0, 3) || "VCT")
     .toUpperCase()
     .slice(0, 4);
-  const logoCls = dbMeta?.logoCls || "";
+  const logoCls = dbMeta?.logoCls || openMeta?.logoCls || "";
   const isCustomBadge = !logoFile || logoFile.startsWith("__custom__");
 
   const toCandidates = (file: string): string[] => {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getRegionalVenue, getSeasonVenues } from "../../core/index.ts";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -729,26 +730,74 @@ export function CalendarTab() {
     }))
     .sort((a, b) => b.pts - a.pts || b.ovr - a.ovr);
 
+  const venues = getSeasonVenues(M.season);
+  const clubReg = M.clubs[M.userTeam]?.reg || "AMERICAS";
+  const regVenue = getRegionalVenue(clubReg);
+
   return (
     <>
+      <div className="mb-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+        <div className="rounded-lg border border-line bg-surface px-3.5 py-2.5">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+            SEDE REGIONAL · {clubReg}
+          </div>
+          <div className="font-display-vct text-base font-bold uppercase text-ink leading-tight mt-0.5">
+            {regVenue.city} • {regVenue.arena}
+          </div>
+        </div>
+        <div className="rounded-lg border border-cyan-tac/35 bg-surface px-3.5 py-2.5">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-tac">
+            MASTERS 1 · {venues.masters1.region}
+          </div>
+          <div className="font-display-vct text-base font-bold uppercase text-ink leading-tight mt-0.5">
+            MASTERS {venues.masters1.city} • {venues.masters1.arena}
+          </div>
+        </div>
+        <div className="rounded-lg border border-purple-tac/35 bg-surface px-3.5 py-2.5">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-purple-tac">
+            MASTERS 2 · {venues.masters2.region}
+          </div>
+          <div className="font-display-vct text-base font-bold uppercase text-ink leading-tight mt-0.5">
+            MASTERS {venues.masters2.city} • {venues.masters2.arena}
+          </div>
+        </div>
+        <div className="rounded-lg border border-warn/45 bg-surface px-3.5 py-2.5">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-warn">
+            CHAMPIONS {M.season} · {venues.champions.region}
+          </div>
+          <div className="font-display-vct text-base font-bold uppercase text-ink leading-tight mt-0.5">
+            CHAMPIONS {venues.champions.city} • {venues.champions.arena}
+          </div>
+        </div>
+      </div>
+
       <div className="t-groups-grid">
-        {renderStageTable(sc.stage1, `${sc.stage1.leagueName.toUpperCase()} (SEM 2-6)`)}
-        {renderListCard("STAGE 1 PO (S7-8) · VIAJE (S9-10) · MASTERS 1 (S11-13)", [
-          ...sc.stage1.playoffs,
-          ...sc.stage1.masters
-        ])}
+        {renderStageTable(
+          sc.stage1,
+          `${sc.stage1.leagueName.toUpperCase()} · ${regVenue.city.toUpperCase()} (${regVenue.arena.toUpperCase()})`
+        )}
+        {renderListCard(
+          `STAGE 1 PO (S7-8) · MASTERS ${venues.masters1.city.toUpperCase()} • ${venues.masters1.arena.toUpperCase()} (S11-13)`,
+          [...sc.stage1.playoffs, ...sc.stage1.masters]
+        )}
       </div>
 
       <div className="t-groups-grid" style={{ marginTop: "10px" }}>
-        {renderStageTable(sc.stage2, `${sc.stage2.leagueName.toUpperCase()} (SEM 15-19)`)}
-        {renderListCard("STAGE 2 PO (S20-21) · VIAJE (S22-23) · MASTERS 2 (S24-26)", [
-          ...sc.stage2.playoffs,
-          ...sc.stage2.masters
-        ])}
+        {renderStageTable(
+          sc.stage2,
+          `${sc.stage2.leagueName.toUpperCase()} · ${regVenue.city.toUpperCase()} (${regVenue.arena.toUpperCase()})`
+        )}
+        {renderListCard(
+          `STAGE 2 PO (S20-21) · MASTERS ${venues.masters2.city.toUpperCase()} • ${venues.masters2.arena.toUpperCase()} (S24-26)`,
+          [...sc.stage2.playoffs, ...sc.stage2.masters]
+        )}
       </div>
 
       <div className="t-groups-grid" style={{ marginTop: "10px" }}>
-        {renderListCard(`VIAJE (S27-28) · VALORANT CHAMPIONS ${M.season} (S29-32)`, sc.champions)}
+        {renderListCard(
+          `CHAMPIONS ${venues.champions.city.toUpperCase()} • ${venues.champions.arena.toUpperCase()} ${M.season} (S29-32)`,
+          sc.champions
+        )}
         <div className="t-group-card">
           <div className="t-group-head">
             <b className="mono">TABLA GLOBAL PUNTOS VCT (TOP 16 A CHAMPIONS)</b>

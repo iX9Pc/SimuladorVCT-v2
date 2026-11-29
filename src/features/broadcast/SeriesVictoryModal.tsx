@@ -1,6 +1,7 @@
 import { ArrowLeft, BarChart3, Trophy, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import type { SeriesResult, TeamMeta } from "../../core/index.ts";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import {
@@ -160,6 +161,14 @@ export function SeriesVictoryModal({
               />
             )}
             <span style={{ color: frameAccent }}>{meta.tournamentName}</span>
+            {meta.venueLabel && (
+              <>
+                <span className="text-ink-muted" aria-hidden="true">
+                  •
+                </span>
+                <span className="text-ink-secondary">{meta.venueLabel}</span>
+              </>
+            )}
             {meta.phaseName && (
               <>
                 <span className="text-ink-muted" aria-hidden="true">
@@ -268,7 +277,8 @@ export function SeriesVictoryModal({
                       ({seriesMvp.teamCode})
                     </span>
                   </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10.5px] text-ink-secondary">
+                  <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] text-ink-secondary">
+                    <AgentIcon agent={seriesMvp.mainAgent} className="h-5 w-5 shrink-0" />
                     <RoleIcon roleStr={seriesMvp.playerRole} className="h-3 w-3 shrink-0" />
                     <span>
                       {seriesMvp.mainAgent}

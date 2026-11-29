@@ -1,7 +1,8 @@
 import { Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ALL_MAP_NAMES, getTeamOvr } from "../../core/index.ts";
+import { ALL_MAP_NAMES, getPlayerAgents, getTeamOvr } from "../../core/index.ts";
 import type { MapName, Player, Region } from "../../core/index.ts";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -419,6 +420,7 @@ export function DatabaseSection() {
                 <thead>
                   <tr>
                     <th style={{ textAlign: "left" }}>Jugador</th>
+                    <th style={{ textAlign: "left" }}>Agentes</th>
                     <th style={{ textAlign: "left" }}>Estado</th>
                     {STAT_COLS.map((sc) => (
                       <th key={sc.key}>{sc.label}</th>
@@ -426,7 +428,9 @@ export function DatabaseSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {roster.map((p, idx) => (
+                  {roster.map((p, idx) => {
+                    const sigAgents = getPlayerAgents(p).slice(0, 4);
+                    return (
                     <tr key={`${p.n}-${idx}`}>
                       <td style={{ textAlign: "left" }}>
                         <div className="flex items-center gap-1.5">
@@ -435,6 +439,13 @@ export function DatabaseSection() {
                             <div className="font-semibold text-ink">{p.n}</div>
                             <div className="font-mono text-[10px] text-ink-muted">{p.r}</div>
                           </div>
+                        </div>
+                      </td>
+                      <td style={{ textAlign: "left" }}>
+                        <div className="flex items-center gap-1">
+                          {sigAgents.map((ag) => (
+                            <AgentIcon key={ag} agent={ag} className="h-5 w-5" />
+                          ))}
                         </div>
                       </td>
                       <td style={{ textAlign: "left" }}>
@@ -465,7 +476,8 @@ export function DatabaseSection() {
                         </td>
                       ))}
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

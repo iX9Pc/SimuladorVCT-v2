@@ -2,7 +2,11 @@ import {
   AGENTS,
   PLAYER_AGENTS,
   ROLE_DEFAULT_AGENTS,
-  getPrimaryRoleFromStr
+  formatRegionalVenueTag,
+  formatTournamentVenueBanner,
+  getPrimaryRoleFromStr,
+  getRegionalVenue,
+  getSeasonVenues
 } from "../../core/index.ts";
 import type {
   Coach,
@@ -72,8 +76,67 @@ export function calcStatUpgradeCost(currentVal: number): number {
   return 1;
 }
 
-export function getPhaseMeta(phase: LegendPhaseId) {
-  return VCT_2027_PHASES.find((p) => p.id === phase) || VCT_2027_PHASES[0];
+export function getPhaseMeta(
+  phase: LegendPhaseId,
+  season?: number,
+  territory?: Region
+) {
+  const base = VCT_2027_PHASES.find((p) => p.id === phase) || VCT_2027_PHASES[0];
+  if (!season) {
+    return { ...base, venueLabel: undefined as string | undefined };
+  }
+  const venues = getSeasonVenues(season);
+  const regStudio = territory ? getRegionalVenue(territory) : null;
+
+  if (phase === "MASTERS_1") {
+    const v = venues.masters1;
+    return {
+      ...base,
+      label: `VCT Masters ${v.city}`,
+      desc: `Primer gran LAN internacional en ${v.arena} (${v.city}, ${v.country}). $200,000 garantizados para equipos Open.`,
+      venueLabel: formatTournamentVenueBanner("MASTERS", v)
+    };
+  }
+  if (phase === "MASTERS_2") {
+    const v = venues.masters2;
+    return {
+      ...base,
+      label: `VCT Masters ${v.city}`,
+      desc: `Segundo Masters internacional en ${v.arena} (${v.city}, ${v.country}) con puntos decisivos hacia Champions.`,
+      venueLabel: formatTournamentVenueBanner("MASTERS", v)
+    };
+  }
+  if (phase === "CHAMPIONS") {
+    const v = venues.champions;
+    return {
+      ...base,
+      label: `VALORANT Champions ${v.city}`,
+      desc: `Campeonato Mundial ${season} en ${v.arena} (${v.city}, ${v.country}). $400,000 garantizados para equipos Open.`,
+      venueLabel: formatTournamentVenueBanner("CHAMPIONS", v)
+    };
+  }
+  if (phase === "KICKOFF" && regStudio) {
+    return {
+      ...base,
+      desc: `12 equipos en ${regStudio.arena} (${regStudio.city}). Top 3 a Masters ${venues.masters1.city}; el resto cae a Play-Ins.`,
+      venueLabel: formatRegionalVenueTag(regStudio)
+    };
+  }
+  if (phase === "CUP_1" && regStudio) {
+    return {
+      ...base,
+      desc: `Torneo LAN regional en ${regStudio.arena} (${regStudio.city}). Top 3 clasifica a Masters ${venues.masters2.city}.`,
+      venueLabel: formatRegionalVenueTag(regStudio)
+    };
+  }
+  if (phase === "CUP_2" && regStudio) {
+    return {
+      ...base,
+      desc: `Torneo final regional en ${regStudio.arena} (${regStudio.city}): Top 2 + líderes de CP clasifican a Champions ${venues.champions.city}.`,
+      venueLabel: formatRegionalVenueTag(regStudio)
+    };
+  }
+  return { ...base, venueLabel: regStudio ? formatRegionalVenueTag(regStudio) : undefined };
 }
 
 export function buildPlayerRoleString(role: RoleName, secondary: RoleName | "IGL" | null): string {
@@ -272,6 +335,7 @@ export function buildUserTeamInputForEngine(
   const setupCons = player.investments.setup || 0;
   const physioCons = player.investments.physiotherapist || 0;
   const lifestyleConf = player.investments.lifestyle || 0;
+  const rankedFormBuff = career.streaming?.rankedFormBuff || 0;
 
   const moraleMod = ((player.morale - 75) / 100) * 0.08;
   const fatiguePen = player.fatigue > 55 ? -((player.fatigue - 55) / 45) * 0.055 : 0;
@@ -280,13 +344,13 @@ export function buildUserTeamInputForEngine(
   const userPlayerForMatch: Player = {
     n: player.username,
     r: buildPlayerRoleString(player.role, player.secondaryRole),
-    aim: clamp(player.aim + focusAim, 50, 99),
+    aim: clamp(player.aim + focusAim + rankedFormBuff, 50, 99),
     fd: clamp(player.fd + focusFd, 50, 99),
     clutch: clamp(player.clutch + focusClu, 50, 99),
     entry: clamp(player.entry + focusEnt, 50, 99),
     util: clamp(player.util + focusUti, 50, 99),
     igl: clamp(player.igl + focusIgl, 50, 99),
-    conf: clamp(player.conf + focusCnf + lifestyleConf, 50, 99),
+    conf: clamp(player.conf + focusCnf + lifestyleConf + rankedFormBuff, 50, 99),
     cons: clamp(player.cons + focusCns + setupCons + physioCons, 50, 99),
     pot: player.pot,
     sub: 0,
@@ -463,6 +527,7 @@ export function buildOpponentFixture(
       isElimination = true;
     }
   } else if (phase === "KICKOFF" || phase === "CUP_1" || phase === "CUP_2") {
+    const venues = getSeasonVenues(career.season);
     const tName =
       phase === "KICKOFF"
         ? `VCT ${club.territory} Kickoff`
@@ -478,10 +543,10 @@ export function buildOpponentFixture(
       stageLabel = `${tName} · Semifinal (Cupo Internacional)`;
       stakesLabel =
         phase === "KICKOFF"
-          ? "Ganar clasifica a Masters Seúl · Perder te manda a Play-Ins de Cup 1"
+          ? `Ganar clasifica a Masters ${venues.masters1.city} · Perder te manda a Play-Ins de Cup 1`
           : phase === "CUP_1"
-            ? "Ganar clasifica a Masters Valencia · Perder te manda a Play-Ins de Cup 2"
-            : "Ganar clasifica a VALORANT Champions Austin";
+            ? `Ganar clasifica a Masters ${venues.masters2.city} · Perder te manda a Play-Ins de Cup 2`
+            : `Ganar clasifica a VALORANT Champions ${venues.champions.city}`;
       format = 3;
       isQualificationMatch = true;
     } else {
@@ -491,37 +556,40 @@ export function buildOpponentFixture(
       isFinal = true;
     }
   } else if (phase === "MASTERS_1" || phase === "MASTERS_2") {
-    const city = phase === "MASTERS_1" ? "Seúl" : "Valencia";
+    const venues = getSeasonVenues(career.season);
+    const mv = phase === "MASTERS_1" ? venues.masters1 : venues.masters2;
+    const city = mv.city;
     opp = pickPartnerOpp();
     if (phaseMatchIndex === 0) {
       stageLabel = `VCT Masters ${city} · Playoffs`;
-      stakesLabel = "Top 4 Internacional + Championship Points";
+      stakesLabel = `Top 4 Internacional en ${mv.arena} + Championship Points`;
       format = 3;
     } else if (phaseMatchIndex === 1) {
       stageLabel = `VCT Masters ${city} · Semifinal`;
-      stakesLabel = "Pase a la Gran Final Internacional";
+      stakesLabel = `Pase a la Gran Final en ${mv.arena}`;
       format = 3;
     } else {
       stageLabel = `VCT Masters ${city} · Gran Final`;
-      stakesLabel = "Trofeo VCT Masters + Bono de Campeón";
+      stakesLabel = `Trofeo VCT Masters ${city} + Bono de Campeón`;
       format = 5;
       isFinal = true;
     }
   } else if (phase === "CHAMPIONS") {
+    const cv = getSeasonVenues(career.season).champions;
     opp = pickPartnerOpp();
     if (phaseMatchIndex === 0) {
-      stageLabel = "VALORANT Champions Austin · Cuartos de Final";
-      stakesLabel = "Eliminatoria mundial hacia el Top 4";
+      stageLabel = `VALORANT Champions ${cv.city} · Cuartos de Final`;
+      stakesLabel = `Eliminatoria mundial en ${cv.arena} hacia el Top 4`;
       format = 3;
       isElimination = true;
     } else if (phaseMatchIndex === 1) {
-      stageLabel = "VALORANT Champions Austin · Semifinal Mundial";
-      stakesLabel = "Pase a la Gran Final de Champions";
+      stageLabel = `VALORANT Champions ${cv.city} · Semifinal Mundial`;
+      stakesLabel = `Pase a la Gran Final en ${cv.arena}`;
       format = 3;
       isElimination = true;
     } else {
-      stageLabel = "VALORANT Champions Austin · Gran Final Mundial";
-      stakesLabel = "Campeonato Mundial de VALORANT 2027";
+      stageLabel = `VALORANT Champions ${cv.city} · Gran Final Mundial`;
+      stakesLabel = `Campeonato Mundial de VALORANT ${career.season} · ${cv.arena}`;
       format = 5;
       isElimination = true;
       isFinal = true;
@@ -550,7 +618,8 @@ export function buildOpponentFixture(
 export function buildLegendMatchMeta(
   fixture: LegendMatchFixture,
   clubName: string,
-  season: number
+  season: number,
+  clubTerritory?: Region
 ): BroadcastMatchMeta {
   const isMasters = fixture.phase === "MASTERS_1" || fixture.phase === "MASTERS_2";
   const isChampions = fixture.phase === "CHAMPIONS";
@@ -574,7 +643,7 @@ export function buildLegendMatchMeta(
     accentSecondary = "#FB923C";
   }
 
-  const phaseMeta = getPhaseMeta(fixture.phase);
+  const phaseMeta = getPhaseMeta(fixture.phase, season, clubTerritory || fixture.opponentTerritory);
   const fmtLabel = fixture.format === 5 ? "BO5" : fixture.format === 3 ? "BO3" : "BO1";
   const isTitle =
     isFinal &&
@@ -588,6 +657,7 @@ export function buildLegendMatchMeta(
     tier,
     tournamentName: `${phaseMeta.label} ${season}`,
     phaseName: fixture.stageLabel,
+    venueLabel: phaseMeta.venueLabel,
     formatLabel: fmtLabel,
     accentColor,
     accentSecondary,

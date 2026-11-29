@@ -294,7 +294,7 @@ export function ManagerPage() {
                         <div className="mgr-eyebrow">
                           <span>
                             VCT Manager · T{M.season} · Sem {String(M.week).padStart(2, "0")}/33 ·{" "}
-                            {getWeekPhaseName(M.week)}
+                            {getWeekPhaseName(M.week, M.season, club.reg)}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">

@@ -9,6 +9,7 @@ export interface BgmTrack {
   candidates: readonly string[];
   tag: string;
   vibe: string;
+  isChampionsAnthem?: boolean;
 }
 
 export const BGM_STORAGE_KEY = "vct-sim-bgm-settings";
@@ -94,6 +95,96 @@ export const BGM_PLAYLIST: readonly BgmTrack[] = [
     ],
     tag: "Ambiente",
     vibe: "Ambiental y calmada para revisar estadísticas, ofertas y entrenamientos"
+  },
+  {
+    id: "die-for-you",
+    title: "DIE FOR YOU",
+    artist: "Grabbitz · VALORANT Champions",
+    src: "/audios/DieForYou.mp3",
+    fallbackSrc: "/audio/DieForYou.mp3",
+    candidates: [
+      "/audios/DieForYou.mp3",
+      "/audios/DIE%20FOR%20YOU.mp3",
+      "/audio/DieForYou.mp3"
+    ],
+    tag: "Champions",
+    vibe: "Himno oficial de VALORANT Champions · Tensión de escenario mundial",
+    isChampionsAnthem: true
+  },
+  {
+    id: "fire-again",
+    title: "FIRE AGAIN",
+    artist: "Ashnikko · VALORANT Champions",
+    src: "/audios/FireAgain.mp3",
+    fallbackSrc: "/audio/FireAgain.mp3",
+    candidates: [
+      "/audios/FireAgain.mp3",
+      "/audios/FIRE%20AGAIN.mp3",
+      "/audio/FireAgain.mp3"
+    ],
+    tag: "Champions",
+    vibe: "Himno explosivo de VALORANT Champions · Energía de Gran Final",
+    isChampionsAnthem: true
+  },
+  {
+    id: "ticking-away",
+    title: "TICKING AWAY",
+    artist: "Grabbitz & bbno$ · VALORANT Champions",
+    src: "/audios/Ticking%20Away.mp3",
+    fallbackSrc: "/audio/Ticking%20Away.mp3",
+    candidates: [
+      "/audios/Ticking%20Away.mp3",
+      "/audios/TickingAway.mp3",
+      "/audio/Ticking%20Away.mp3"
+    ],
+    tag: "Champions",
+    vibe: "Himno de VALORANT Champions · Presión del reloj y clutch definitivo",
+    isChampionsAnthem: true
+  },
+  {
+    id: "superpower",
+    title: "SUPERPOWER",
+    artist: "KISS OF LIFE & Mark Tuan · Champions",
+    src: "/audios/SUPERPOWER.mp3",
+    fallbackSrc: "/audio/SUPERPOWER.mp3",
+    candidates: [
+      "/audios/SUPERPOWER.mp3",
+      "/audios/superpower.mp3",
+      "/audio/SUPERPOWER.mp3"
+    ],
+    tag: "Champions",
+    vibe: "Himno de VALORANT Champions · Adrenalina internacional de estadio",
+    isChampionsAnthem: true
+  },
+  {
+    id: "last-shot",
+    title: "LAST SHOT",
+    artist: "VALORANT · Riot Games Music",
+    src: "/audios/Last%20Shot.mp3",
+    fallbackSrc: "/audio/Last%20Shot.mp3",
+    candidates: [
+      "/audios/Last%20Shot.mp3",
+      "/audios/LastShot.mp3",
+      "/audio/Last%20Shot.mp3"
+    ],
+    tag: "Champions",
+    vibe: "Épica de ronda decisiva y playoffs internacionales",
+    isChampionsAnthem: true
+  },
+  {
+    id: "if-the-sun-burns-out",
+    title: "IF THE SUN BURNS OUT TONIGHT",
+    artist: "VALORANT · Riot Games Music",
+    src: "/audios/IfTheSunBurnsOutTonight.mp3",
+    fallbackSrc: "/audio/IfTheSunBurnsOutTonight.mp3",
+    candidates: [
+      "/audios/IfTheSunBurnsOutTonight.mp3",
+      "/audios/If%20The%20Sun%20Burns%20Out%20Tonight.mp3",
+      "/audio/IfTheSunBurnsOutTonight.mp3"
+    ],
+    tag: "Champions",
+    vibe: "Cinematográfica e intensa para instancias finales de temporada",
+    isChampionsAnthem: true
   }
 ] as const;
 
@@ -160,6 +251,7 @@ interface AudioStoreState extends PersistedAudioSettings {
   toggleMute: () => void;
   nextTrack: () => void;
   setTrackIndex: (index: number) => void;
+  playChampionsAnthem: (seed?: number) => void;
   acquireLiveDuck: () => void;
   releaseLiveDuck: () => void;
   setUnlocked: (unlocked: boolean) => void;
@@ -216,6 +308,21 @@ export const useAudioStore = create<AudioStoreState>((set, get) => {
     setTrackIndex: (index) => {
       const nextIdx = clampTrackIndex(index);
       set({ currentTrackIndex: nextIdx });
+      persistCurrent();
+    },
+
+    playChampionsAnthem: (seed) => {
+      const cur = BGM_PLAYLIST[get().currentTrackIndex];
+      if (cur?.isChampionsAnthem) return;
+      const anthemIndices = BGM_PLAYLIST.map((t, i) => (t.isChampionsAnthem ? i : -1)).filter(
+        (i) => i >= 0
+      );
+      if (anthemIndices.length === 0) return;
+      const pick =
+        typeof seed === "number"
+          ? anthemIndices[Math.abs(Math.floor(seed)) % anthemIndices.length]
+          : anthemIndices[Math.floor(Math.random() * anthemIndices.length)];
+      set({ currentTrackIndex: pick });
       persistCurrent();
     },
 
