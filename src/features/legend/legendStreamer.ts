@@ -175,7 +175,8 @@ export function ensureStreamingState(career: LegendCareerState): LegendStreaming
 }
 
 export function getStreamWeekKey(career: LegendCareerState): string {
-  return `S${career.season}-${career.phase}-ST${career.stepInSeason}-R${career.recessWeeksRemaining}`;
+  const injLeft = career.injury?.weeksRemaining || 0;
+  return `S${career.season}-${career.phase}-ST${career.stepInSeason}-R${career.recessWeeksRemaining}-INJ${injLeft}`;
 }
 
 export interface StreamWatchpartyContext {
@@ -192,6 +193,8 @@ export interface StreamWatchpartyContext {
 export interface StreamAvailabilityInfo {
   available: boolean;
   alreadyStreamedThisWeek: boolean;
+  isInjuryRecovery: boolean;
+  blocksRankedGrind: boolean;
   badgeText: string;
   reason: string;
   isWatchpartyAvailable: boolean;
@@ -206,6 +209,8 @@ export function getStreamAvailability(
   const weekKey = getStreamWeekKey(career);
   const alreadyStreamed = streaming.lastStreamWeekKey === weekKey;
 
+  const isInjured = Boolean(career.injury && career.injury.weeksRemaining > 0);
+  const blocksRankedGrind = Boolean(isInjured && career.injury?.blocksRankedStream);
   const isOffseason = career.phase === "OFFSEASON";
   const isRecess = career.recessWeeksRemaining > 0;
   const isEliminated = career.eliminatedCurrentSplit;
@@ -222,10 +227,10 @@ export function getStreamAvailability(
     (isInternationalPhase && (isNoOfficialMatch || isEliminated)) ||
     ((isRecess || isEliminated) && (missedM1 || missedM2 || career.phase === "CUP_2" || career.phase === "CHAMPIONS"));
 
-  const canStreamWindow = isOffseason || isRecess || isEliminated || isNoOfficialMatch;
+  const canStreamWindow = isInjured || isOffseason || isRecess || isEliminated || isNoOfficialMatch;
 
   let watchpartyContext: StreamWatchpartyContext | null = null;
-  if (canStreamWindow && (missedGlobal || isOffseason)) {
+  if (canStreamWindow && (isInjured || missedGlobal || isOffseason)) {
     const venues = getSeasonVenues(career.season);
     const isChampWindow =
       career.phase === "CHAMPIONS" ||
@@ -244,8 +249,8 @@ export function getStreamAvailability(
         ? `VALORANT Champions ${chosenVenue.city} ${career.season}`
         : `VCT Masters ${chosenVenue.city} ${career.season}`;
     const venueBanner = formatTournamentVenueBanner(
-      tier === "champions" ? "CHAMPIONS" : "MASTERS",
-      chosenVenue
+      isChampWindow ? "CHAMPIONS" : isM2Window ? "MASTERS_2" : "MASTERS_1",
+      career.season
     );
 
     const pool = dbTeamNames.filter((n) => n !== career.club.name);
@@ -277,9 +282,11 @@ export function getStreamAvailability(
     return {
       available: false,
       alreadyStreamedThisWeek: false,
+      isInjuryRecovery: false,
+      blocksRankedGrind: false,
       badgeText: "PARTIDO OFICIAL",
       reason:
-        "Tienes serie oficial programada esta semana. El Modo Streamer se habilita en semanas de descanso, Off-Season o cuando no clasifiques a un Masters / Champions.",
+        "Tienes serie oficial programada esta semana. El Modo Streamer se habilita en semanas de descanso, lesión en recuperación, Off-Season o cuando no clasifiques a un Masters / Champions.",
       isWatchpartyAvailable: false,
       watchpartyContext: null
     };
@@ -289,26 +296,34 @@ export function getStreamAvailability(
     return {
       available: false,
       alreadyStreamedThisWeek: true,
+      isInjuryRecovery: isInjured,
+      blocksRankedGrind,
       badgeText: "DIRECTO COMPLETADO",
-      reason:
-        "Ya realizaste tu transmisión semanal. Avanza la semana o entra a la siguiente fase libre para abrir otro directo.",
+      reason: isInjured
+        ? `Ya transmitiste esta semana de recuperación (${career.injury?.weeksRemaining} sem. restantes). Avanza 1 semana de rehabilitación para abrir otro directo.`
+        : "Ya realizaste tu transmisión semanal. Avanza la semana o entra a la siguiente fase libre para abrir otro directo.",
       isWatchpartyAvailable: false,
       watchpartyContext
     };
   }
 
-  const reason = isOffseason
-    ? "Pretemporada / Off-Season activa: sin partidos oficiales, canal libre para emitir y hacer crecer tu comunidad."
-    : isRecess
-      ? `Semana de descanso / receso (${career.recessWeeksRemaining} sem.): momento ideal para Watchparty o Grind en directo.`
-      : "No tienes partido oficial activo en este torneo internacional: aprovecha la ventana para prender directo.";
+  const reason = isInjured
+    ? `Baja médica activa (${career.injury?.name} · ${career.injury?.weeksRemaining} sem. restantes): aprovecha tu recuperación para emitir Watchparties o Chill Q&A y crecer tu canal.`
+    : isOffseason
+      ? "Pretemporada / Off-Season activa: sin partidos oficiales, canal libre para emitir y hacer crecer tu comunidad."
+      : isRecess
+        ? `Semana de descanso / receso (${career.recessWeeksRemaining} sem.): momento ideal para Watchparty o Grind en directo.`
+        : "No tienes partido oficial activo en este torneo internacional: aprovecha la ventana para prender directo.";
 
   return {
     available: true,
     alreadyStreamedThisWeek: false,
-    badgeText: "EN VIVO / DISPONIBLE",
+    isInjuryRecovery: isInjured,
+    blocksRankedGrind,
+    badgeText: isInjured ? "EN VIVO · RECUPERACIÓN" : "EN VIVO / DISPONIBLE",
     reason,
-    isWatchpartyAvailable: Boolean(watchpartyContext && !isOffseason) || Boolean(watchpartyContext && missedGlobal),
+    isWatchpartyAvailable:
+      isInjured || Boolean(watchpartyContext && !isOffseason) || Boolean(watchpartyContext && missedGlobal),
     watchpartyContext
   };
 }
@@ -371,7 +386,10 @@ export function executeStreamActivity(
   const weekKey = getStreamWeekKey(career);
 
   const brandBoost = prev.creatorBrand ? 1 + prev.creatorBrand.followerBoostPct / 100 : 1;
-  const mediaBoost = 1 + (p.investments.mediaAdvisor || 0) * 0.12 + (p.investments.brandAgent || 0) * 0.16;
+  const periphBoost = 1 + (p.investments.peripheralBrand || 0) * 0.22;
+  const mediaBoost =
+    (1 + (p.investments.mediaAdvisor || 0) * 0.12 + (p.investments.brandAgent || 0) * 0.16) *
+    periphBoost;
   const hypeFactor = 0.72 + (prev.streamHype / 100) * 0.78;
   const repFactor = 0.8 + (p.reputation / 100) * 0.55;
   const baseAudience = Math.max(280, Math.round(prev.followers * 0.024 * hypeFactor * brandBoost));

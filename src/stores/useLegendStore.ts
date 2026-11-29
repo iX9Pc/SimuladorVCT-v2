@@ -5,6 +5,8 @@ import {
   DEFAULT_ACTIVE_MAPS,
   ROLE_DEFAULT_AGENTS,
   STORAGE_KEYS,
+  formatTournamentVenueBanner,
+  getSeasonVenues,
   resimulateMapFromCheckpoint,
   rotateActiveMapPool,
   runCoachVeto,
@@ -26,6 +28,7 @@ import {
   LEGEND_ACHIEVEMENTS_CATALOG,
   LEGEND_COUNTRIES,
   LEGEND_DILEMMAS,
+  LEGEND_INJURIES_CATALOG,
   LEGEND_TRAININGS,
   MATCH_FOCUS_MODES,
   OPEN_CIRCUIT_CLUBS,
@@ -66,6 +69,12 @@ import {
   normalizeLegendNewsItem,
   prependLegendNews
 } from "../features/legend/legendNewsEngine.ts";
+import {
+  createInitialStreamingState,
+  ensureStreamingState,
+  executeStreamActivity,
+  getStreamAvailability
+} from "../features/legend/legendStreamer.ts";
 import type {
   LegendCareerState,
   LegendCircuitLeaderboardRow,
@@ -73,6 +82,7 @@ import type {
   LegendContractOffer,
   LegendDecisionOutcome,
   LegendDecisionPrompt,
+  LegendInjuryState,
   LegendInvestmentKey,
   LegendMatchFixture,
   LegendMatchFocusId,
@@ -81,12 +91,14 @@ import type {
   LegendRecessActivityId,
   LegendSavePayload,
   LegendStatKey,
+  LegendStreamActivityId,
   LegendTabId,
   LegendTrainingId,
   LegendViewerPayload,
   ScoutingOriginId
 } from "../features/legend/types.ts";
 import { VCTSound } from "../lib/sound.ts";
+import { useAudioStore } from "./useAudioStore.ts";
 import { useDbStore } from "./useDbStore.ts";
 import { useUiStore } from "./useUiStore.ts";
 
@@ -137,13 +149,59 @@ function hydrateLegendCareer(raw: LegendCareerState): LegendCareerState {
     mediaAdvisor: inv.mediaAdvisor || 0,
     brandAgent: inv.brandAgent || 0,
     residence: inv.residence || 0,
-    lifestyle: inv.lifestyle || 0
+    lifestyle: inv.lifestyle || 0,
+    ownAcademy: inv.ownAcademy || 0,
+    openClubStake: inv.openClubStake || 0,
+    peripheralBrand: inv.peripheralBrand || 0
   };
+  raw.streaming = ensureStreamingState(raw);
+  if (raw.injury === undefined) raw.injury = null;
   if (raw.pendingMvpInterview === undefined) raw.pendingMvpInterview = null;
   if (raw.pendingSeasonRecap === undefined) raw.pendingSeasonRecap = null;
   if (!Array.isArray(raw.seasonRecaps)) raw.seasonRecaps = [];
   if (typeof raw.mvpInterviewsCompleted !== "number") raw.mvpInterviewsCompleted = 0;
   return raw;
+}
+
+function maybeTriggerFatigueInjury(C: LegendCareerState, cause: string): LegendInjuryState | null {
+  if (C.player.fatigue < 100) return null;
+  if (C.injury && C.injury.weeksRemaining > 0) return null;
+
+  const bp = LEGEND_INJURIES_CATALOG[Math.floor(Math.random() * LEGEND_INJURIES_CATALOG.length)];
+  const physioLvl = C.player.investments.physiotherapist || 0;
+  const rawWeeks = bp.minWeeks + Math.floor(Math.random() * (bp.maxWeeks - bp.minWeeks + 1));
+  const weeks = Math.max(1, rawWeeks - (physioLvl >= 2 ? 1 : 0));
+
+  const injury: LegendInjuryState = {
+    id: `INJ-${bp.id}-${Date.now().toString(36)}`,
+    name: bp.name,
+    severity: bp.severity,
+    weeksRemaining: weeks,
+    totalWeeks: weeks,
+    blocksRankedStream: bp.blocksRankedStream,
+    cause,
+    desc: bp.desc
+  };
+
+  C.injury = injury;
+  C.player.morale = clamp(C.player.morale - 8, 15, 100);
+  C.player.fatigue = 92; // Drops slightly below 100 while medical leave takes effect
+
+  pushNews(
+    C,
+    "DRAMA",
+    `PARTE MÉDICO: ${C.player.username} sufre ${injury.name} y estará ${weeks} semana(s) de baja`,
+    `La fatiga llegó al 100% (${cause}). El cuerpo médico de ${C.club.name} ordena ${weeks} semana(s) de rehabilitación competitiva. Durante la baja, ${C.player.username} mantendrá su canal activo en Modo Streamer.`,
+    {
+      cat: "DRAMA",
+      source: "PARTE MÉDICO VCT",
+      quote: `"La salud física es prioridad. Aprovecharé estas semanas en stream con la comunidad mientras vuelvo al 100%." — ${C.player.username}`,
+      teams: [C.club.name],
+      hot: true
+    }
+  );
+
+  return injury;
 }
 
 function loadInitialLegendCareer(): LegendCareerState | null {
@@ -171,7 +229,7 @@ function pushNews(
     hot?: boolean;
   }
 ): void {
-  const phaseMeta = getPhaseMeta(C.phase);
+  const phaseMeta = getPhaseMeta(C.phase, C.season, C.club.territory);
   const defaultCat: LegendNewsItem["cat"] =
     extra?.cat ??
     (tag === "DRAMA" || tag === "PLAY-INS"
@@ -224,7 +282,7 @@ function pushNews(
 
 function pushFinance(C: LegendCareerState, concept: string, amount: number): void {
   if (amount === 0) return;
-  const phaseMeta = getPhaseMeta(C.phase);
+  const phaseMeta = getPhaseMeta(C.phase, C.season, C.club.territory);
   C.player.balance += Math.round(amount);
   if (amount > 0) C.player.careerEarnings += Math.round(amount);
   C.financeLog = [
@@ -335,7 +393,7 @@ function updateRosterLock(C: LegendCareerState): void {
   const lockedPhases: LegendPhaseId[] = ["KICKOFF", "MASTERS_1", "CUP_1", "MASTERS_2", "CUP_2", "CHAMPIONS"];
   if (lockedPhases.includes(C.phase) && !C.eliminatedCurrentSplit) {
     C.rosterLocked = true;
-    C.rosterLockReason = `Roster Lock activo durante ${getPhaseMeta(C.phase).label} (reglamento VCT 2027).`;
+    C.rosterLockReason = `Roster Lock activo durante ${getPhaseMeta(C.phase, C.season, C.club.territory).label} (reglamento VCT ${C.season}).`;
   } else {
     C.rosterLocked = false;
     C.rosterLockReason = "";
@@ -445,6 +503,35 @@ function applyWeeklyStepEconomicsAndTraining(C: LegendCareerState): void {
     p.hype = clamp(p.hype + brandLvl * 2, 0, 100);
   }
 
+  // Late-game legacy investments recurring income & prestige
+  const acadLvl = p.investments.ownAcademy || 0;
+  if (acadLvl > 0) {
+    pushFinance(C, `Regalías Academia VCT Propia (Nv.${acadLvl})`, acadLvl * 14000);
+    p.reputation = clamp(p.reputation + acadLvl * 2, 0, 100);
+    p.coachTrust = clamp(p.coachTrust + acadLvl * 2, 0, 100);
+  }
+  const stakeLvl = p.investments.openClubStake || 0;
+  if (stakeLvl > 0) {
+    pushFinance(C, `Dividendos Equipo Open Circuit (Nv.${stakeLvl})`, stakeLvl * 22000);
+    p.hype = clamp(p.hype + stakeLvl * 3, 0, 100);
+    p.morale = clamp(p.morale + stakeLvl * 2, 15, 100);
+  }
+  const periphLvl = p.investments.peripheralBrand || 0;
+  if (periphLvl > 0) {
+    pushFinance(C, `Regalías Marca de Periféricos Pro (Nv.${periphLvl})`, periphLvl * 18000);
+    p.hype = clamp(p.hype + periphLvl * 2, 0, 100);
+  }
+
+  // Parallel Tier 1 Content Creator Brand salary & stream hype boost
+  const creatorBrand = C.streaming?.creatorBrand;
+  if (creatorBrand) {
+    const creatorPay = Math.round(creatorBrand.monthlySalary / 2);
+    pushFinance(C, `Contrato Creador Tier 1 (${creatorBrand.orgName})`, creatorPay);
+    if (C.streaming) {
+      C.streaming.streamHype = clamp(C.streaming.streamHype + Math.max(1, Math.floor(creatorBrand.hypeBonus / 2)), 0, 100);
+    }
+  }
+
   // Economic stability morale impact
   if (p.balance < 0) {
     p.morale = clamp(p.morale - 4, 15, 100);
@@ -501,6 +588,13 @@ function transitionAfterMatch(
   seriesScore: string
 ): { moneyBonus: number; cpBonus: number } {
   const p = C.player;
+  const venues = getSeasonVenues(C.season);
+  const m1City = venues.masters1.city;
+  const m2City = venues.masters2.city;
+  const chCity = venues.champions.city;
+  const m1Banner = formatTournamentVenueBanner("MASTERS_1", C.season);
+  const m2Banner = formatTournamentVenueBanner("MASTERS_2", C.season);
+  const chBanner = formatTournamentVenueBanner("CHAMPIONS", C.season);
   const isOpenFamily = C.club.tier === "OPEN" || C.club.tier === "GAME_CHANGERS";
   const psychLvl = p.investments.psychologist || 0;
   let moneyBonus = 0;
@@ -572,7 +666,7 @@ function transitionAfterMatch(
       C.phaseLog.OQ2 = { phase: "OQ2", status: "ELIMINATED", note: "Fuera de Kickoff LAN · Receso hasta Play-Ins Cup 1" };
       C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "SKIPPED", note: "No clasificado" };
       C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "SKIPPED", note: "Sin cupo LAN en Kickoff" };
-      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: "No clasificado" };
+      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: `No clasificado a ${m1City}` };
       C.eliminatedCurrentSplit = true;
       C.recessWeeksRemaining = 2;
       p.morale = clamp(p.morale - Math.max(4, 10 - psychLvl * 3), 15, 100);
@@ -580,7 +674,7 @@ function transitionAfterMatch(
         C,
         "DRAMA",
         `${C.club.name} se queda sin Kickoff LAN`,
-        `Tras caer en ambos Open Qualifiers, ${p.username} entra en Modo Receso Competitivo (2 semanas de entrenamiento/mercado) antes de los Play-Ins de Cup 1.`
+        `Tras caer en ambos Open Qualifiers, ${p.username} entra en Modo Receso Competitivo (2 semanas de entrenamiento/streaming/mercado) antes de los Play-Ins de Cup 1.`
       );
     }
   }
@@ -598,7 +692,7 @@ function transitionAfterMatch(
         C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "ACTIVE", note: "Compitiendo en Kickoff LAN Tier 1" };
         cpBonus = 3;
         if (isOpenFamily) {
-          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.KICKOFF_OR_CUP / 5); // $20,000 share
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.KICKOFF_OR_CUP / 5);
           C.openPayoutsEarned.kickoffOrCup = true;
         } else {
           moneyBonus += 6000;
@@ -623,7 +717,7 @@ function transitionAfterMatch(
     } else {
       C.phaseLog.QUAL_PLAYOFFS = { phase: "QUAL_PLAYOFFS", status: "ELIMINATED", note: "Cayó en Playoffs · Receso hasta Play-Ins Cup 1" };
       C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "SKIPPED", note: "Sin cupo LAN en Kickoff" };
-      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: "No clasificado" };
+      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: `No clasificado a ${m1City}` };
       C.eliminatedCurrentSplit = true;
       C.recessWeeksRemaining = 2;
       p.morale = clamp(p.morale - Math.max(4, 9 - psychLvl * 2), 15, 100);
@@ -631,7 +725,7 @@ function transitionAfterMatch(
         C,
         "DRAMA",
         `${C.club.name} se queda a un paso del Kickoff LAN`,
-        `Dura caída en Qualifier Playoffs (${seriesScore}). Aprovecha las semanas de Receso Competitivo para entrenar o escuchar ofertas.`
+        `Dura caída en Qualifier Playoffs (${seriesScore}). Aprovecha las semanas de Receso Competitivo para entrenar, hacer streaming o escuchar ofertas.`
       );
     }
   }
@@ -642,12 +736,11 @@ function transitionAfterMatch(
       if (idx === 0) {
         C.phaseMatchIndex = 1;
       } else if (idx === 1) {
-        // Semifinal won -> Qualified to Masters 1 Seúl!
         C.qualifiedToMasters1 = true;
         C.partnerDroppedToPlayIns = false;
         C.phaseMatchIndex = 2;
         if (isOpenFamily && !C.openPayoutsEarned.masters) {
-          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.MASTERS / 5); // $40,000
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.MASTERS / 5);
           C.openPayoutsEarned.masters = true;
         } else {
           moneyBonus += 12000;
@@ -655,17 +748,16 @@ function transitionAfterMatch(
         pushNews(
           C,
           "OFICIAL",
-          `¡${C.club.name} clasifica a VCT Masters Seúl!`,
-          `${p.username} asegura boleto internacional y pase directo a Cup 1 LAN sin pasar por Play-Ins.`
+          `¡${C.club.name} clasifica a VCT Masters ${m1City}!`,
+          `${p.username} asegura boleto internacional a ${m1Banner} y pase directo a Cup 1 LAN sin pasar por Play-Ins.`
         );
       } else {
-        // Grand Final won -> Kickoff Champion!
         C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "CHAMPION", note: `Campeón Kickoff (${seriesScore} vs ${fixture.opponentName})` };
         C.phase = "MASTERS_1";
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
         C.phaseLosses = 0;
-        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ACTIVE", note: "Compitiendo en Masters Seúl" };
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ACTIVE", note: `Compitiendo en Masters ${m1City}` };
         moneyBonus += 18000;
         C.trophies.unshift({
           id: `TR-KO-${C.season}-${Date.now().toString(36)}`,
@@ -681,21 +773,19 @@ function transitionAfterMatch(
           C,
           "TROFEO",
           `¡${C.club.name} CAMPEÓN DEL KICKOFF ${C.club.territory}!`,
-          `${p.username} levanta el título regional (${seriesScore} vs ${fixture.opponentName}) rumbo a Masters Seúl.`
+          `${p.username} levanta el título regional (${seriesScore} vs ${fixture.opponentName}) rumbo a ${m1Banner}.`
         );
       }
     } else {
       if (idx === 2) {
-        // Lost Grand Final, still qualified to Masters 1!
-        C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "QUALIFIED", note: "Subcampeón · Clasificado a Masters Seúl" };
+        C.phaseLog.KICKOFF = { phase: "KICKOFF", status: "QUALIFIED", note: `Subcampeón · Clasificado a Masters ${m1City}` };
         C.phase = "MASTERS_1";
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
         C.phaseLosses = 0;
-        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ACTIVE", note: "Compitiendo en Masters Seúl" };
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ACTIVE", note: `Compitiendo en Masters ${m1City}` };
         moneyBonus += 8000;
       } else {
-        // FAILED TO QUALIFY TO MASTERS 1 -> PARTNER DROPS TO PLAY-INS CUP 1!
         C.qualifiedToMasters1 = false;
         const isPartner = C.club.tier === "PARTNER";
         C.partnerDroppedToPlayIns = isPartner;
@@ -706,7 +796,7 @@ function transitionAfterMatch(
             ? "Partner sin Masters · Cae a Play-Ins Cup 1"
             : "Eliminado en Kickoff · Va a Play-Ins Cup 1"
         };
-        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: "No clasificado a Seúl" };
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "SKIPPED", note: `No clasificado a ${m1City}` };
         C.phase = "PLAYINS_C1";
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
@@ -723,10 +813,10 @@ function transitionAfterMatch(
           C,
           "PLAY-INS",
           isPartner
-            ? `¡TERREMOTO VCT 2027! ${C.club.name} falla Kickoff y cae a Play-Ins`
+            ? `¡TERREMOTO VCT ${C.season}! ${C.club.name} falla Kickoff y cae a Play-Ins`
             : `${C.club.name} termina su paso por Kickoff y prepara Play-Ins de Cup 1`,
           isPartner
-            ? `Sin pase a Masters Seúl, la franquicia Partner pierde su protección y deberá defender su plaza LAN de Cup 1 ante los ganadores del circuito abierto.`
+            ? `Sin pase a Masters ${m1City}, la franquicia Partner pierde su protección y deberá defender su plaza LAN de Cup 1 ante los ganadores del circuito abierto.`
             : `Buena experiencia en LAN para ${p.username}. Ahora toca luchar en los Play-Ins por el cupo a Cup 1.`
         );
       }
@@ -740,7 +830,7 @@ function transitionAfterMatch(
         C.phaseMatchIndex++;
         moneyBonus += 10000;
       } else {
-        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "CHAMPION", note: `CAMPEÓN MASTERS SEÚL (${seriesScore})` };
+        C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "CHAMPION", note: `CAMPEÓN MASTERS ${m1City.toUpperCase()} (${seriesScore})` };
         C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "SKIPPED", note: "Pase directo a Cup 1 por Masters" };
         C.phase = "CUP_1";
         C.phaseMatchIndex = 0;
@@ -748,12 +838,11 @@ function transitionAfterMatch(
         C.phaseLosses = 0;
         C.phaseLog.CUP_1 = { phase: "CUP_1", status: "ACTIVE", note: "Clasificado directo a Cup 1 LAN" };
         moneyBonus += 45000;
-        // Breakthrough potential cap if Masters Champion!
         p.pot = clamp(p.pot + 1, 89, 98);
         C.trophies.unshift({
           id: `TR-M1-${C.season}-${Date.now().toString(36)}`,
           season: C.season,
-          title: "VCT Masters Seúl",
+          title: `VCT Masters ${m1City}`,
           club: C.club.name,
           tier: "MASTERS",
           score: seriesScore,
@@ -763,12 +852,12 @@ function transitionAfterMatch(
         pushNews(
           C,
           "TROFEO",
-          `¡${p.username} Y ${C.club.name} CAMPEONES DE MASTERS SEÚL!`,
-          `Victoria histórica (${seriesScore} vs ${fixture.opponentName}). Tu techo de potencial sube +1 POT y tu nombre recorre el mundo.`
+          `¡${p.username} Y ${C.club.name} CAMPEONES DE MASTERS ${m1City.toUpperCase()}!`,
+          `Victoria histórica en ${m1Banner} (${seriesScore} vs ${fixture.opponentName}). Tu techo de potencial sube +1 POT y tu nombre recorre el mundo.`
         );
       }
     } else {
-      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ELIMINATED", note: `Eliminado en Masters Seúl (${seriesScore})` };
+      C.phaseLog.MASTERS_1 = { phase: "MASTERS_1", status: "ELIMINATED", note: `Eliminado en Masters ${m1City} (${seriesScore})` };
       C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "SKIPPED", note: "Pase directo a Cup 1 por Masters" };
       C.phase = "CUP_1";
       C.phaseMatchIndex = 0;
@@ -806,10 +895,9 @@ function transitionAfterMatch(
         );
       }
     } else {
-      // LOST PLAY-INS CUP 1 -> ELIMINATED FROM CUP 1 LAN -> ACTIVE RECESS WEEKS!
       C.phaseLog.PLAYINS_C1 = { phase: "PLAYINS_C1", status: "ELIMINATED", note: `ELIMINADO en Play-Ins (${seriesScore})` };
       C.phaseLog.CUP_1 = { phase: "CUP_1", status: "SKIPPED", note: "Fuera de Cup 1 LAN" };
-      C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "SKIPPED", note: "Sin acceso a Masters Valencia" };
+      C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "SKIPPED", note: `Sin acceso a Masters ${m2City}` };
       C.eliminatedCurrentSplit = true;
       C.recessWeeksRemaining = 3;
       p.morale = clamp(p.morale - Math.max(5, 14 - psychLvl * 3), 15, 100);
@@ -821,7 +909,7 @@ function transitionAfterMatch(
         C.club.tier === "PARTNER"
           ? `DESASTRE EN PLAY-INS: ${C.club.name} pierde su plaza en Cup 1 LAN`
           : `${C.club.name} queda fuera de Cup 1 LAN tras caer en Play-Ins`,
-        `Quedan 3 semanas de Modo Receso Competitivo antes de los Play-Ins de Cup 2: aprovecha para hacer Bootcamp Acelerado, aprender agentes o escuchar ofertas de emergencia.`
+        `Quedan 3 semanas de Modo Receso Competitivo antes de los Play-Ins de Cup 2: aprovecha para Bootcamp, Watchparties en Modo Streamer o escuchar ofertas.`
       );
     }
   }
@@ -844,8 +932,8 @@ function transitionAfterMatch(
         pushNews(
           C,
           "OFICIAL",
-          `¡${C.club.name} clasifica a VCT Masters Valencia!`,
-          `${p.username} mete al equipo en el Top 3 regional y asegura pase directo a Cup 2 LAN.`
+          `¡${C.club.name} clasifica a VCT Masters ${m2City}!`,
+          `${p.username} mete al equipo en el Top 3 regional rumbo a ${m2Banner} y asegura pase directo a Cup 2 LAN.`
         );
       } else {
         C.phaseLog.CUP_1 = { phase: "CUP_1", status: "CHAMPION", note: `Campeón Cup 1 (${seriesScore})` };
@@ -853,7 +941,7 @@ function transitionAfterMatch(
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
         C.phaseLosses = 0;
-        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ACTIVE", note: "Compitiendo en Masters Valencia" };
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ACTIVE", note: `Compitiendo en Masters ${m2City}` };
         moneyBonus += 22000;
         C.trophies.unshift({
           id: `TR-C1-${C.season}-${Date.now().toString(36)}`,
@@ -869,17 +957,17 @@ function transitionAfterMatch(
           C,
           "TROFEO",
           `¡${C.club.name} LEVANTA LA VCT CUP 1!`,
-          `${p.username} conquista la LAN regional (${seriesScore} vs ${fixture.opponentName}) antes de viajar a Valencia.`
+          `${p.username} conquista la LAN regional (${seriesScore} vs ${fixture.opponentName}) antes de viajar a ${m2City}.`
         );
       }
     } else {
       if (idx === 2) {
-        C.phaseLog.CUP_1 = { phase: "CUP_1", status: "QUALIFIED", note: "Subcampeón · Clasificado a Masters Valencia" };
+        C.phaseLog.CUP_1 = { phase: "CUP_1", status: "QUALIFIED", note: `Subcampeón · Clasificado a Masters ${m2City}` };
         C.phase = "MASTERS_2";
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
         C.phaseLosses = 0;
-        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ACTIVE", note: "Compitiendo en Masters Valencia" };
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ACTIVE", note: `Compitiendo en Masters ${m2City}` };
         moneyBonus += 10000;
       } else {
         C.qualifiedToMasters2 = false;
@@ -890,7 +978,7 @@ function transitionAfterMatch(
           status: isPartner ? "RELEGATED_PLAYIN" : "ELIMINATED",
           note: isPartner ? "Partner sin Masters 2 · Cae a Play-Ins Cup 2" : "Eliminado · Va a Play-Ins Cup 2"
         };
-        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "SKIPPED", note: "No clasificado a Valencia" };
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "SKIPPED", note: `No clasificado a ${m2City}` };
         C.phase = "PLAYINS_C2";
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
@@ -909,7 +997,7 @@ function transitionAfterMatch(
           isPartner
             ? `${C.club.name} vuelve a caer a los Play-Ins de Cup 2`
             : `${C.club.name} buscará revancha en Play-Ins de Cup 2`,
-          `Sin boleto a Masters Valencia, el equipo deberá sobrevivir a los Play-Ins para disputar Cup 2 LAN.`
+          `Sin boleto a Masters ${m2City}, el equipo deberá sobrevivir a los Play-Ins para disputar Cup 2 LAN.`
         );
       }
     }
@@ -922,7 +1010,7 @@ function transitionAfterMatch(
         C.phaseMatchIndex++;
         moneyBonus += 12000;
       } else {
-        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "CHAMPION", note: `CAMPEÓN MASTERS VALENCIA (${seriesScore})` };
+        C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "CHAMPION", note: `CAMPEÓN MASTERS ${m2City.toUpperCase()} (${seriesScore})` };
         C.phaseLog.PLAYINS_C2 = { phase: "PLAYINS_C2", status: "SKIPPED", note: "Pase directo a Cup 2 por Masters" };
         C.phase = "CUP_2";
         C.phaseMatchIndex = 0;
@@ -934,7 +1022,7 @@ function transitionAfterMatch(
         C.trophies.unshift({
           id: `TR-M2-${C.season}-${Date.now().toString(36)}`,
           season: C.season,
-          title: "VCT Masters Valencia",
+          title: `VCT Masters ${m2City}`,
           club: C.club.name,
           tier: "MASTERS",
           score: seriesScore,
@@ -944,12 +1032,12 @@ function transitionAfterMatch(
         pushNews(
           C,
           "TROFEO",
-          `¡${p.username} BRILLA EN ESPAÑA: CAMPEÓN DE MASTERS VALENCIA!`,
-          `Triunfo consagratorio (${seriesScore} vs ${fixture.opponentName}) que dispara tus Championship Points rumbo a Champions Austin.`
+          `¡${p.username} BRILLA EN ${m2City.toUpperCase()}: CAMPEÓN DE MASTERS ${m2City.toUpperCase()}!`,
+          `Triunfo consagratorio en ${m2Banner} (${seriesScore} vs ${fixture.opponentName}) que dispara tus Championship Points rumbo a Champions ${chCity}.`
         );
       }
     } else {
-      C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ELIMINATED", note: `Eliminado en Masters Valencia (${seriesScore})` };
+      C.phaseLog.MASTERS_2 = { phase: "MASTERS_2", status: "ELIMINATED", note: `Eliminado en Masters ${m2City} (${seriesScore})` };
       C.phaseLog.PLAYINS_C2 = { phase: "PLAYINS_C2", status: "SKIPPED", note: "Pase directo a Cup 2 por Masters" };
       C.phase = "CUP_2";
       C.phaseMatchIndex = 0;
@@ -983,7 +1071,7 @@ function transitionAfterMatch(
           C,
           "PLAY-INS",
           `${C.club.name} resiste en Play-Ins y llega a Cup 2 LAN`,
-          `${p.username} mantiene vivo el sueño de VALORANT Champions.`
+          `${p.username} mantiene vivo el sueño de VALORANT Champions ${chCity}.`
         );
       }
     } else {
@@ -997,7 +1085,7 @@ function transitionAfterMatch(
         C,
         "DRAMA",
         `${C.club.name} queda eliminado de Cup 2 LAN en Play-Ins`,
-        `Se activan 2 semanas de Modo Receso Competitivo antes del cierre de temporada y Roster Mania.`
+        `Se activan 2 semanas de Modo Receso Competitivo (streaming y entrenamiento disponibles) antes del cierre de temporada y Roster Mania.`
       );
     }
   }
@@ -1010,7 +1098,7 @@ function transitionAfterMatch(
       } else if (idx === 1) {
         C.phaseMatchIndex = 2;
         if (isOpenFamily && !C.openPayoutsEarned.champions) {
-          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.CHAMPIONS / 5); // $80,000 share!
+          moneyBonus += Math.round(REGION_OPEN_PAYOUTS.CHAMPIONS / 5);
           C.openPayoutsEarned.champions = true;
         } else {
           moneyBonus += 20000;
@@ -1018,8 +1106,8 @@ function transitionAfterMatch(
         pushNews(
           C,
           "OFICIAL",
-          `¡${C.club.name} CLASIFICA A VALORANT CHAMPIONS AUSTIN!`,
-          `${p.username} estará en el Mundial de VALORANT${isOpenFamily ? " y el equipo Open cobra el bono histórico de $400,000 USD ($80,000 para ti)" : ""}.`
+          `¡${C.club.name} CLASIFICA A VALORANT CHAMPIONS ${chCity.toUpperCase()}!`,
+          `${p.username} estará en el Mundial de VALORANT (${chBanner})${isOpenFamily ? " y el equipo Open cobra el bono histórico de $400,000 USD ($80,000 para ti)" : ""}.`
         );
       } else {
         C.phaseLog.CUP_2 = { phase: "CUP_2", status: "CHAMPION", note: `Campeón Cup 2 (${seriesScore})` };
@@ -1027,7 +1115,8 @@ function transitionAfterMatch(
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
         C.phaseLosses = 0;
-        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: "Compitiendo en Champions Austin" };
+        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: `Compitiendo en Champions ${chCity}` };
+        useAudioStore.getState().playChampionsAnthem(C.season);
         moneyBonus += 26000;
         C.trophies.unshift({
           id: `TR-C2-${C.season}-${Date.now().toString(36)}`,
@@ -1042,15 +1131,15 @@ function transitionAfterMatch(
       }
     } else {
       if (idx === 2) {
-        C.phaseLog.CUP_2 = { phase: "CUP_2", status: "QUALIFIED", note: "Subcampeón · Clasificado a Champions Austin" };
+        C.phaseLog.CUP_2 = { phase: "CUP_2", status: "QUALIFIED", note: `Subcampeón · Clasificado a Champions ${chCity}` };
         C.phase = "CHAMPIONS";
         C.phaseMatchIndex = 0;
         C.phaseWins = 0;
         C.phaseLosses = 0;
-        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: "Compitiendo en Champions Austin" };
+        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: `Compitiendo en Champions ${chCity}` };
+        useAudioStore.getState().playChampionsAnthem(C.season);
         moneyBonus += 12000;
       } else {
-        // Check Championship Points qualification fallback (Top 4 in regional CP table!)
         const userRank = C.cpTable.findIndex((r) => r.isUser) + 1;
         if (userRank > 0 && userRank <= 3 && C.club.championshipPoints >= 8) {
           C.phaseLog.CUP_2 = { phase: "CUP_2", status: "QUALIFIED", note: `Clasificado a Champions vía Championship Points (#${userRank})` };
@@ -1058,7 +1147,8 @@ function transitionAfterMatch(
           C.phaseMatchIndex = 0;
           C.phaseWins = 0;
           C.phaseLosses = 0;
-          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: "Clasificado por Championship Points" };
+          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ACTIVE", note: `Clasificado por Championship Points (${chCity})` };
+          useAudioStore.getState().playChampionsAnthem(C.season);
           if (isOpenFamily && !C.openPayoutsEarned.champions) {
             moneyBonus += Math.round(REGION_OPEN_PAYOUTS.CHAMPIONS / 5);
             C.openPayoutsEarned.champions = true;
@@ -1066,12 +1156,12 @@ function transitionAfterMatch(
           pushNews(
             C,
             "OFICIAL",
-            `¡SALVADOS POR CHAMPIONSHIP POINTS! ${C.club.name} entra a Champions Austin`,
-            `La regularidad del año (#${userRank} en puntos con continuidad 3/5) le da a ${p.username} el boleto al Mundial.`
+            `¡SALVADOS POR CHAMPIONSHIP POINTS! ${C.club.name} entra a Champions ${chCity}`,
+            `La regularidad del año (#${userRank} en puntos con continuidad 3/5) le da a ${p.username} el boleto al Mundial en ${chBanner}.`
           );
         } else {
           C.phaseLog.CUP_2 = { phase: "CUP_2", status: "ELIMINATED", note: "Eliminado · Sin boleto a Champions" };
-          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "SKIPPED", note: "No clasificado al Mundial" };
+          C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "SKIPPED", note: `No clasificado a ${chCity}` };
           enterOffseason(C);
         }
       }
@@ -1085,7 +1175,7 @@ function transitionAfterMatch(
         C.phaseMatchIndex++;
         moneyBonus += 25000;
       } else {
-        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "CHAMPION", note: `CAMPEÓN DEL MUNDO (${seriesScore})` };
+        C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "CHAMPION", note: `CAMPEÓN DEL MUNDO EN ${chCity.toUpperCase()} (${seriesScore})` };
         moneyBonus += 120000;
         p.pot = clamp(p.pot + 2, 90, 99);
         p.hype = 100;
@@ -1093,7 +1183,7 @@ function transitionAfterMatch(
         C.trophies.unshift({
           id: `TR-CH-${C.season}-${Date.now().toString(36)}`,
           season: C.season,
-          title: `VALORANT Champions Austin ${C.season}`,
+          title: `VALORANT Champions ${chCity} ${C.season}`,
           club: C.club.name,
           tier: "CHAMPIONS",
           score: seriesScore,
@@ -1103,19 +1193,19 @@ function transitionAfterMatch(
         pushNews(
           C,
           "TROFEO",
-          `¡INMORTAL! ${p.username} CONQUISTA VALORANT CHAMPIONS ${C.season}`,
-          `${C.club.name} derrota a ${fixture.opponentName} (${seriesScore}) en la Gran Final Mundial. Tu nombre queda grabado para siempre en la historia del VCT.`
+          `¡INMORTAL! ${p.username} CONQUISTA VALORANT CHAMPIONS ${chCity.toUpperCase()} ${C.season}`,
+          `${C.club.name} derrota a ${fixture.opponentName} (${seriesScore}) en ${chBanner}. Tu nombre queda grabado para siempre en la historia del VCT.`
         );
         enterOffseason(C);
       }
     } else {
-      C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ELIMINATED", note: `Top ${idx === 0 ? 8 : idx === 1 ? 4 : 2} en Champions Austin` };
+      C.phaseLog.CHAMPIONS = { phase: "CHAMPIONS", status: "ELIMINATED", note: `Top ${idx === 0 ? 8 : idx === 1 ? 4 : 2} en Champions ${chCity}` };
       moneyBonus += idx === 2 ? 45000 : idx === 1 ? 25000 : 12000;
       pushNews(
         C,
         "OFICIAL",
-        `${C.club.name} cierra Champions Austin en Top ${idx === 0 ? 8 : idx === 1 ? 4 : 2}`,
-        `Gran campaña internacional para ${p.username} antes del mercado de Off-Season.`
+        `${C.club.name} cierra Champions ${chCity} en Top ${idx === 0 ? 8 : idx === 1 ? 4 : 2}`,
+        `Gran campaña internacional para ${p.username} en ${chBanner} antes del mercado de Off-Season.`
       );
       enterOffseason(C);
     }
@@ -1126,6 +1216,7 @@ function transitionAfterMatch(
 
 function enterOffseason(C: LegendCareerState): void {
   const p = C.player;
+  const venues = getSeasonVenues(C.season);
   C.phase = "OFFSEASON";
   C.phaseMatchIndex = 0;
   C.eliminatedCurrentSplit = false;
@@ -1138,18 +1229,18 @@ function enterOffseason(C: LegendCareerState): void {
     pushFinance(C, `Porcentaje cápsula digital VCT (${C.club.name})`, capsuleShare);
   }
 
-  // Record season ledger
+  // Record season ledger with rotating season venues
   const bestPhase =
     C.phaseLog.CHAMPIONS.status === "CHAMPION"
-      ? "Campeón Champions"
+      ? `Campeón Champions ${venues.champions.city}`
       : C.phaseLog.CHAMPIONS.status !== "PENDING" && C.phaseLog.CHAMPIONS.status !== "SKIPPED"
-        ? "Champions Austin"
+        ? `Champions ${venues.champions.city}`
         : C.phaseLog.MASTERS_2.status === "CHAMPION" || C.phaseLog.MASTERS_1.status === "CHAMPION"
           ? "Campeón Masters"
           : C.phaseLog.MASTERS_2.status !== "PENDING" && C.phaseLog.MASTERS_2.status !== "SKIPPED"
-            ? "Masters Valencia"
+            ? `Masters ${venues.masters2.city}`
             : C.phaseLog.MASTERS_1.status !== "PENDING" && C.phaseLog.MASTERS_1.status !== "SKIPPED"
-              ? "Masters Seúl"
+              ? `Masters ${venues.masters1.city}`
               : C.phaseLog.CUP_2.status !== "PENDING" && C.phaseLog.CUP_2.status !== "SKIPPED"
                 ? "VCT Cup 2 LAN"
                 : C.phaseLog.CUP_1.status !== "PENDING" && C.phaseLog.CUP_1.status !== "SKIPPED"
@@ -1246,7 +1337,14 @@ interface LegendStoreState {
 
   playNextMatch: (watchLive: boolean) => void;
   executeRecessActivity: (activityId: LegendRecessActivityId) => void;
+  advanceInjuryRecoveryWeek: () => void;
   startNextSeason: () => void;
+
+  // Streamer Mode & Parallel Creator Brand
+  runStreamActivity: (activityId: LegendStreamActivityId) => void;
+  acceptCreatorOffer: (offerId: string) => void;
+  rejectCreatorOffer: (offerId: string) => void;
+  endCreatorContract: () => void;
 
   spendSkillPoint: (stat: LegendStatKey) => void;
   startLearning: (type: "agent" | "role", target: string) => void;
@@ -1516,6 +1614,14 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     const globalBatch = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 3);
     prependLegendNews(C, userMatchArticle ? [userMatchArticle, ...globalBatch] : globalBatch);
 
+    // Consume temporary Ranked Form Buff after playing an official series
+    if (C.streaming && C.streaming.rankedFormBuff > 0) {
+      C.streaming.rankedFormBuff = 0;
+    }
+
+    // Check if fatigue hit 100% -> trigger injury!
+    const triggeredInjury = maybeTriggerFatigueInjury(C, `Desgaste extremo en ${payload.fixture.stageLabel}`);
+
     const unlocked = evaluateLegendAchievements(C);
     if (unlocked.length) {
       const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
@@ -1525,6 +1631,12 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     }
 
     commit(C, { viewerMatchCommitted: true });
+    if (triggeredInjury) {
+      notify(
+        `¡LESIÓN POR FATIGA 100%! ${triggeredInjury.name} (${triggeredInjury.weeksRemaining} sem.) · Modo Streamer abierto durante tu recuperación.`,
+        "warn"
+      );
+    }
   };
 
   const advanceViewerRound = (): boolean => {
@@ -1851,7 +1963,10 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
             mediaAdvisor: 0,
             brandAgent: 0,
             residence: 0,
-            lifestyle: 0
+            lifestyle: 0,
+            ownAcademy: 0,
+            openClubStake: 0,
+            peripheralBrand: 0
           },
           _agentPool: [...agentPool],
           learnedAgents: [],
@@ -1886,7 +2001,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         pendingSeasonRecap: null,
         offers: [],
         tryoutCooldownSteps: 0,
-        phaseLog: createInitialPhaseLog(club.tier),
+        phaseLog: createInitialPhaseLog(club.tier, 2027),
         cpTable: buildInitialCpTable(club, db.teams, db.teamMeta),
         trophies: [],
         achievements: [],
@@ -1906,9 +2021,11 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
             amount: 4500 + bonusCash
           }
         ],
+        injury: null,
         retired: false,
         lastSavedAt: nowTimeStr()
       };
+      C.streaming = createInitialStreamingState(C.player);
 
       const originObj =
         SCOUTING_ORIGINS.find((o) => o.id === scoutingOrigin) || SCOUTING_ORIGINS[0];
@@ -1965,13 +2082,24 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     playNextMatch: (watchLive) => {
       const cur = get().career;
       if (!cur || cur.retired || cur.phase === "OFFSEASON" || cur.eliminatedCurrentSplit) return;
+      if (cur.injury && cur.injury.weeksRemaining > 0) {
+        notify(
+          `Baja médica activa (${cur.injury.name} · ${cur.injury.weeksRemaining} sem. restantes). Avanza tu recuperación o transmite en Modo Streamer.`,
+          "warn"
+        );
+        return;
+      }
       const db = useDbStore.getState();
       const fixture =
         cur.nextMatch || buildOpponentFixture(cur, db.teams, db.coaches, db.teamMeta);
       if (!fixture) return;
 
+      if (fixture.phase === "CHAMPIONS") {
+        useAudioStore.getState().playChampionsAnthem(cur.season);
+      }
+
       const { series } = simulateSeriesForFixture(cur, fixture);
-      const meta = buildLegendMatchMeta(fixture, cur.club.name, cur.season);
+      const meta = buildLegendMatchMeta(fixture, cur.club.name, cur.season, cur.club.territory);
       const payload: LegendViewerPayload = {
         teamA: cur.club.name,
         teamB: fixture.opponentName,
@@ -2112,8 +2240,222 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const recessWorldNews = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 2);
       prependLegendNews(C, recessWorldNews);
 
+      const recessInj = maybeTriggerFatigueInjury(C, "Sobrecarga durante semana de receso");
       evaluateLegendAchievements(C);
       commit(C);
+      if (recessInj) {
+        notify(
+          `¡LESIÓN POR FATIGA 100%! ${recessInj.name} (${recessInj.weeksRemaining} sem.) · Modo Streamer habilitado durante tu recuperación.`,
+          "warn"
+        );
+      }
+    },
+
+    advanceInjuryRecoveryWeek: () => {
+      const cur = get().career;
+      if (!cur || cur.retired || !cur.injury || cur.injury.weeksRemaining <= 0) return;
+      const C = cloneLegendCareer(cur);
+      const db = useDbStore.getState();
+      const p = C.player;
+      const physioLvl = p.investments.physiotherapist || 0;
+
+      // Baseline weekly contract & passive legacy income during medical leave
+      if (p.contractType === "PARTNER_PROTECTED") {
+        pushFinance(C, `Salario Partner en Baja Médica (${C.club.name})`, Math.round(p.annualSalary / 14));
+      } else if (p.contractType === "VISITOR") {
+        pushFinance(C, `Estipendio Visitor en Baja Médica`, Math.round(p.annualSalary / 14));
+      } else {
+        pushFinance(C, "Gastos médicos y recuperación Open", -450);
+      }
+      if (C.streaming?.creatorBrand) {
+        pushFinance(
+          C,
+          `Contrato Creador Tier 1 (${C.streaming.creatorBrand.orgName})`,
+          Math.round(C.streaming.creatorBrand.monthlySalary / 2)
+        );
+      }
+      if ((p.investments.ownAcademy || 0) > 0) {
+        pushFinance(C, `Regalías Academia VCT Propia`, p.investments.ownAcademy * 14000);
+      }
+      if ((p.investments.openClubStake || 0) > 0) {
+        pushFinance(C, `Dividendos Equipo Open Circuit`, p.investments.openClubStake * 22000);
+      }
+      if ((p.investments.peripheralBrand || 0) > 0) {
+        pushFinance(C, `Regalías Marca de Periféricos Pro`, p.investments.peripheralBrand * 18000);
+      }
+
+      const fatigueHeal = 32 + physioLvl * 9;
+      p.fatigue = clamp(p.fatigue - fatigueHeal, 0, 100);
+      p.morale = clamp(p.morale + 7, 15, 100);
+      advanceLearningOneStep(C, 1);
+
+      C.stepInSeason += 1;
+      C.injury!.weeksRemaining -= 1;
+
+      const healed = C.injury!.weeksRemaining <= 0;
+      const injuryName = C.injury!.name;
+      if (healed) {
+        C.injury = null;
+        p.fatigue = clamp(p.fatigue, 0, 22);
+        p.morale = clamp(p.morale + 8, 15, 100);
+        pushNews(
+          C,
+          "OFICIAL",
+          `ALTA MÉDICA: ${p.username} se recupera de ${injuryName} y vuelve al quinteto de ${C.club.name}`,
+          `Tras completar su rehabilitación física y mantener el ritmo con su comunidad en directo, ${p.username} recibe luz verde para competir oficialmente.`,
+          {
+            cat: "OFICIAL",
+            source: "PARTE MÉDICO VCT",
+            quote: `"Vuelvo más fresco que nunca. Gracias a todos los que me acompañaron en los streams durante la baja." — ${p.username}`,
+            teams: [C.club.name],
+            hot: true
+          }
+        );
+      }
+
+      const recoveryNews = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 2);
+      prependLegendNews(C, recoveryNews);
+      commit(C);
+
+      notify(
+        healed
+          ? `¡Alta médica confirmada! ${p.username} ya está listo para competir.`
+          : `Semana de recuperación completada (-${fatigueHeal} Fatiga). Restan ${C.injury?.weeksRemaining} semana(s) · Nuevo directo disponible en Modo Streamer.`,
+        healed ? "success" : "info"
+      );
+    },
+
+    runStreamActivity: (activityId) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      const db = useDbStore.getState();
+      const avail = getStreamAvailability(cur, Object.keys(db.teams));
+      if (!avail.available) {
+        notify(avail.reason, "warn");
+        return;
+      }
+      if (activityId === "watchparty" && !avail.isWatchpartyAvailable) {
+        notify("No hay torneo LAN o internacional activo para Watchparty en este momento.", "warn");
+        return;
+      }
+      if (activityId === "ranked_grind" && avail.blocksRankedGrind) {
+        notify(
+          `El cuerpo médico prohíbe Grind de Ranked durante ${cur.injury?.name}. Elige Watchparty o Stream Chill / Q&A.`,
+          "warn"
+        );
+        return;
+      }
+
+      const C = cloneLegendCareer(cur);
+      const p = C.player;
+      const res = executeStreamActivity(C, activityId, Object.keys(db.teams));
+      C.streaming = res.nextStreaming;
+
+      const physioLvl = p.investments.physiotherapist || 0;
+      const fatAdjusted =
+        res.fatigueDelta > 0
+          ? Math.round(res.fatigueDelta * Math.max(0.4, 1 - physioLvl * 0.16))
+          : res.fatigueDelta;
+
+      p.fatigue = clamp(p.fatigue + fatAdjusted, 0, 100);
+      p.morale = clamp(p.morale + res.moraleDelta, 15, 100);
+      p.hype = clamp(p.hype + res.hypeDelta, 0, 100);
+      p.reputation = clamp(p.reputation + res.reputationDelta, 0, 100);
+      p.coachTrust = clamp(p.coachTrust + res.coachTrustDelta, 0, 100);
+      if (res.spDelta > 0) p.skillPoints += res.spDelta;
+
+      if (res.revenue > 0) {
+        pushFinance(C, `Stream (${res.nextStreaming.history[0]?.title || activityId})`, res.revenue);
+      }
+
+      prependLegendNews(C, [res.newsItem]);
+      const streamInj =
+        activityId === "ranked_grind"
+          ? maybeTriggerFatigueInjury(C, "Maratón extrema de Ranked Radiante en directo")
+          : null;
+
+      evaluateLegendAchievements(C);
+      commit(C);
+      notify(res.summaryToast, res.newsItem.cat === "DRAMA" ? "warn" : "success");
+      if (res.newCreatorOffer) {
+        notify(
+          `¡NUEVA OFERTA DE CREADOR TIER 1! ${res.newCreatorOffer.orgName} te ofrece $${res.newCreatorOffer.monthlySalary.toLocaleString("en-US")}/mes en paralelo.`,
+          "success"
+        );
+      }
+      if (streamInj) {
+        notify(
+          `¡LESIÓN POR FATIGA 100%! ${streamInj.name} (${streamInj.weeksRemaining} sem.) por exceso de horas en directo.`,
+          "warn"
+        );
+      }
+    },
+
+    acceptCreatorOffer: (offerId) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      const C = cloneLegendCareer(cur);
+      C.streaming = ensureStreamingState(C);
+      const offer = C.streaming.creatorOffers.find((o) => o.id === offerId);
+      if (!offer) return;
+
+      C.streaming.creatorBrand = {
+        orgName: offer.orgName,
+        orgCode: offer.orgCode,
+        orgColor: offer.orgColor,
+        monthlySalary: offer.monthlySalary,
+        signedSeason: C.season,
+        seasonsLeft: offer.seasons,
+        followerBoostPct: offer.followerBoostPct,
+        hypeBonus: offer.hypeBonus
+      };
+      C.streaming.creatorOffers = C.streaming.creatorOffers.filter((o) => o.id !== offerId);
+      C.streaming.streamHype = clamp(C.streaming.streamHype + 15, 0, 100);
+      C.player.hype = clamp(C.player.hype + 10, 0, 100);
+      C.player.reputation = clamp(C.player.reputation + 8, 0, 100);
+      pushFinance(C, `Prima firma Creador Tier 1 (${offer.orgName})`, offer.monthlySalary);
+
+      pushNews(
+        C,
+        "FICHAJE",
+        `OFICIAL: ${C.player.username} firma como Creador de Contenido paralelo con ${offer.orgName}`,
+        `Sin dejar su carrera competitiva en ${C.club.name}, ${C.player.username} suma un acuerdo de marca con ${offer.orgName} ($${offer.monthlySalary.toLocaleString("en-US")}/mes + ${offer.followerBoostPct}% alcance en directos).`,
+        {
+          cat: "OFICIAL",
+          source: "TWITCH / MERCADO CREATOR",
+          teams: [C.club.name, offer.orgName],
+          hot: true
+        }
+      );
+
+      const unlocked = evaluateLegendAchievements(C);
+      commit(C);
+      notify(`¡Acuerdo firmado con ${offer.orgName} como Creador Tier 1 paralelo!`, "success");
+      if (unlocked.length) {
+        const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
+        if (firstAch) notify(`Logro Leyenda desbloqueado: ${firstAch.title}`, "success");
+      }
+    },
+
+    rejectCreatorOffer: (offerId) => {
+      const cur = get().career;
+      if (!cur) return;
+      const C = cloneLegendCareer(cur);
+      C.streaming = ensureStreamingState(C);
+      C.streaming.creatorOffers = C.streaming.creatorOffers.filter((o) => o.id !== offerId);
+      commit(C);
+      notify("Oferta de creador rechazada.", "info");
+    },
+
+    endCreatorContract: () => {
+      const cur = get().career;
+      if (!cur?.streaming?.creatorBrand) return;
+      const orgName = cur.streaming.creatorBrand.orgName;
+      const C = cloneLegendCareer(cur);
+      C.streaming = ensureStreamingState(C);
+      C.streaming.creatorBrand = null;
+      commit(C);
+      notify(`Finalizaste tu contrato paralelo de creador con ${orgName}.`, "info");
     },
 
     startNextSeason: () => {
@@ -2136,6 +2478,22 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       p.seasonRatingSum = 0;
       p.seasonMvps = 0;
 
+      // Clear injury on offseason break & tick parallel creator contract
+      C.injury = null;
+      C.streaming = ensureStreamingState(C);
+      if (C.streaming.creatorBrand) {
+        C.streaming.creatorBrand.seasonsLeft -= 1;
+        if (C.streaming.creatorBrand.seasonsLeft <= 0) {
+          pushNews(
+            C,
+            "OFICIAL",
+            `Finaliza el acuerdo de Creador de ${p.username} con ${C.streaming.creatorBrand.orgName}`,
+            `Tu canal queda libre para negociar un nuevo contrato de Creador Tier 1 en la temporada ${C.season}.`
+          );
+          C.streaming.creatorBrand = null;
+        }
+      }
+
       // Rotate career-local Map Pool (NEVER touches useDbStore!)
       const rot = rotateActiveMapPool(C.activeMapPool, 2);
       C.activeMapPool = rot.activePool;
@@ -2155,16 +2513,17 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.phaseMatchIndex = 0;
       C.phaseWins = 0;
       C.phaseLosses = 0;
-      C.phaseLog = createInitialPhaseLog(C.club.tier);
+      C.phaseLog = createInitialPhaseLog(C.club.tier, C.season);
       C.cpTable = buildInitialCpTable(C.club, db.teams, db.teamMeta);
       updateRosterLock(C);
       C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
 
+      const newVenues = getSeasonVenues(C.season);
       pushNews(
         C,
         "OFICIAL",
-        `Arranca la Temporada VCT ${C.season} (${p.username}, ${p.age} años)`,
-        `Rotación de Map Pool: salen ${rot.outMaps.join(" y ")}, entran ${rot.inMaps.join(" y ")}. ${
+        `Arranca la Temporada VCT ${C.season} · Sedes: ${newVenues.masters1.city}, ${newVenues.masters2.city} y ${newVenues.champions.city}`,
+        `Rotación de Map Pool: salen ${rot.outMaps.join(" y ")}, entran ${rot.inMaps.join(" y ")}. Gira internacional ${C.season}: Masters 1 en ${newVenues.masters1.city} (${newVenues.masters1.arena}), Masters 2 en ${newVenues.masters2.city} y Champions en ${newVenues.champions.city}. ${
           isDirectKickoff
             ? `${C.club.name} debuta directamente en el Kickoff LAN.`
             : `${C.club.name} inicia su camino en el Open Qualifier #1.`
@@ -2172,7 +2531,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         {
           cat: "OFICIAL",
           source: "VCT OFICIAL",
-          quote: `"Nuevo Map Pool y calendario global reiniciado: arranca la carrera por Champions." — Mesa de Casters`,
+          quote: `"Nuevo Map Pool y sedes globales renovadas rumbo a Champions ${newVenues.champions.city}." — Mesa de Casters`,
           teams: [C.club.name],
           hot: true
         }
@@ -2181,7 +2540,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       prependLegendNews(C, newSeasonWorldNews);
 
       commit(C, { activeTab: "week" });
-      notify(`Temporada ${C.season} iniciada.`, "success");
+      notify(`Temporada ${C.season} iniciada · Champions en ${newVenues.champions.city}.`, "success");
     },
 
     spendSkillPoint: (stat) => {
@@ -2291,7 +2650,73 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
             : " · Consejos activos en Entrevistas MVP";
       } else if (key === "physiotherapist") {
         p.fatigue = clamp(p.fatigue - 10, 0, 100);
-        extraNote = " · -10 Fatiga inmediata y menor desgaste semanal";
+        extraNote = " · -10 Fatiga inmediata y recuperaciones más rápidas";
+      } else if (key === "ownAcademy") {
+        p.reputation = clamp(p.reputation + 10, 0, 100);
+        p.coachTrust = clamp(p.coachTrust + 6, 0, 100);
+        if (nextLvl === 3) {
+          p.igl = clamp(p.igl + 1, 50, 99);
+          p.util = clamp(p.util + 1, 50, 99);
+          p.deltas.igl = (p.deltas.igl || 0) + 1;
+          p.deltas.util = (p.deltas.util || 0) + 1;
+        }
+        extraNote =
+          nextLvl === 3
+            ? " · +10 Rep +1 IGL y +1 UTI permanentes +$42k/fase"
+            : ` · +10 Reputación y +$${(nextLvl * 14000).toLocaleString("en-US")}/fase`;
+        pushNews(
+          C,
+          "OFICIAL",
+          `${p.username} expande su legado: inaugura ${labelBought}`,
+          `Con una inversión de ${fmtMoney(cost)}, ${p.username} impulsa el desarrollo de jóvenes talentos de ${C.player.territory} y consolida su imperio fuera del servidor.`,
+          {
+            cat: "OFICIAL",
+            source: "ESPORTS BUSINESS",
+            teams: [C.club.name],
+            hot: true
+          }
+        );
+      } else if (key === "openClubStake") {
+        p.hype = clamp(p.hype + 12, 0, 100);
+        p.reputation = clamp(p.reputation + 8, 0, 100);
+        extraNote = ` · +12 Hype +8 Rep y +$${(nextLvl * 22000).toLocaleString("en-US")}/fase`;
+        pushNews(
+          C,
+          "OFICIAL",
+          `${p.username} se convierte en ${labelBought} del Circuito Abierto`,
+          `Invirtiendo ${fmtMoney(cost)} de su fortuna competitiva, ${p.username} respalda a una escuadra independiente del Open Circuit para impulsar la siguiente ola de talentos.`,
+          {
+            cat: "OFICIAL",
+            source: "ESPORTS BUSINESS",
+            teams: [C.club.name],
+            hot: true
+          }
+        );
+      } else if (key === "peripheralBrand") {
+        p.hype = clamp(p.hype + 10, 0, 100);
+        p.reputation = clamp(p.reputation + 6, 0, 100);
+        if (nextLvl === 3) {
+          p.aim = clamp(p.aim + 1, 50, 99);
+          p.conf = clamp(p.conf + 1, 50, 99);
+          p.deltas.aim = (p.deltas.aim || 0) + 1;
+          p.deltas.conf = (p.deltas.conf || 0) + 1;
+        }
+        extraNote =
+          nextLvl === 3
+            ? " · +1 AIM y +1 CNF permanentes · +66% ingresos de Stream"
+            : ` · +${nextLvl * 22}% ingresos/seguidores en Modo Streamer`;
+        pushNews(
+          C,
+          "OFICIAL",
+          `${p.username} lanza ${labelBought}: hardware oficial en el mercado global`,
+          `Su marca propia de periféricos esports agota stock en minutos (${fmtMoney(cost)} invertidos) y dispara el alcance comercial de sus directos.`,
+          {
+            cat: "OFICIAL",
+            source: "HARDWARE & MEDIA",
+            teams: [C.club.name],
+            hot: true
+          }
+        );
       }
 
       evaluateLegendAchievements(C);
@@ -2303,6 +2728,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const cur = get().career;
       if (!cur?.pendingDilemma) return;
       const C = cloneLegendCareer(cur);
+      const dilemmaTitle = C.pendingDilemma!.title;
       const opt = C.pendingDilemma!.options.find((o) => o.id === optionId);
       if (!opt) return;
       const p = C.player;
@@ -2313,11 +2739,18 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (opt.coachTrust) p.coachTrust = clamp(p.coachTrust + opt.coachTrust, 0, 100);
       if (opt.reputation) p.reputation = clamp(p.reputation + opt.reputation, 0, 100);
       if (opt.sp) p.skillPoints += opt.sp;
-      if (opt.balance) pushFinance(C, `Evento: ${C.pendingDilemma!.title}`, opt.balance);
+      if (opt.balance) pushFinance(C, `Evento: ${dilemmaTitle}`, opt.balance);
 
       C.pendingDilemma = null;
+      const dilemmaInj = maybeTriggerFatigueInjury(C, `Sobrecarga tras evento: ${dilemmaTitle}`);
       commit(C);
       notify(`Decisión aplicada: ${opt.label}`, "info");
+      if (dilemmaInj) {
+        notify(
+          `¡LESIÓN POR FATIGA 100%! ${dilemmaInj.name} (${dilemmaInj.weeksRemaining} sem.) · Modo Streamer habilitado durante tu recuperación.`,
+          "warn"
+        );
+      }
     },
 
     answerMvpInterview: (optionId) => {
@@ -2340,6 +2773,9 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           p.deltas.conf = (p.deltas.conf || 0) + res.confDelta;
         }
       }
+      if (res.fineAmount > 0) {
+        pushFinance(C, "Multa disciplinaria Riot PR (Entrevista MVP)", -res.fineAmount);
+      }
 
       C.mvpInterviewsCompleted = (C.mvpInterviewsCompleted || 0) + 1;
       C.pendingMvpInterview = null;
@@ -2349,12 +2785,12 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         source: prompt.outlet,
         quote: res.newsQuote,
         teams: [C.club.name, prompt.opponentName],
-        hot: res.chosen.tone === "CONFIADO" || res.chosen.tone === "PR_ELITE"
+        hot: res.isBacklash || res.chosen.tone === "CONFIADO" || res.chosen.tone === "PR_ELITE"
       });
 
       const unlocked = evaluateLegendAchievements(C);
       commit(C);
-      notify(res.summaryText, "success");
+      notify(res.summaryText, res.isBacklash ? "warn" : "success");
       if (unlocked.length) {
         const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
         if (firstAch) notify(`Logro Leyenda desbloqueado: ${firstAch.title}`, "success");

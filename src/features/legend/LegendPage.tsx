@@ -14,6 +14,7 @@ import { LegalFooter } from "../../components/LegalFooter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
+import { useDbStore } from "../../stores/useDbStore.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 import { SUBREGIONS } from "./constants.ts";
@@ -31,6 +32,8 @@ import {
   fmtMoney,
   getPhaseMeta
 } from "./legendHelpers.ts";
+import { getStreamAvailability } from "./legendStreamer.ts";
+import { LegendStreamerTab } from "./LegendStreamerTab.tsx";
 import { ProfileTab, WeekTab } from "./LegendTabsMain.tsx";
 import { CircuitTab, LegacyTab, LegendNewsTab, OffersTab } from "./LegendTabsWorld.tsx";
 import type { LegendTabId } from "./types.ts";
@@ -41,6 +44,7 @@ export function LegendPage() {
 
   const [saveModalOpen, setSaveModalOpen] = useState(false);
 
+  const dbTeams = useDbStore((s) => s.teams);
   const career = useLegendStore((s) => s.career);
   const activeTab = useLegendStore((s) => s.activeTab);
   const setActiveTab = useLegendStore((s) => s.setActiveTab);
@@ -103,9 +107,17 @@ export function LegendPage() {
     reader.readAsText(file);
   };
 
+  const streamAvail = career ? getStreamAvailability(career, Object.keys(dbTeams)) : null;
+
   const tabs: Array<{ id: LegendTabId; label: string }> = career
     ? [
         { id: "week", label: "Mi Semana & Partido" },
+        {
+          id: "streaming",
+          label: streamAvail?.available
+            ? "Streaming & Contenido · EN VIVO"
+            : "Streaming & Contenido"
+        },
         {
           id: "profile",
           label: `Perfil & Inversiones${career.player.skillPoints > 0 ? ` (${career.player.skillPoints} SP)` : ""}`
@@ -124,6 +136,8 @@ export function LegendPage() {
     switch (activeTab) {
       case "week":
         return <WeekTab />;
+      case "streaming":
+        return career ? <LegendStreamerTab career={career} /> : null;
       case "profile":
         return <ProfileTab />;
       case "circuit":
@@ -140,7 +154,9 @@ export function LegendPage() {
   const p = career?.player;
   const ovr = p ? calcLegendOvr(p) : 0;
   const avgRating = p && p.careerMaps > 0 ? (p.careerRatingSum / p.careerMaps).toFixed(2) : "—";
-  const phaseMeta = career ? getPhaseMeta(career.phase) : null;
+  const phaseMeta = career
+    ? getPhaseMeta(career.phase, career.season, career.club.territory)
+    : null;
   const sub = p ? SUBREGIONS[p.subregionId] : null;
 
   return (
@@ -271,7 +287,8 @@ export function LegendPage() {
 
                   <div className="min-w-0 space-y-0.5">
                     <div className="font-mono text-[11px] text-ink-muted truncate">
-                      T{career.season} · {phaseMeta.label} · {career.club.name} ({career.club.tier})
+                      T{career.season} · {phaseMeta.label}
+                      {phaseMeta.venueLabel ? ` (${phaseMeta.venueLabel})` : ""} · {career.club.name} ({career.club.tier})
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <RoleIcon roleStr={p.role} className="h-4 w-4" />
@@ -326,7 +343,7 @@ export function LegendPage() {
                       className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-canvas px-3 py-2 font-mono text-xs font-medium text-ink hover:bg-elevated transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <FileJson className="h-3.5 w-3.5 text-ink-secondary" />
-                      <span>Guardar / JSON</span>
+                      <span>Guardar / Cargar</span>
                     </button>
                     <button
                       type="button"

@@ -698,7 +698,7 @@ export const RECESS_ACTIVITIES: Array<{
 
 export interface InvestmentConfig {
   key: LegendInvestmentKey;
-  category: "competitive" | "lifestyle";
+  category: "competitive" | "lifestyle" | "legacy";
   title: string;
   subtitle: string;
   costs: [number, number, number];
@@ -784,6 +784,95 @@ export const PERSONAL_INVESTMENTS: InvestmentConfig[] = [
     levelLabels: ["Auto Deportivo", "Chef Nutricional Privado", "Gimnasio & Spa Privado"],
     effectPerLevel: "+2 Hype y -2 Fatiga/paso, +1 CNF efectivo en partido y gran salto de imagen",
     immediateBonusText: "+6 Hype +5 Reputación +6 Moral al adquirir cada nivel"
+  },
+  // Inversiones de Legado & Imperio (Late-Game · $1.2M+)
+  {
+    key: "ownAcademy",
+    category: "legacy",
+    title: "Fundar tu Propia Academia VCT",
+    subtitle: "Centro de alto rendimiento para formar futuras promesas de tu región con tu nombre.",
+    costs: [350000, 750000, 1400000],
+    levelLabels: ["Campus Juvenil Regional", "Academia Internacional VCT", "Cantera Élite Mundial"],
+    effectPerLevel: "+$14,000/fase por traspasos de promesas, +2 Reputación y +2 Coach Trust por fase",
+    immediateBonusText: "+10 Reputación por nivel · +1 IGL y +1 UTI permanentes al alcanzar Nv.3"
+  },
+  {
+    key: "openClubStake",
+    category: "legacy",
+    title: "Invertir en un Equipo Open Circuit",
+    subtitle: "Adquiere participación accionaria en un proyecto independiente del circuito abierto.",
+    costs: [450000, 950000, 1800000],
+    levelLabels: ["Socio Minoritario Open", "Copropietario del Club", "Dueño Mayoritario de Franquicia"],
+    effectPerLevel: "+$22,000/fase en dividendos y reparto de premios, +3 Hype y +2 Moral por fase",
+    immediateBonusText: "+12 Hype y +8 Reputación al expandir tu participación en cada nivel"
+  },
+  {
+    key: "peripheralBrand",
+    category: "legacy",
+    title: "Marca Propia de Periféricos Pro",
+    subtitle: "Lanza tu línea oficial de ratones ligeros, mousepads y teclados ópticos de esports.",
+    costs: [300000, 700000, 1500000],
+    levelLabels: ["Línea Signature Pro", "Estudio de Hardware Esports", "Imperio Global de Periféricos"],
+    effectPerLevel: "+$18,000/fase en regalías y +22% ingresos y seguidores en Modo Streamer por nivel",
+    immediateBonusText: "+10 Hype por nivel · +1 AIM y +1 CNF permanentes al alcanzar Nv.3"
+  }
+];
+
+export interface LegendInjuryBlueprint {
+  id: string;
+  name: string;
+  severity: "LEVE" | "MODERADA" | "GRAVE";
+  minWeeks: number;
+  maxWeeks: number;
+  blocksRankedStream: boolean;
+  desc: string;
+}
+
+export const LEGEND_INJURIES_CATALOG: LegendInjuryBlueprint[] = [
+  {
+    id: "wrist_tendinitis",
+    name: "Tendinitis de Muñeca",
+    severity: "MODERADA",
+    minWeeks: 2,
+    maxWeeks: 3,
+    blocksRankedStream: true,
+    desc: "Inflamación en el tendón por exceso de flicks y bloques interminables. El fisio prohíbe jugar Ranked en directo, pero puedes hacer Watchparties y Q&A."
+  },
+  {
+    id: "cervical_burnout",
+    name: "Sobrecarga Cervical & Burnout",
+    severity: "LEVE",
+    minWeeks: 1,
+    maxWeeks: 2,
+    blocksRankedStream: false,
+    desc: "Tensión cervical severa por giras LAN sin pausa. Baja competitiva obligatoria; puedes emitir desde casa con carga ligera."
+  },
+  {
+    id: "carpal_tunnel",
+    name: "Síndrome del Túnel Carpiano Leve",
+    severity: "GRAVE",
+    minWeeks: 3,
+    maxWeeks: 4,
+    blocksRankedStream: true,
+    desc: "Hormigueo persistente en la mano del ratón tras reventar tu límite físico. Reposo competitivo total; canal abierto para Watchparties y comunidad."
+  },
+  {
+    id: "finger_strain",
+    name: "Distensión Tendinosa de Dedos",
+    severity: "LEVE",
+    minWeeks: 1,
+    maxWeeks: 2,
+    blocksRankedStream: true,
+    desc: "Sobrecarga aguda en los dedos de disparo tras sesiones extremas. Recuperación rápida lejos de partidos oficiales."
+  },
+  {
+    id: "ocular_migraine",
+    name: "Fatiga Visual & Migraña LAN",
+    severity: "MODERADA",
+    minWeeks: 2,
+    maxWeeks: 3,
+    blocksRankedStream: false,
+    desc: "Desgaste neurológico y ocular por sesiones interminables a 540Hz. Baja competitiva con agenda liviana de directos mientras descansas."
   }
 ];
 
@@ -1271,6 +1360,11 @@ export const LEGEND_ACHIEVEMENTS_CATALOG: Array<{
     id: "creator_tier1",
     title: "Estrella de Twitch & LAN",
     desc: "Supera 250k seguidores y firma un contrato paralelo de Creador Tier 1."
+  },
+  {
+    id: "empire_builder",
+    title: "Magnate de los Esports",
+    desc: "Realiza una inversión de legado (Academia VCT, Club Open o Marca de Periféricos)."
   }
 ];
 

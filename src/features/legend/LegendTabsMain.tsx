@@ -1,18 +1,22 @@
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  Building2,
   Crown,
   FastForward,
   Home,
   Play,
   Plus,
+  Radio,
   ShoppingBag,
   Sparkles,
   Tv,
   X
 } from "lucide-react";
 import { useState } from "react";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { AGENTS } from "../../core/index.ts";
@@ -62,6 +66,7 @@ export function WeekTab() {
   const setPreMatchFocus = useLegendStore((s) => s.setPreMatchFocus);
   const playNextMatch = useLegendStore((s) => s.playNextMatch);
   const executeRecessActivity = useLegendStore((s) => s.executeRecessActivity);
+  const advanceInjuryRecoveryWeek = useLegendStore((s) => s.advanceInjuryRecoveryWeek);
   const resolveDilemma = useLegendStore((s) => s.resolveDilemma);
   const startNextSeason = useLegendStore((s) => s.startNextSeason);
   const openSeasonRecap = useLegendStore((s) => s.openSeasonRecap);
@@ -69,7 +74,8 @@ export function WeekTab() {
 
   if (!career) return null;
   const { player, club, nextMatch, lastMatch, pendingDilemma } = career;
-  const phaseMeta = getPhaseMeta(career.phase);
+  const phaseMeta = getPhaseMeta(career.phase, career.season, club.territory);
+  const activeInjury = career.injury && career.injury.weeksRemaining > 0 ? career.injury : null;
   const userOvr = calcLegendOvr(player);
 
   const userSquadOvr = calcClubAvgOvr(
@@ -162,8 +168,75 @@ export function WeekTab() {
         </div>
       )}
 
-      {/* Main Focal Card: OFFSEASON | RECESS MODE | NEXT OFFICIAL MATCH */}
-      {career.phase === "OFFSEASON" ? (
+      {/* Main Focal Card: INJURY RECOVERY | OFFSEASON | RECESS MODE | NEXT OFFICIAL MATCH */}
+      {activeInjury ? (
+        <div className="rounded-lg border border-loss/50 bg-surface p-6 space-y-5">
+          <div className="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-loss">
+                <Activity className="h-4 w-4" />
+                <span>BAJA MÉDICA POR SOBRECARGA · SEVERIDAD {activeInjury.severity}</span>
+              </div>
+              <h2 className="font-display-vct text-3xl font-bold text-ink">
+                {activeInjury.name}
+              </h2>
+              <p className="text-sm text-ink-secondary max-w-2xl leading-relaxed">
+                {activeInjury.desc}
+              </p>
+            </div>
+            <div className="rounded-lg border border-loss/40 bg-loss/10 px-4 py-2.5 text-right font-mono tabular-nums shrink-0">
+              <div className="text-[10px] text-ink-muted uppercase">Tiempo de baja</div>
+              <div className="text-xl font-bold text-loss">
+                {activeInjury.weeksRemaining} / {activeInjury.totalWeeks} sem.
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-lg bg-canvas p-3.5 font-mono text-xs tabular-nums">
+            <div>
+              <div className="text-[10px] text-ink-muted">CAUSA CLÍNICA</div>
+              <div className="font-semibold text-ink mt-0.5">{activeInjury.cause}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-ink-muted">FATIGA ACTUAL</div>
+              <div className="font-semibold text-warn mt-0.5">{player.fatigue}/100</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-ink-muted">ACTIVIDAD PERMITIDA</div>
+              <div className="font-semibold text-win mt-0.5">
+                {activeInjury.blocksRankedStream
+                  ? "Watchparty & Chill Q&A en directo"
+                  : "Todos los streams habilitados"}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-ink-secondary max-w-xl">
+              Mientras cumples tu rehabilitación médica, {club.name} usará un suplente en sus series y
+              puedes mantener tu audiencia activa desde la pestaña de Streaming antes de avanzar la semana.
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveTab("streaming")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-win/50 bg-win/10 px-4 py-2.5 text-xs font-semibold text-win hover:bg-win/20 transition-colors cursor-pointer"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>Abrir Modo Streamer (EN VIVO)</span>
+              </button>
+              <button
+                type="button"
+                onClick={advanceInjuryRecoveryWeek}
+                className="inline-flex items-center gap-2 rounded-lg bg-vct px-5 py-2.5 text-xs font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer"
+              >
+                <span>Avanzar Semana de Recuperación</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : career.phase === "OFFSEASON" ? (
         <div className="rounded-lg border border-line bg-surface p-6 space-y-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-4">
             <div className="space-y-1">
@@ -284,7 +357,8 @@ export function WeekTab() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3.5">
               <div className="space-y-0.5">
                 <div className="font-mono text-xs text-vct font-semibold">
-                  {phaseMeta.label} {career.season} · {nextMatch.stageLabel} · BO{nextMatch.format}
+                  {phaseMeta.label} {career.season}
+                  {phaseMeta.venueLabel ? ` · ${phaseMeta.venueLabel}` : ""} · {nextMatch.stageLabel} · BO{nextMatch.format}
                 </div>
                 <div className="text-xs text-ink-secondary">{nextMatch.stakesLabel}</div>
               </div>
@@ -368,13 +442,14 @@ export function WeekTab() {
                       key={ag}
                       type="button"
                       onClick={() => setPreMatchAgent(ag)}
-                      className={`rounded-md border px-2.5 py-1.5 font-mono text-xs transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-xs transition-colors cursor-pointer ${
                         career.preMatchAgent === ag
                           ? "border-vct bg-vct/10 text-ink font-semibold"
                           : "border-line bg-canvas text-ink-secondary hover:text-ink"
                       }`}
                     >
-                      {ag}
+                      <AgentIcon agent={ag} size={16} />
+                      <span>{ag}</span>
                     </button>
                   ))}
                 </div>
@@ -482,6 +557,11 @@ export function WeekTab() {
                     style={{ width: `${player.fatigue}%` }}
                   />
                 </div>
+                {player.fatigue >= 82 && !activeInjury && (
+                  <div className="mt-1 text-[10.5px] text-loss">
+                    Alerta física: al llegar a 100 de fatiga sufrirás una lesión por sobrecarga.
+                  </div>
+                )}
               </div>
 
               <div>
@@ -525,7 +605,10 @@ export function WeekTab() {
               <div className="grid grid-cols-4 gap-2 rounded-md bg-canvas p-3 font-mono text-xs tabular-nums">
                 <div>
                   <div className="text-[10px] text-ink-muted">Agente</div>
-                  <div className="font-semibold text-ink">{lastMatch.userAgent}</div>
+                  <div className="inline-flex items-center gap-1.5 font-semibold text-ink mt-0.5">
+                    <AgentIcon agent={lastMatch.userAgent} size={16} />
+                    <span>{lastMatch.userAgent}</span>
+                  </div>
                 </div>
                 <div>
                   <div className="text-[10px] text-ink-muted">Rating 2.0</div>
@@ -798,18 +881,31 @@ export function ProfileTab() {
               </span>
             </div>
 
-            <div className="text-xs space-y-1">
+            <div className="text-xs space-y-1.5">
               <div className="text-ink-muted">Pool de confort ({player._agentPool.length}):</div>
-              <div className="font-mono text-ink">
-                {player._agentPool.join(" · ")}
+              <div className="flex flex-wrap gap-1.5">
+                {player._agentPool.map((ag) => (
+                  <span
+                    key={ag}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[11px] text-ink"
+                  >
+                    <AgentIcon agent={ag} size={16} />
+                    <span>{ag}</span>
+                  </span>
+                ))}
               </div>
             </div>
 
             {player.learning ? (
               <div className="rounded-md bg-canvas p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-ink">
-                    Estudiando {player.learning.type === "agent" ? "Agente" : "Rol"}:{" "}
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                    <span>
+                      Estudiando {player.learning.type === "agent" ? "Agente" : "Rol"}:
+                    </span>
+                    {player.learning.type === "agent" && (
+                      <AgentIcon agent={player.learning.target} size={16} />
+                    )}
                     <span className="text-cyan-tac">{player.learning.target}</span>
                   </span>
                   <button
@@ -1041,6 +1137,85 @@ export function ProfileTab() {
                     >
                       <span className="truncate mr-2">
                         Comprar: {inv.levelLabels[curLvl]}
+                      </span>
+                      <span className={canBuy ? "text-win shrink-0" : "text-ink-muted shrink-0"}>
+                        {fmtMoney(nextCost)}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Category 3: Late-Game Legacy & Empire Investments */}
+        <div className="space-y-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-vct">
+              <Building2 className="h-3.5 w-3.5" />
+              <span>Inversiones de Legado & Imperio (Late-Game)</span>
+            </div>
+            <span className="font-mono text-[11px] text-ink-muted">
+              Proyectos de alto patrimonio: generan dividendos cada serie y potencian tu marca global
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {PERSONAL_INVESTMENTS.filter((i) => i.category === "legacy").map((inv) => {
+              const curLvl = player.investments[inv.key] || 0;
+              const isMax = curLvl >= 3;
+              const nextCost = isMax ? 0 : inv.costs[curLvl];
+              const canBuy = !isMax && player.balance >= nextCost;
+
+              return (
+                <div
+                  key={inv.key}
+                  className="flex flex-col justify-between gap-3 rounded-lg border border-vct/40 bg-canvas p-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between font-mono text-[11px]">
+                      <span className="text-ink-muted">Nivel {curLvl}/3</span>
+                      <span className="text-vct font-semibold">
+                        {curLvl > 0 ? inv.levelLabels[curLvl - 1] : "Sin fundar"}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-ink">{inv.title}</div>
+                    <p className="text-xs text-ink-secondary leading-relaxed">{inv.subtitle}</p>
+                    <div className="grid grid-cols-3 gap-1 pt-1">
+                      {[1, 2, 3].map((step) => (
+                        <div
+                          key={step}
+                          className={`h-1.5 rounded-full ${
+                            curLvl >= step ? "bg-vct" : "bg-surface"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="font-mono text-[11px] text-ink-muted leading-snug">
+                      {inv.effectPerLevel}
+                    </p>
+                    {inv.immediateBonusText && (
+                      <p className="font-mono text-[10.5px] font-semibold text-win">
+                        {inv.immediateBonusText}
+                      </p>
+                    )}
+                  </div>
+
+                  {isMax ? (
+                    <div className="flex items-center justify-center gap-1.5 rounded-md bg-win/10 py-2 font-mono text-xs font-semibold text-win">
+                      <Crown className="h-3.5 w-3.5" />
+                      <span>Imperio Consolidado</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canBuy}
+                      onClick={() => buyInvestment(inv.key)}
+                      className="flex w-full items-center justify-between rounded-md border border-line-strong bg-surface px-3 py-2 font-mono text-xs font-semibold text-ink hover:border-vct hover:bg-elevated disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate mr-2">
+                        Fundar Nv.{curLvl + 1}: {inv.levelLabels[curLvl]}
                       </span>
                       <span className={canBuy ? "text-win shrink-0" : "text-ink-muted shrink-0"}>
                         {fmtMoney(nextCost)}

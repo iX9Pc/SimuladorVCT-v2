@@ -73,7 +73,10 @@ export type LegendInvestmentKey =
   | "mediaAdvisor"
   | "brandAgent"
   | "residence"
-  | "lifestyle";
+  | "lifestyle"
+  | "ownAcademy"
+  | "openClubStake"
+  | "peripheralBrand";
 
 export type ScoutingOriginId = "viral_radiant" | "t2_scrims" | "igl_vods";
 
@@ -145,6 +148,20 @@ export interface LegendInvestments {
   brandAgent: number; // 0..3
   residence: number; // 0..3
   lifestyle: number; // 0..3
+  ownAcademy: number; // 0..3 (late-game legacy)
+  openClubStake: number; // 0..3 (late-game legacy)
+  peripheralBrand: number; // 0..3 (late-game legacy)
+}
+
+export interface LegendInjuryState {
+  id: string;
+  name: string;
+  severity: "LEVE" | "MODERADA" | "GRAVE";
+  weeksRemaining: number;
+  totalWeeks: number;
+  blocksRankedStream: boolean;
+  cause: string;
+  desc: string;
 }
 
 export interface LegendPlayerState {
@@ -287,7 +304,7 @@ export interface LegendDecisionOutcome {
   hypeDelta?: number;
 }
 
-export type LegendMvpInterviewTone = "HUMILDE" | "CONFIADO" | "TÁCTICO" | "FANS" | "PR_ELITE";
+export type LegendMvpInterviewTone = "HUMILDE" | "CONFIADO" | "TÁCTICO" | "FANS" | "PR_ELITE" | "POLEMICO";
 
 export interface LegendMvpInterviewOption {
   id: string;
@@ -295,8 +312,11 @@ export interface LegendMvpInterviewOption {
   label: string;
   quote: string;
   advisorHint?: string;
+  riskWarning?: string;
   isRecommended?: boolean;
   isPrElite?: boolean;
+  isRiskyTrap?: boolean;
+  fineAmount?: number;
   moraleDelta: number;
   hypeDelta: number;
   reputationDelta: number;
@@ -585,6 +605,7 @@ export interface LegendCareerState {
   news: LegendNewsItem[];
   financeLog: LegendFinanceEntry[];
   streaming?: LegendStreamingState;
+  injury?: LegendInjuryState | null;
   retired: boolean;
   lastSavedAt: string;
 }

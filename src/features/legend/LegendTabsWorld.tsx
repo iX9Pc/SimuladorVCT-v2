@@ -10,6 +10,11 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import {
+  formatRegionalVenueTag,
+  getRegionalVenue,
+  getSeasonVenues
+} from "../../core/index.ts";
 import type { Region } from "../../core/index.ts";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
@@ -25,7 +30,8 @@ import {
   calcClubAvgOvr,
   calcLegendOvr,
   checkResidencyCompliance,
-  fmtMoney
+  fmtMoney,
+  getPhaseMeta
 } from "./legendHelpers.ts";
 import { normalizeLegendNewsItem } from "./legendNewsEngine.ts";
 import type { LegendNewsCategory, LegendPhaseOutcome } from "./types.ts";
@@ -53,8 +59,74 @@ export function CircuitTab() {
   const career = useLegendStore((s) => s.career);
   if (!career) return null;
 
+  const seasonVenues = getSeasonVenues(career.season);
+  const regionalVenue = getRegionalVenue(career.club.territory);
+
   return (
     <div className="space-y-6">
+      {/* Dynamic Global Tournament Venues Tour */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
+          <div className="flex items-center gap-2">
+            <MapPin className="h-4 w-4 text-vct" />
+            <h2 className="font-display-vct text-xl font-bold text-ink">
+              Gira Global de Sedes · Temporada {career.season}
+            </h2>
+          </div>
+          <span className="font-mono text-[11px] text-ink-muted">
+            Rotación continental anual (sin repetir ciudad en 3 temporadas)
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-line bg-canvas p-3 space-y-0.5">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+              Estudio Regional ({TERRITORY_LABELS[career.club.territory]})
+            </div>
+            <div className="text-sm font-bold text-ink">{regionalVenue.city}</div>
+            <div className="font-mono text-[11px] text-ink-secondary truncate">
+              {formatRegionalVenueTag(career.club.territory)}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-line bg-canvas p-3 space-y-0.5">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-tac">
+              Masters 1 · {TERRITORY_LABELS[seasonVenues.masters1.region]}
+            </div>
+            <div className="text-sm font-bold text-ink">
+              Masters {seasonVenues.masters1.city}
+            </div>
+            <div className="font-mono text-[11px] text-ink-secondary truncate">
+              {seasonVenues.masters1.arena} ({seasonVenues.masters1.country})
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-line bg-canvas p-3 space-y-0.5">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-tac">
+              Masters 2 · {TERRITORY_LABELS[seasonVenues.masters2.region]}
+            </div>
+            <div className="text-sm font-bold text-ink">
+              Masters {seasonVenues.masters2.city}
+            </div>
+            <div className="font-mono text-[11px] text-ink-secondary truncate">
+              {seasonVenues.masters2.arena} ({seasonVenues.masters2.country})
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-warn/45 bg-warn/[0.06] p-3 space-y-0.5">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-warn">
+              Champions · {TERRITORY_LABELS[seasonVenues.champions.region]}
+            </div>
+            <div className="text-sm font-bold text-ink">
+              Champions {seasonVenues.champions.city}
+            </div>
+            <div className="font-mono text-[11px] text-ink-secondary truncate">
+              {seasonVenues.champions.arena} ({seasonVenues.champions.country})
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* 12-Phase VCT 2027 Season Ladder */}
       <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between border-b border-line pb-3">
@@ -74,6 +146,7 @@ export function CircuitTab() {
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {VCT_2027_PHASES.map((ph, idx) => {
+            const dynMeta = getPhaseMeta(ph.id, career.season, career.club.territory);
             const out = career.phaseLog[ph.id] || {
               phase: ph.id,
               status: "PENDING",
@@ -96,7 +169,12 @@ export function CircuitTab() {
                   </span>
                   <span className={st.cls}>{st.label}</span>
                 </div>
-                <div className="text-sm font-semibold text-ink">{ph.label}</div>
+                <div className="text-sm font-semibold text-ink">{dynMeta.label}</div>
+                {dynMeta.venueLabel && (
+                  <div className="font-mono text-[10.5px] text-cyan-tac truncate">
+                    {dynMeta.venueLabel}
+                  </div>
+                )}
                 <p className="text-xs text-ink-secondary leading-snug">{out.note || ph.desc}</p>
               </div>
             );

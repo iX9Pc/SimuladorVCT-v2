@@ -1,5 +1,6 @@
 import { ArrowRight, Check, FileJson, ShieldCheck, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import type { Region, RoleName } from "../../core/index.ts";
@@ -155,7 +156,7 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
             className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-elevated transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5 text-ink-secondary" />
-            <span>Importar JSON</span>
+            <span>Cargar Partida</span>
           </button>
         </div>
       </div>
@@ -453,9 +454,17 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
 
             {/* Starting Comfort Agents */}
             <div className="border-t border-line pt-3.5 text-xs">
-              <div className="text-ink-muted mb-1">Pool inicial de agentes (confort):</div>
-              <div className="font-mono text-ink-secondary">
-                {preview.agentPool.join(" · ")}
+              <div className="text-ink-muted mb-1.5">Pool inicial de agentes (confort):</div>
+              <div className="flex flex-wrap gap-1.5">
+                {preview.agentPool.map((ag) => (
+                  <span
+                    key={ag}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2 py-1 font-mono text-[11px] text-ink-secondary"
+                  >
+                    <AgentIcon agent={ag} size={18} />
+                    <span>{ag}</span>
+                  </span>
+                ))}
               </div>
             </div>
 

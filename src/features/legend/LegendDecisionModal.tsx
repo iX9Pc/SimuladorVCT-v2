@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Award,
   Copy,
   Crown,
@@ -13,6 +14,7 @@ import {
   Zap
 } from "lucide-react";
 import { useState } from "react";
+import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
@@ -122,10 +124,10 @@ export function LegendSaveModal({
     try {
       await navigator.clipboard.writeText(raw);
       setCopied(true);
-      notify("JSON de Modo Leyenda copiado al portapapeles.", "success");
+      notify("Respaldo de partida copiado al portapapeles.", "success");
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      notify("No se pudo copiar automáticamente; usa Descargar JSON.", "warn");
+      notify("No se pudo copiar automáticamente; usa Guardar Partida.", "warn");
     }
   };
 
@@ -152,10 +154,10 @@ export function LegendSaveModal({
         <div className="flex items-center justify-between border-b border-line pb-3">
           <div>
             <h3 className="font-display-vct text-xl font-bold text-ink">
-              Guardar / Importar Carrera Leyenda
+              Guardar / Cargar Partida
             </h3>
             <p className="text-xs text-ink-muted">
-              Tu partida se guarda automáticamente en el navegador y puedes respaldarla en JSON.
+              Tu progreso se guarda automáticamente en el navegador y puedes respaldarlo o cargar otro archivo.
             </p>
           </div>
           <button
@@ -175,7 +177,7 @@ export function LegendSaveModal({
             className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-vct px-3 py-2 text-xs font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Descargar JSON</span>
+            <span>Guardar Partida</span>
           </button>
           <button
             type="button"
@@ -183,7 +185,7 @@ export function LegendSaveModal({
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 py-2 text-xs font-medium text-ink hover:bg-elevated transition-colors cursor-pointer"
           >
             <Copy className="h-3.5 w-3.5" />
-            <span>{copied ? "Copiado" : "Copiar JSON"}</span>
+            <span>{copied ? "Copiado" : "Copiar Respaldo"}</span>
           </button>
           <button
             type="button"
@@ -194,13 +196,13 @@ export function LegendSaveModal({
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3 py-2 text-xs font-medium text-ink hover:bg-elevated transition-colors cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5" />
-            <span>Cargar Archivo</span>
+            <span>Cargar Partida</span>
           </button>
         </div>
 
         <div className="space-y-2 border-t border-line pt-3">
           <label className="block text-xs font-medium text-ink-secondary">
-            O pega aquí un JSON guardado de Modo Leyenda:
+            O pega aquí el código de una partida guardada:
           </label>
           <textarea
             rows={4}
@@ -215,7 +217,7 @@ export function LegendSaveModal({
             onClick={handlePasteImport}
             className="rounded-lg border border-line-strong bg-elevated px-3.5 py-2 text-xs font-semibold text-ink hover:border-vct disabled:opacity-40 cursor-pointer"
           >
-            Importar desde texto
+            Cargar desde texto
           </button>
         </div>
       </div>
@@ -257,7 +259,7 @@ export function LegendRetiredScreen() {
             className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-3.5 py-2 text-xs font-medium text-ink hover:bg-elevated cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Exportar Legado</span>
+            <span>Guardar Legado</span>
           </button>
           <button
             type="button"
@@ -360,6 +362,8 @@ function toneMeta(tone: LegendMvpInterviewTone): { label: string; cls: string } 
       return { label: "ANALÍTICO · TÁCTICO", cls: "text-cyan-tac" };
     case "FANS":
       return { label: "AFICIÓN · CARISMA", cls: "text-warn" };
+    case "POLEMICO":
+      return { label: "POLÉMICO · RIESGO PR", cls: "text-loss" };
     case "PR_ELITE":
       return { label: "PR ÉLITE · ASESOR MEDIA", cls: "text-warn" };
   }
@@ -424,7 +428,10 @@ export function LegendMvpInterviewModal({
             </div>
             <div>
               <div className="text-[10px] text-ink-muted">AGENTE</div>
-              <div className="font-semibold text-ink">{prompt.userAgent}</div>
+              <div className="inline-flex items-center gap-1.5 font-semibold text-ink mt-0.5">
+                <AgentIcon agent={prompt.userAgent} size={18} />
+                <span>{prompt.userAgent}</span>
+              </div>
             </div>
             <div>
               <div className="text-[10px] text-ink-muted">RATING 2.0</div>
@@ -476,6 +483,7 @@ export function LegendMvpInterviewModal({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {prompt.options.map((opt) => {
               const tm = toneMeta(opt.tone);
+              const showRiskAlert = Boolean(hasAdvisor && opt.isRiskyTrap);
               return (
                 <button
                   key={opt.id}
@@ -484,9 +492,11 @@ export function LegendMvpInterviewModal({
                   className={`flex flex-col justify-between gap-2.5 rounded-lg border p-4 text-left transition-colors cursor-pointer ${
                     opt.isPrElite
                       ? "md:col-span-2 border-warn/60 bg-warn/10 hover:bg-warn/15"
-                      : opt.isRecommended && hasAdvisor
-                        ? "border-cyan-tac/60 bg-canvas hover:bg-elevated"
-                        : "border-line-strong bg-canvas hover:border-vct hover:bg-elevated"
+                      : showRiskAlert
+                        ? "border-loss/50 bg-loss/[0.06] hover:bg-loss/10"
+                        : opt.isRecommended && hasAdvisor
+                          ? "border-cyan-tac/60 bg-canvas hover:bg-elevated"
+                          : "border-line-strong bg-canvas hover:border-vct hover:bg-elevated"
                   }`}
                 >
                   <div className="space-y-1.5">
@@ -496,6 +506,11 @@ export function LegendMvpInterviewModal({
                         <span className="inline-flex items-center gap-1 font-bold text-warn">
                           <Sparkles className="h-3 w-3" />
                           <span>DESBLOQUEADO PR</span>
+                        </span>
+                      ) : showRiskAlert ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-loss">
+                          <AlertTriangle className="h-3 w-3" />
+                          <span>RIESGO PR</span>
                         </span>
                       ) : opt.isRecommended && hasAdvisor ? (
                         <span className="font-bold text-cyan-tac">RECOMENDADO POR ASESOR</span>
@@ -507,11 +522,15 @@ export function LegendMvpInterviewModal({
                     </p>
                   </div>
 
-                  {hasAdvisor && opt.advisorHint && (
+                  {showRiskAlert && opt.riskWarning ? (
+                    <div className="border-t border-loss/25 pt-2 font-mono text-[11px] text-loss">
+                      {opt.riskWarning}
+                    </div>
+                  ) : hasAdvisor && opt.advisorHint ? (
                     <div className="border-t border-line pt-2 font-mono text-[11px] text-cyan-tac">
                       {opt.advisorHint}
                     </div>
-                  )}
+                  ) : null}
                 </button>
               );
             })}
@@ -619,6 +638,11 @@ export function LegendSeasonRecapModal({
                     {c.isUserClub && <span className="font-bold text-warn">TU CLUB ★</span>}
                   </div>
                   <div className="text-xs font-medium text-ink-secondary">{c.title}</div>
+                  {c.venueLabel && (
+                    <div className="font-mono text-[10px] text-ink-muted truncate">
+                      {c.venueLabel}
+                    </div>
+                  )}
                   <div className="flex items-center gap-2.5 pt-1">
                     <TeamLogo teamName={c.winnerClub} className="h-8 w-8" />
                     <div className="min-w-0">
@@ -652,6 +676,11 @@ export function LegendSeasonRecapModal({
                     <div className="text-xs font-bold text-ink truncate">
                       {c.winnerClub} {c.isUserClub ? "★" : ""}
                     </div>
+                    {c.venueLabel && (
+                      <div className="font-mono text-[9.5px] text-ink-muted truncate">
+                        {c.venueLabel}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

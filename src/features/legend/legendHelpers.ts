@@ -94,7 +94,7 @@ export function getPhaseMeta(
       ...base,
       label: `VCT Masters ${v.city}`,
       desc: `Primer gran LAN internacional en ${v.arena} (${v.city}, ${v.country}). $200,000 garantizados para equipos Open.`,
-      venueLabel: formatTournamentVenueBanner("MASTERS", v)
+      venueLabel: formatTournamentVenueBanner("MASTERS_1", season)
     };
   }
   if (phase === "MASTERS_2") {
@@ -103,7 +103,7 @@ export function getPhaseMeta(
       ...base,
       label: `VCT Masters ${v.city}`,
       desc: `Segundo Masters internacional en ${v.arena} (${v.city}, ${v.country}) con puntos decisivos hacia Champions.`,
-      venueLabel: formatTournamentVenueBanner("MASTERS", v)
+      venueLabel: formatTournamentVenueBanner("MASTERS_2", season)
     };
   }
   if (phase === "CHAMPIONS") {
@@ -112,31 +112,31 @@ export function getPhaseMeta(
       ...base,
       label: `VALORANT Champions ${v.city}`,
       desc: `Campeonato Mundial ${season} en ${v.arena} (${v.city}, ${v.country}). $400,000 garantizados para equipos Open.`,
-      venueLabel: formatTournamentVenueBanner("CHAMPIONS", v)
+      venueLabel: formatTournamentVenueBanner("CHAMPIONS", season)
     };
   }
-  if (phase === "KICKOFF" && regStudio) {
+  if (phase === "KICKOFF" && regStudio && territory) {
     return {
       ...base,
       desc: `12 equipos en ${regStudio.arena} (${regStudio.city}). Top 3 a Masters ${venues.masters1.city}; el resto cae a Play-Ins.`,
-      venueLabel: formatRegionalVenueTag(regStudio)
+      venueLabel: formatRegionalVenueTag(territory)
     };
   }
-  if (phase === "CUP_1" && regStudio) {
+  if (phase === "CUP_1" && regStudio && territory) {
     return {
       ...base,
       desc: `Torneo LAN regional en ${regStudio.arena} (${regStudio.city}). Top 3 clasifica a Masters ${venues.masters2.city}.`,
-      venueLabel: formatRegionalVenueTag(regStudio)
+      venueLabel: formatRegionalVenueTag(territory)
     };
   }
-  if (phase === "CUP_2" && regStudio) {
+  if (phase === "CUP_2" && regStudio && territory) {
     return {
       ...base,
       desc: `Torneo final regional en ${regStudio.arena} (${regStudio.city}): Top 2 + líderes de CP clasifican a Champions ${venues.champions.city}.`,
-      venueLabel: formatRegionalVenueTag(regStudio)
+      venueLabel: formatRegionalVenueTag(territory)
     };
   }
-  return { ...base, venueLabel: regStudio ? formatRegionalVenueTag(regStudio) : undefined };
+  return { ...base, venueLabel: territory ? formatRegionalVenueTag(territory) : undefined };
 }
 
 export function buildPlayerRoleString(role: RoleName, secondary: RoleName | "IGL" | null): string {
@@ -1257,9 +1257,11 @@ export function generateLegendOffers(
 }
 
 export function createInitialPhaseLog(
-  startingTier: LegendClubTier
+  startingTier: LegendClubTier,
+  season = 2027
 ): Record<LegendPhaseId, LegendPhaseOutcome> {
   const isPartnerOrVisitor = startingTier === "PARTNER" || startingTier === "VISITOR_CN";
+  const venues = getSeasonVenues(season);
   return {
     OQ1: {
       phase: "OQ1",
@@ -1281,21 +1283,21 @@ export function createInitialPhaseLog(
       status: isPartnerOrVisitor ? "ACTIVE" : "PENDING",
       note: isPartnerOrVisitor ? "Invitado directo a Kickoff LAN" : "Requiere clasificar vía OQ"
     },
-    MASTERS_1: { phase: "MASTERS_1", status: "PENDING", note: "Top 3 Kickoff clasifica a Seúl" },
+    MASTERS_1: { phase: "MASTERS_1", status: "PENDING", note: `Top 3 Kickoff clasifica a ${venues.masters1.city}` },
     PLAYINS_C1: {
       phase: "PLAYINS_C1",
       status: "PENDING",
       note: "Partners sin Masters + ganadores Open"
     },
-    CUP_1: { phase: "CUP_1", status: "PENDING", note: "Torneo LAN Regional · Top 3 a Valencia" },
-    MASTERS_2: { phase: "MASTERS_2", status: "PENDING", note: "Top 3 Cup 1 clasifica a Valencia" },
+    CUP_1: { phase: "CUP_1", status: "PENDING", note: `Torneo LAN Regional · Top 3 a ${venues.masters2.city}` },
+    MASTERS_2: { phase: "MASTERS_2", status: "PENDING", note: `Top 3 Cup 1 clasifica a ${venues.masters2.city}` },
     PLAYINS_C2: {
       phase: "PLAYINS_C2",
       status: "PENDING",
       note: "Partners sin Masters 2 + retadores Open"
     },
-    CUP_2: { phase: "CUP_2", status: "PENDING", note: "Top 2 + Championship Points a Champions" },
-    CHAMPIONS: { phase: "CHAMPIONS", status: "PENDING", note: "Mundial VCT 2027 en Austin" },
+    CUP_2: { phase: "CUP_2", status: "PENDING", note: `Top 2 + Championship Points a ${venues.champions.city}` },
+    CHAMPIONS: { phase: "CHAMPIONS", status: "PENDING", note: `Mundial VCT ${season} en ${venues.champions.city}` },
     OFFSEASON: { phase: "OFFSEASON", status: "PENDING", note: "Cierre de año y Roster Mania" }
   };
 }
@@ -1341,6 +1343,14 @@ export function evaluateLegendAchievements(career: LegendCareerState): string[] 
   if ((career.mvpInterviewsCompleted || 0) >= 3) add("media_darling");
   if ((career.seasonRecaps || []).some((r) => r.userWonAwards.length > 0)) {
     add("season_mvp_award");
+  }
+  if (career.streaming?.creatorBrand) add("creator_tier1");
+  if (
+    (career.player.investments.ownAcademy || 0) >= 1 ||
+    (career.player.investments.openClubStake || 0) >= 1 ||
+    (career.player.investments.peripheralBrand || 0) >= 1
+  ) {
+    add("empire_builder");
   }
 
   career.achievements = Array.from(unlocked);
