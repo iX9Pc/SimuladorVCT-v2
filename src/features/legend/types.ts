@@ -46,7 +46,15 @@ export type LegendPhaseId =
   | "CHAMPIONS"
   | "OFFSEASON";
 
-export type LegendTabId = "week" | "streaming" | "profile" | "circuit" | "offers" | "news" | "legacy";
+export type LegendTabId =
+  | "week"
+  | "streaming"
+  | "instaval"
+  | "profile"
+  | "circuit"
+  | "offers"
+  | "news"
+  | "legacy";
 
 export type LegendStreamActivityId = "watchparty" | "ranked_grind" | "chill_qa";
 
@@ -187,6 +195,11 @@ export interface LegendPlayerState {
   conf: number;
   cons: number;
   pot: number;
+  potEstMin?: number;
+  potEstMax?: number;
+  potRevealed?: boolean;
+  potScoutTag?: string;
+  potOffsetSeed?: number;
   deltas: Record<LegendStatKey, number>;
 
   // Progression & status
@@ -198,12 +211,13 @@ export interface LegendPlayerState {
   hype: number; // 0..100
   reputation: number; // 0..100
 
-  // Economy
+  // Economy & Contract
   balance: number;
   careerEarnings: number;
   annualSalary: number;
   contractType: LegendContractType;
   contractSeasonsLeft: number;
+  contractEndSeason?: number;
   rosterRole: LegendRosterRole;
   investments: LegendInvestments;
 
@@ -553,8 +567,88 @@ export interface LegendStreamingState {
   history: LegendStreamLogEntry[];
 }
 
+export type LegendContractStatusLabel = "Seguro" | "Estable" | "En riesgo";
+
+export interface LegendRenewalOffer {
+  clubName: string;
+  clubCode: string;
+  clubColor: string;
+  tier: LegendClubTier;
+  proposedSalary: number;
+  previousSalary: number;
+  proposedSeasons: number;
+  contractType: LegendContractType;
+  rosterRole: LegendRosterRole;
+  rtScore: number;
+  note: string;
+}
+
+export type InstaValPostKind = "match" | "stream" | "lifestyle" | "contract" | "travel";
+
+export type InstaValReplyTone = "HUMILDE" | "GRACIOSO" | "PICANTE";
+
+export interface InstaValAuthorRef {
+  handle: string;
+  displayName: string;
+  roleBadge: string;
+  clubName?: string;
+  clubColor?: string;
+  isUser: boolean;
+  isRealPro: boolean;
+}
+
+export interface InstaValPostContext {
+  season: number;
+  phaseLabel: string;
+  weekKey: string;
+  opponentName?: string;
+  clubName?: string;
+  clubColor?: string;
+  agentName?: string;
+  city?: string;
+  arena?: string;
+  scoreStr?: string;
+  rating?: number;
+  acs?: number;
+  kdStr?: string;
+  won?: boolean;
+  isMvp?: boolean;
+  streamedRecently?: boolean;
+  viewers?: number;
+  hype?: number;
+  salary?: number;
+  contractSeasons?: number;
+  customTag?: string;
+}
+
+export interface InstaValPost {
+  id: string;
+  kind: InstaValPostKind;
+  authorRef: InstaValAuthorRef;
+  templateId: string;
+  seed: number;
+  ctx: InstaValPostContext;
+  baseLikes: number;
+}
+
+export interface InstaValWeeklyActions {
+  weekKey: string;
+  likesRewarded: number;
+  repliesRewarded: number;
+  postsGeneratedThisWeek: number;
+  recentTones: InstaValReplyTone[];
+}
+
+export interface InstaValState {
+  posts: InstaValPost[];
+  likedIds: string[];
+  repliedIds: Record<string, InstaValReplyTone>;
+  weeklyActions: InstaValWeeklyActions;
+}
+
 export interface LegendCareerState {
   version: number;
+  saveVersion?: number;
   season: number;
   stepInSeason: number;
   phase: LegendPhaseId;
@@ -594,6 +688,17 @@ export interface LegendCareerState {
   offers: LegendContractOffer[];
   tryoutCooldownSteps: number;
 
+  // Expiring contracts & Free Agency
+  isFreeAgent?: boolean;
+  freeAgentReason?: string;
+  pendingRenewalOffer?: LegendRenewalOffer | null;
+  offseasonTryoutsLeft?: number;
+  contractRatingScore?: number;
+  contractStatusLabel?: LegendContractStatusLabel;
+  contractNote?: string;
+  seasonSeriesWins?: number;
+  seasonSeriesLosses?: number;
+
   // Tracking & Legacy
   phaseLog: Record<LegendPhaseId, LegendPhaseOutcome>;
   cpTable: LegendCircuitLeaderboardRow[];
@@ -605,6 +710,7 @@ export interface LegendCareerState {
   news: LegendNewsItem[];
   financeLog: LegendFinanceEntry[];
   streaming?: LegendStreamingState;
+  instaVal?: InstaValState;
   injury?: LegendInjuryState | null;
   retired: boolean;
   lastSavedAt: string;

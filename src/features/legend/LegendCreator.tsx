@@ -15,6 +15,7 @@ import {
   TERRITORY_LABELS
 } from "./constants.ts";
 import { checkResidencyCompliance, computeInitialLegendStats } from "./legendHelpers.ts";
+import { computeInitialPotRange } from "./legendPot.ts";
 import type { LegendClubTier, ScoutingOriginId } from "./types.ts";
 
 interface LegendCreatorProps {
@@ -54,6 +55,19 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
   const preview = useMemo(
     () => computeInitialLegendStats(role, country.subregionId, age),
     [role, country.subregionId, age]
+  );
+
+  const potPreview = useMemo(
+    () =>
+      computeInitialPotRange({
+        potTrue: preview.pot,
+        ovr: preview.ovr,
+        age,
+        seasonsPlayed: 0,
+        privateCoachLevel: 0,
+        seedKey: `${username.trim() || "Leyenda"}|${country.code}|${preview.pot}`
+      }),
+    [preview.pot, preview.ovr, age, username, country.code]
   );
 
   const filteredClubs = useMemo(() => {
@@ -384,8 +398,10 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
                   <div className="text-2xl font-bold text-ink">{preview.ovr}</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-ink-muted">POT</div>
-                  <div className="text-2xl font-bold text-warn">{preview.pot}</div>
+                  <div className="text-[10px] text-ink-muted">POT (EST.)</div>
+                  <div className="text-2xl font-bold text-cyan-tac">
+                    {potPreview.potEstMin}–{potPreview.potEstMax}?
+                  </div>
                 </div>
               </div>
             </div>
@@ -612,7 +628,10 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
                 <div className="flex justify-between">
                   <span className="text-ink-muted">Valoración inicial</span>
                   <span className="font-mono tabular-nums font-semibold text-ink">
-                    OVR {preview.ovr} / POT {preview.pot}
+                    OVR {preview.ovr} / POT{" "}
+                    <span className="text-cyan-tac">
+                      {potPreview.potEstMin}–{potPreview.potEstMax}?
+                    </span>
                   </span>
                 </div>
                 <div className="flex justify-between">

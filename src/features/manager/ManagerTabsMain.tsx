@@ -6,13 +6,17 @@ import {
   calcCoachOvr,
   draftTeamComp,
   getCoachTier,
-  getSeasonVenues
+  getSeasonVenues,
+  resolveClubAccent,
+  resolveHeroOpponentAccent
 } from "../../core/index.ts";
 import type { CoreRole, MapName, RoleName } from "../../core/index.ts";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
+import { Meter } from "../../components/Meter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
+import { useUiStore } from "../../stores/useUiStore.ts";
 import {
   COACH_COURSES,
   LEARNABLE_ROLES,
@@ -58,6 +62,7 @@ export function HubTab() {
   const openSellNeg = useManagerStore((s) => s.openSellNeg);
   const openLastBoxscore = useManagerStore((s) => s.openLastBoxscore);
   const resolveDilemma = useManagerStore((s) => s.resolveDilemma);
+  const theme = useUiStore((s) => s.theme);
 
   if (!M) return null;
 
@@ -68,12 +73,24 @@ export function HubTab() {
   );
   const injured = club.players.filter((p) => p.injuredWeeks > 0);
   const healthyStarters = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0));
+  const starters = club.players.filter((p) => !p.sub);
+  const activePool = starters.length > 0 ? starters : club.players;
+  const avgMorale = activePool.length
+    ? Math.round(activePool.reduce((s, p) => s + (p.morale ?? 75), 0) / activePool.length)
+    : 75;
+  const avgFatigue = activePool.length
+    ? Math.round(activePool.reduce((s, p) => s + (p.fatigue ?? 20), 0) / activePool.length)
+    : 20;
+  const avgEnergy = Math.max(0, Math.min(100, 100 - avgFatigue));
+  const formScore = Math.max(
+    0,
+    Math.min(100, Math.round(52 + M.winStreak * 9 + (avgMorale - 65) * 0.45 - (avgFatigue - 30) * 0.35))
+  );
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
   const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
   const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
   const travel = isTravelWeek(M.week);
-  const confCls = M.boardConfidence >= 35 ? "kd-pos" : M.boardConfidence <= 0 ? "kd-neg" : "";
   const rep = calcManagerReputation(M);
   const oppName = nextMatch
     ? nextMatch.teamA === M.userTeam
@@ -88,6 +105,28 @@ export function HubTab() {
   const estRewardBudget =
     Math.round((M.schedule.objective.rewardBudget * diffCfg.prizeMult) / 1000) * 1000;
   const latestAward = M.seasonAwards?.[0] || null;
+  const homeAccent = resolveClubAccent(club.color, false, theme);
+  const oppAccent = oppClub
+    ? resolveHeroOpponentAccent(homeAccent.accent, oppClub.color, theme)
+    : null;
+  const boardStatusLabel =
+    M.boardConfidence >= 55
+      ? "Respaldo"
+      : M.boardConfidence >= 15
+        ? "Estable"
+        : M.boardConfidence > diffCfg.fireThreshold + 12
+          ? "Tensa"
+          : "Peligro";
+  const boardTone: "ok" | "warn" | "danger" =
+    M.boardConfidence >= 35
+      ? "ok"
+      : M.boardConfidence > diffCfg.fireThreshold + 12
+        ? "warn"
+        : "danger";
+  const moraleStatusLabel = avgMorale >= 75 ? "Alta" : avgMorale >= 50 ? "Estable" : "Baja";
+  const energyStatusLabel = avgEnergy >= 65 ? "Fresco" : avgEnergy >= 38 ? "Cargado" : "Exhausto";
+  const formStatusLabel =
+    M.winStreak >= 3 ? `Racha ${M.winStreak}W` : formScore >= 65 ? "En alza" : formScore >= 45 ? "Regular" : "Irregular";
 
   return (
     <>
@@ -311,81 +350,108 @@ export function HubTab() {
             </div>
           ) : nextMatch && oppName && oppClub ? (
             <div
-              className="mgr-panel mgr-matchday"
-              style={isNextMatchClasico ? { borderColor: "var(--vct-red)" } : undefined}
+              className="hero-matchday-card p-5 sm:p-6"
+              style={{
+                backgroundImage:
+                  theme === "dark" && oppAccent
+                    ? `radial-gradient(circle at 14% 25%, ${homeAccent.glowSoft}, transparent 52%), radial-gradient(circle at 86% 25%, ${oppAccent.glowSoft}, transparent 52%)`
+                    : undefined,
+                borderColor: isNextMatchClasico ? "var(--vct-red)" : homeAccent.borderTint
+              }}
             >
-              <div className="t-group-head">
-                <b className="mono">PRÓXIMO PARTIDO · SEMANA {M.week}/33</b>
-                <span className="t-fmt-tag mono">BO{nextMatch.fmt}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-line">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ background: homeAccent.accent }}
+                    aria-hidden="true"
+                  />
+                  <b className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink">
+                    PRÓXIMO PARTIDO · SEMANA {M.week}/33
+                  </b>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] text-ink-secondary truncate max-w-[220px]">
+                    {nextMatch.label}
+                  </span>
+                  <span className="t-fmt-tag mono">BO{nextMatch.fmt}</span>
+                </div>
               </div>
+
               {isNextMatchClasico && oppRivalry && (
-                <div
-                  className="mono"
-                  style={{
-                    fontSize: "11px",
-                    marginBottom: "8px",
-                    padding: "5px 8px",
-                    borderRadius: "6px",
-                    border: "1px solid var(--vct-red)",
-                    color: "var(--vct-red)",
-                    display: "flex",
-                    justifyContent: "space-between",
-                    gap: "8px"
-                  }}
-                >
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-vct/60 bg-vct/10 px-3 py-1.5 font-mono text-[11px] text-vct">
                   <b>CLÁSICO VCT · CALOR {oppRivalry.heat}/100</b>
                   <span>
                     H2H {oppRivalry.wins}G-{oppRivalry.losses}P · Bono Moral y Directiva
                   </span>
                 </div>
               )}
-              <div className="mgr-versus">
-                <div className="t-team-cell">
-                  <span className="mgr-logo-frame">
-                    <TeamLogo teamName={M.userTeam} className="score-logo-sm" />
+
+              <div className="my-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
+                <div className="flex flex-col sm:flex-row items-center gap-3 min-w-0">
+                  <span
+                    className="flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-xl border bg-elevated/90 p-2"
+                    style={{ borderColor: homeAccent.borderTint }}
+                  >
+                    <TeamLogo teamName={M.userTeam} className="h-14 w-14 sm:h-16 sm:w-16 object-contain" />
                   </span>
-                  <div>
-                    <b>{M.userTeam}</b>
-                    <small className="mono" style={{ display: "block", color: "var(--mut)" }}>
-                      OVR {calcRosterOvr(club.players, club.coach)}
-                    </small>
+                  <div className="text-center sm:text-left min-w-0">
+                    <div
+                      className="font-display-vct text-xl sm:text-2xl font-bold uppercase tracking-wide truncate"
+                      style={{ color: homeAccent.accent }}
+                    >
+                      {M.userTeam}
+                    </div>
+                    <div className="font-mono text-xs text-ink-secondary tabular-nums">
+                      OVR <b className="text-ink">{calcRosterOvr(club.players, club.coach)}</b> · {club.reg}
+                    </div>
                   </div>
                 </div>
-                <span className="mono" style={{ fontSize: "14px", fontWeight: 700, color: "var(--mut)" }}>
-                  VS
-                </span>
-                <div
-                  className="t-team-cell"
-                  style={{ flexDirection: "row-reverse", textAlign: "right" }}
-                >
-                  <span className="mgr-logo-frame">
-                    <TeamLogo teamName={oppName} className="score-logo-sm" />
+
+                <div className="flex flex-col items-center justify-center px-1 sm:px-2">
+                  <span className="font-display-vct text-lg sm:text-2xl font-bold tracking-[0.14em] text-ink-muted">
+                    VS
                   </span>
-                  <div>
-                    <b>{oppName}</b>
-                    <small className="mono" style={{ display: "block", color: "var(--mut)" }}>
-                      OVR {calcRosterOvr(oppClub.players, oppClub.coach)}
-                    </small>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary mt-0.5">
+                    TITULARES{" "}
+                    <b className={healthyStarters.length === 5 ? "kd-pos" : "kd-neg"}>
+                      {healthyStarters.length}/5
+                    </b>
+                  </span>
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row-reverse items-center gap-3 min-w-0">
+                  <span
+                    className="flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-xl border bg-elevated/90 p-2"
+                    style={{ borderColor: oppAccent?.borderTint || "var(--bd-hi)" }}
+                  >
+                    <TeamLogo teamName={oppName} className="h-14 w-14 sm:h-16 sm:w-16 object-contain" />
+                  </span>
+                  <div className="text-center sm:text-right min-w-0">
+                    <div className="font-display-vct text-xl sm:text-2xl font-bold uppercase tracking-wide text-ink truncate">
+                      {oppName}
+                    </div>
+                    <div className="font-mono text-xs text-ink-secondary tabular-nums">
+                      OVR <b className="text-ink">{calcRosterOvr(oppClub.players, oppClub.coach)}</b> · {oppClub.reg}
+                    </div>
                   </div>
                 </div>
               </div>
-              <div className="mono" style={{ fontSize: "11px", marginBottom: "10px", color: "var(--mut)" }}>
-                {nextMatch.label} · Titulares sanos:{" "}
-                <b className={healthyStarters.length === 5 ? "kd-pos" : "kd-neg"}>
-                  {healthyStarters.length}/5
-                </b>
-              </div>
-              <div className="btn-group">
-                <button type="button" className="p mono" onClick={() => advanceWeek(false)}>
-                  Simular Semana
-                </button>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-line">
                 <button
                   type="button"
-                  className="mono t-btn-live"
-                  style={{ borderColor: "var(--ok)", color: "var(--ok)" }}
+                  className="club-cta-btn rounded-md px-5 py-2.5 font-mono text-xs uppercase tracking-[0.08em] cursor-pointer"
                   onClick={() => advanceWeek(true)}
                 >
                   Jugar Partido En Vivo
+                </button>
+                <button
+                  type="button"
+                  className="rounded-md border border-line-strong bg-elevated px-4 py-2.5 font-mono text-xs font-semibold text-ink hover:border-ink-muted transition-colors cursor-pointer"
+                  onClick={() => advanceWeek(false)}
+                >
+                  Simular Semana
                 </button>
               </div>
             </div>
@@ -556,82 +622,99 @@ export function HubTab() {
               >
                 {M.graceWeeks > 0
                   ? `GRACIA: ${M.graceWeeks} SEM`
-                  : `DESPIDO <= ${getDiffCfg(M).fireThreshold}`}
+                  : `DESPIDO ≤ ${diffCfg.fireThreshold}`}
               </span>
             </div>
 
-            <div className="mgr-kpi-row mono">
-              <div>
-                <small style={{ color: "var(--mut)" }}>DIRECTIVA</small>
-                <b className={confCls}>
-                  {M.boardConfidence > 0 ? "+" : ""}
-                  {M.boardConfidence}
-                </b>
-              </div>
-              <div>
-                <small style={{ color: "var(--mut)" }}>REP MANAGER</small>
+            {/* Max 3 SVG Rings: Directiva, Química, Moral */}
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <Meter
+                variant="ring"
+                label="Directiva"
+                value={M.boardConfidence}
+                min={-100}
+                max={100}
+                displayValue={`${M.boardConfidence > 0 ? "+" : ""}${M.boardConfidence}`}
+                statusLabel={boardStatusLabel}
+                tone={boardTone}
+              />
+              <Meter
+                variant="ring"
+                label="Química"
+                value={chemSummary.chemistry}
+                displayValue={`${chemSummary.chemistry}%`}
+                statusLabel={chemSummary.label}
+                tone={chemSummary.tone === "bad" ? "danger" : chemSummary.tone === "warn" ? "warn" : "ok"}
+              />
+              <Meter
+                variant="ring"
+                label="Moral"
+                value={avgMorale}
+                displayValue={`${avgMorale}`}
+                statusLabel={moraleStatusLabel}
+              />
+            </div>
+
+            {/* Secondary Metrics as Horizontal Bars: Energía & Forma */}
+            <div className="mt-3 space-y-2.5 pt-3 border-t border-line">
+              <Meter
+                variant="bar"
+                label="Energía del Plantel"
+                value={avgEnergy}
+                displayValue={`${avgEnergy}%`}
+                statusLabel={energyStatusLabel}
+                thresholdPct={35}
+              />
+              <Meter
+                variant="bar"
+                label="Forma Competitiva"
+                value={formScore}
+                displayValue={`${formScore}/100`}
+                statusLabel={formStatusLabel}
+                tone={formScore >= 65 ? "accent" : formScore >= 45 ? "info" : "warn"}
+              />
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-line font-mono text-[11px]">
+              <div className="rounded bg-elevated/60 px-2.5 py-1.5">
+                <div className="text-[10px] text-ink-muted">REP MGR</div>
                 <b style={{ color: "var(--vct-cyan)" }}>{rep}/99</b>
               </div>
-              <div>
-                <small style={{ color: "var(--mut)" }}>FLUJO/SEM</small>
+              <div className="rounded bg-elevated/60 px-2.5 py-1.5">
+                <div className="text-[10px] text-ink-muted">FLUJO/SEM</div>
                 <b className={club.sponsorWeekly - payroll >= 0 ? "kd-pos" : "kd-neg"}>
                   {fmtMoney(club.sponsorWeekly - payroll)}
                 </b>
               </div>
-              <div>
-                <small style={{ color: "var(--mut)" }}>RACHA W</small>
-                <b className={M.winStreak >= 5 ? "stat-elite" : ""}>
-                  {M.winStreak}
-                  {M.winStreak >= 5 ? " ($)" : ""}
+              <div className="rounded bg-elevated/60 px-2.5 py-1.5">
+                <div className="text-[10px] text-ink-muted">RÉCORD</div>
+                <b className="text-ink">
+                  {M.career.wins}W-{M.career.losses}L
+                </b>
+              </div>
+              <div className="rounded bg-elevated/60 px-2.5 py-1.5">
+                <div className="text-[10px] text-ink-muted">PTS / TÍTULOS</div>
+                <b className="text-ink">
+                  {M.schedule.vctPoints[M.userTeam] || 0} ·{" "}
+                  <span style={{ color: "var(--gold)" }}>{M.trophies.length}</span>
                 </b>
               </div>
             </div>
 
-            <div
-              className="mono"
-              style={{
-                fontSize: "11px",
-                marginTop: "8px",
-                paddingTop: "8px",
-                borderTop: "1px solid var(--bd)",
-                color: "var(--mut)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "4px"
-              }}
-            >
-              <div>
-                Récord Carrera:{" "}
-                <b style={{ color: "var(--fg)" }}>
-                  {M.career.wins}W-{M.career.losses}L
-                </b>{" "}
-                · PTS VCT:{" "}
-                <b style={{ color: "var(--fg)" }}>{M.schedule.vctPoints[M.userTeam] || 0}</b> ·
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-ink-secondary">
+              <span>
                 Lesionados:{" "}
-                <b className={injured.length ? "kd-neg" : "kd-pos"}>{injured.length}</b> · Títulos:{" "}
-                <b style={{ color: "var(--gold)" }}>{M.trophies.length}</b>
-              </div>
-              <div>
-                Química:{" "}
-                <b
-                  className={
-                    chemSummary.tone === "bad"
-                      ? "kd-neg"
-                      : chemSummary.tone === "warn"
-                        ? "stat-elite"
-                        : "kd-pos"
-                  }
-                >
-                  {chemSummary.chemistry}% ({chemSummary.label})
-                </b>{" "}
-                · Tope Salarial:{" "}
+                <b className={injured.length ? "kd-neg" : "kd-pos"}>{injured.length}</b>
+              </span>
+              <span>
+                Tope Salarial:{" "}
                 <b className={luxuryTax > 0 ? "kd-neg" : "kd-pos"}>
                   {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
                 </b>
                 {luxuryTax > 0 && (
                   <span className="kd-neg"> · Tax -{fmtMoney(luxuryTax)}/s</span>
                 )}
-              </div>
+              </span>
             </div>
           </div>
 

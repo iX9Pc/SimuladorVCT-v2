@@ -36,8 +36,12 @@
   --border-subtle: rgba(255, 255, 255, 0.075);
   --border-strong: rgba(255, 255, 255, 0.16);
   --text-primary: #f4f4f6;
-  --text-secondary: #9a9aa6;
-  --text-muted: #666673;
+  --text-secondary: #b4b4bc;
+  --text-muted: #8e8e99;
+  --club-accent: #a1a1aa;
+  --club-accent-contrast: #0b0b0e;
+  --club-accent-glow: rgba(161, 161, 170, 0.14);
+  --club-accent-border: rgba(161, 161, 170, 0.42);
   --accent-vct: #ef231a;
   --accent-vct-hover: #dc1e16;
   --accent-cyan: #38bdf8;
@@ -76,6 +80,10 @@
   --text-primary: #09090b;
   --text-secondary: #52525b;
   --text-muted: #7e7e8a;
+  --club-accent: #52525b;
+  --club-accent-contrast: #ffffff;
+  --club-accent-glow: rgba(82, 82, 91, 0.12);
+  --club-accent-border: rgba(82, 82, 91, 0.35);
   --accent-vct: #e11d15;
   --accent-vct-hover: #c81912;
   --accent-cyan: #0284c7;
@@ -475,6 +483,7 @@
 
   /* Manager Header & Navigation Tabs */
   .mgr-header-bar {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -483,7 +492,59 @@
     padding: 16px 20px;
     border-radius: 10px;
     border: 1px solid var(--border-subtle);
+    border-top: 2px solid var(--club-accent);
     background-color: var(--bg-surface);
+    background-image: radial-gradient(
+      520px 140px at 8% 0%,
+      var(--club-accent-glow),
+      transparent 72%
+    );
+  }
+
+  .club-themed-header {
+    border-top: 2px solid var(--club-accent);
+    background-image: radial-gradient(
+      520px 150px at 8% 0%,
+      var(--club-accent-glow),
+      transparent 72%
+    );
+  }
+
+  .club-cta-btn {
+    background-color: var(--club-accent);
+    border-color: var(--club-accent);
+    color: var(--club-accent-contrast);
+  }
+
+  .club-cta-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+
+  .club-tab-active {
+    background-color: var(--bg-elevated);
+    border-color: var(--club-accent-border) !important;
+    color: var(--text-primary);
+    box-shadow: inset 0 -2px 0 var(--club-accent);
+  }
+
+  .hero-matchday-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mgr-header-bar,
+    .club-themed-header,
+    .hero-matchday-card,
+    .club-cta-btn,
+    .series-tab,
+    .mgr-bar > i {
+      transition: none !important;
+      animation: none !important;
+    }
   }
 
   .mgr-brand-left {
@@ -580,8 +641,9 @@
 
   .series-tab.active {
     background-color: var(--bg-elevated);
-    border-color: var(--border-strong);
+    border-color: var(--club-accent-border);
     color: var(--text-primary);
+    box-shadow: inset 0 -2px 0 var(--club-accent);
   }
 
   /* Panels, Cards & Grids */

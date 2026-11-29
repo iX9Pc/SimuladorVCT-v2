@@ -1,10 +1,11 @@
 import { ArrowLeft, FileJson, MessageSquare, Moon, Share2, Sun, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, CSSProperties } from "react";
 import { BgmControls } from "../../components/BgmControls.tsx";
 import { ErrorBoundary } from "../../components/ErrorBoundary.tsx";
 import { LegalFooter } from "../../components/LegalFooter.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import { resolveClubAccent } from "../../core/index.ts";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
 import { FeedbackBoard } from "../feedback/FeedbackBoard.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -145,6 +146,13 @@ export function ManagerPage() {
   const club = M ? M.clubs[M.userTeam] : null;
   const ovr = club ? calcRosterOvr(club.players, club.coach) : 0;
   const rep = calcManagerReputation(M);
+  const clubAccent = resolveClubAccent(club?.color, !club, theme);
+  const clubThemeStyle = {
+    "--club-accent": clubAccent.accent,
+    "--club-accent-contrast": clubAccent.contrast,
+    "--club-accent-glow": clubAccent.glowSoft,
+    "--club-accent-border": clubAccent.borderTint
+  } as CSSProperties;
 
   const tabs: Array<{ id: ManagerTabId; label: string }> =
     M && club
@@ -276,7 +284,11 @@ export function ManagerPage() {
           </div>
         ) : (
           /* Consola principal del Modo Manager */
-          <section aria-label="Modo Manager VCT 2027" className="space-y-4">
+          <section
+            aria-label="Modo Manager VCT 2027"
+            className="space-y-4"
+            style={clubThemeStyle}
+          >
             {!M ? (
               <ClubSelectScreen
                 onTriggerImport={triggerImport}
@@ -298,7 +310,7 @@ export function ManagerPage() {
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <h2 className="mgr-club-headline" style={{ color: club.color }}>
+                          <h2 className="mgr-club-headline" style={{ color: clubAccent.accent }}>
                             {M.userTeam}
                           </h2>
                           <button

@@ -33,6 +33,7 @@ import {
   fmtMoney,
   getPhaseMeta
 } from "./legendHelpers.ts";
+import { calcSeasonContractRT, getContractEndSeason } from "./legendContracts.ts";
 import { normalizeLegendNewsItem } from "./legendNewsEngine.ts";
 import type { LegendNewsCategory, LegendPhaseOutcome } from "./types.ts";
 
@@ -289,6 +290,9 @@ export function CircuitTab() {
 export function OffersTab() {
   const career = useLegendStore((s) => s.career);
   const acceptOffer = useLegendStore((s) => s.acceptOffer);
+  const acceptRenewalOffer = useLegendStore((s) => s.acceptRenewalOffer);
+  const declineRenewalOffer = useLegendStore((s) => s.declineRenewalOffer);
+  const acceptOpenCircuitOffer = useLegendStore((s) => s.acceptOpenCircuitOffer);
   const requestPartnerTryout = useLegendStore((s) => s.requestPartnerTryout);
 
   const dbTeams = useDbStore((s) => s.teams);
@@ -331,30 +335,55 @@ export function OffersTab() {
   if (!career) return null;
   const { player, club, offers } = career;
   const userOvr = calcLegendOvr(player);
+  const rtLive = calcSeasonContractRT(career);
+  const rtScore = career.contractRatingScore ?? rtLive.rt;
+  const rtStatus = career.contractStatusLabel ?? rtLive.statusLabel;
+  const rtNote = career.contractNote ?? rtLive.note;
+  const contractEndSeason =
+    player.contractEndSeason ??
+    getContractEndSeason(career.season, Math.max(1, player.contractSeasonsLeft));
+  const isOffseasonFA = career.phase === "OFFSEASON" && Boolean(career.isFreeAgent);
+  const tryoutsLeft = career.offseasonTryoutsLeft ?? 3;
 
   return (
     <div className="space-y-6">
-      {/* Current Contract Strip + Roster Lock */}
-      <div className="rounded-lg border border-line bg-surface p-5 space-y-3">
+      {/* Current Contract Strip + Expiration + Mid-Season Transparency */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Briefcase className="h-4 w-4 text-cyan-tac" />
             <div>
               <h2 className="font-display-vct text-2xl font-bold text-ink">
-                Contrato Actual · {club.name}
+                {career.isFreeAgent ? "Agencia Libre · Sin Club" : `Contrato Actual · ${club.name}`}
               </h2>
-              <p className="font-mono text-xs text-ink-muted">
-                {player.contractType === "PARTNER_PROTECTED"
-                  ? `Partner Protegido · ${fmtMoney(player.annualSalary)}/año (Mínimo VCT ${fmtMoney(PARTNER_MIN_SALARY)})`
-                  : player.contractType === "VISITOR"
-                    ? `Visitor VCT China · ${fmtMoney(player.annualSalary)}/año + premios`
-                    : "Circuito Abierto · Reparto de pagos fijos LAN ($100k/$200k/$400k)"}{" "}
-                · Residencia: {TERRITORY_LABELS[player.territory]}
+              <p className="font-mono text-xs text-ink-secondary">
+                {career.isFreeAgent
+                  ? `Residencia: ${TERRITORY_LABELS[player.territory]} · Tryouts Off-Season: ${tryoutsLeft}/3`
+                  : `${
+                      player.contractType === "PARTNER_PROTECTED"
+                        ? `Partner Protegido · ${fmtMoney(player.annualSalary)}/año (Mín. ${fmtMoney(PARTNER_MIN_SALARY)})`
+                        : player.contractType === "VISITOR"
+                          ? `Visitor VCT China · ${fmtMoney(player.annualSalary)}/año + premios`
+                          : "Circuito Abierto · Reparto pagos fijos LAN"
+                    } · Fin de contrato: T${contractEndSeason} (${player.contractSeasonsLeft}T rest.)`}
               </p>
             </div>
           </div>
 
-          <div className="font-mono text-xs">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+            {!career.isFreeAgent && (
+              <span
+                className={`rounded border px-2.5 py-1 font-semibold ${
+                  rtStatus === "Seguro"
+                    ? "border-win/50 bg-win/10 text-win"
+                    : rtStatus === "Estable"
+                      ? "border-cyan-tac/50 bg-cyan-tac/10 text-cyan-tac"
+                      : "border-loss/50 bg-loss/10 text-loss"
+                }`}
+              >
+                Rendimiento RT {rtScore}/100 · {rtStatus}
+              </span>
+            )}
             {career.rosterLocked ? (
               <span className="inline-flex items-center gap-1.5 text-warn font-semibold">
                 <Lock className="h-3.5 w-3.5" />
@@ -363,15 +392,104 @@ export function OffersTab() {
             ) : (
               <span className="inline-flex items-center gap-1.5 text-win font-semibold">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Ventana de Fichajes Abierta</span>
+                <span>Ventana Abierta</span>
               </span>
             )}
           </div>
         </div>
+
+        {!career.isFreeAgent && (
+          <p className="rounded-md bg-canvas px-3.5 py-2 text-xs text-ink-secondary border border-line/70">
+            <b className="text-ink">Evaluación de Directiva:</b> {rtNote}
+          </p>
+        )}
+
         {career.rosterLocked && (
           <p className="text-xs text-warn">{career.rosterLockReason}</p>
         )}
       </div>
+
+      {/* Pending Renewal Offer Card (Off-Season Contract Expiry) */}
+      {career.pendingRenewalOffer && (
+        <div className="rounded-lg border border-win/50 bg-win/[0.06] p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <div>
+              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-win">
+                PROPUESTA DE RENOVACIÓN · RT {career.pendingRenewalOffer.rtScore}/100
+              </div>
+              <h3 className="font-display-vct text-2xl font-bold text-ink">
+                {career.pendingRenewalOffer.clubName} quiere renovarte
+              </h3>
+            </div>
+            <div className="text-right font-mono text-xs tabular-nums">
+              <div className="text-ink-secondary">
+                Duración: <b className="text-ink">{career.pendingRenewalOffer.proposedSeasons} Temp.</b>
+              </div>
+              <div className="text-win font-bold">
+                {fmtMoney(career.pendingRenewalOffer.proposedSalary)}/año
+                {career.pendingRenewalOffer.proposedSalary > career.pendingRenewalOffer.previousSalary
+                  ? ` (+${Math.round(((career.pendingRenewalOffer.proposedSalary - career.pendingRenewalOffer.previousSalary) / Math.max(1, career.pendingRenewalOffer.previousSalary)) * 100)}%)`
+                  : " (sin aumento)"}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-ink-secondary leading-relaxed">
+            {career.pendingRenewalOffer.note} Si rechazas esta oferta, la decisión es definitiva y
+            pasarás a Agencia Libre (-4 Rep, -3 Moral).
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={acceptRenewalOffer}
+              className="club-cta-btn rounded-md px-4 py-2 text-xs font-semibold cursor-pointer"
+            >
+              Aceptar Renovación ({career.pendingRenewalOffer.proposedSeasons}T)
+            </button>
+            <button
+              type="button"
+              onClick={declineRenewalOffer}
+              className="rounded-md border border-loss/50 bg-loss/10 px-4 py-2 text-xs font-semibold text-loss hover:bg-loss/20 transition-colors cursor-pointer"
+            >
+              Rechazar y salir a Agencia Libre
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Free Agency Banner + Always-Visible Open Circuit Fallback CTA */}
+      {career.isFreeAgent && (
+        <div className="rounded-lg border border-warn/55 bg-warn/[0.08] p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-warn">
+                AGENCIA LIBRE ACTIVA · OFF-SEASON T{career.season}
+              </div>
+              <h3 className="font-display-vct text-2xl font-bold text-ink">
+                Explora Tryouts o Firma en Circuito Abierto
+              </h3>
+            </div>
+            <span className="rounded border border-warn/45 bg-canvas px-3 py-1 font-mono text-xs font-bold text-warn tabular-nums">
+              Tryouts restantes: {tryoutsLeft}/3
+            </span>
+          </div>
+          <p className="text-xs text-ink-secondary">
+            {career.freeAgentReason || "Tu contrato anterior venció."} Puedes solicitar hasta 3
+            pruebas privadas (Tryouts) en franquicias Partner sin cooldown, elegir una oferta de la
+            lista o asegurar tu temporada con el respaldo de Circuito Abierto.
+          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={acceptOpenCircuitOffer}
+              className="rounded-md border border-win/60 bg-win/15 px-4 py-2 font-mono text-xs font-bold text-win hover:bg-win/25 transition-colors cursor-pointer"
+            >
+              Aceptar oferta de Circuito Abierto (1 Temp.)
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Active Offers */}
       <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
@@ -478,9 +596,11 @@ export function OffersTab() {
             <p className="text-xs text-ink-secondary">
               Envía tu dossier a organizaciones Tier 1. Requiere buen OVR/Hype y cumplir la regla
               de residencia 3/5.
-              {career.tryoutCooldownSteps > 0
-                ? ` Cooldown activo: ${career.tryoutCooldownSteps} semana(s).`
-                : ""}
+              {isOffseasonFA
+                ? ` Tryouts de Agencia Libre disponibles: ${tryoutsLeft}/3 (sin cooldown).`
+                : career.tryoutCooldownSteps > 0
+                  ? ` Cooldown activo: ${career.tryoutCooldownSteps} semana(s).`
+                  : ""}
             </p>
           </div>
 
@@ -552,7 +672,7 @@ export function OffersTab() {
                       type="button"
                       disabled={
                         career.rosterLocked ||
-                        career.tryoutCooldownSteps > 0 ||
+                        (isOffseasonFA ? tryoutsLeft <= 0 : career.tryoutCooldownSteps > 0) ||
                         !item.residency.ok
                       }
                       onClick={() => requestPartnerTryout(item.name)}

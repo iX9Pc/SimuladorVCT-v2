@@ -17,11 +17,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
+import { Meter } from "../../components/Meter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
-import { AGENTS } from "../../core/index.ts";
+import { AGENTS, resolveClubAccent, resolveHeroOpponentAccent } from "../../core/index.ts";
 import type { RoleName } from "../../core/index.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
+import { useUiStore } from "../../stores/useUiStore.ts";
 import {
   LEGEND_STAT_META,
   LEGEND_TRAININGS,
@@ -38,6 +40,7 @@ import {
   fmtMoney,
   getPhaseMeta
 } from "./legendHelpers.ts";
+import { formatLegendPotDisplay } from "./legendPot.ts";
 import type { LegendClubTier } from "./types.ts";
 
 function ClubEmblem({
@@ -71,6 +74,7 @@ export function WeekTab() {
   const startNextSeason = useLegendStore((s) => s.startNextSeason);
   const openSeasonRecap = useLegendStore((s) => s.openSeasonRecap);
   const setActiveTab = useLegendStore((s) => s.setActiveTab);
+  const theme = useUiStore((s) => s.theme);
 
   if (!career) return null;
   const { player, club, nextMatch, lastMatch, pendingDilemma } = career;
@@ -102,6 +106,30 @@ export function WeekTab() {
   const oppOvr = nextMatch
     ? calcClubAvgOvr(nextMatch.opponentPlayers, nextMatch.opponentCoach)
     : 0;
+
+  const homeAccent = resolveClubAccent(club.color, Boolean(career.isFreeAgent), theme);
+  const oppAccent = nextMatch
+    ? resolveHeroOpponentAccent(homeAccent.accent, nextMatch.opponentColor, theme)
+    : null;
+
+  const energy = Math.max(0, Math.min(100, 100 - player.fatigue));
+  const formVal = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        player.seasonMaps > 0
+          ? ((player.seasonRatingSum / player.seasonMaps) - 0.65) * 115
+          : 58 + (player.morale - 65) * 0.4
+      )
+    )
+  );
+  const moraleStatus = player.morale >= 75 ? "Alta" : player.morale >= 50 ? "Estable" : "Baja";
+  const energyStatus = energy >= 65 ? "Fresco" : energy >= 35 ? "Cargado" : "Crítico";
+  const formStatus = formVal >= 72 ? "Prime" : formVal >= 50 ? "Sólido" : "Irregular";
+  const coachStatus =
+    player.coachTrust >= 75 ? "Titular fijo" : player.coachTrust >= 45 ? "Normal" : "En duda";
+  const hypeStatus = player.hype >= 75 ? "Viral" : player.hype >= 45 ? "En alza" : "Discreto";
 
   const isPartnerInPlayIns =
     club.tier === "PARTNER" &&
@@ -266,20 +294,51 @@ export function WeekTab() {
               <button
                 type="button"
                 onClick={() => setActiveTab("offers")}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-canvas px-4 py-2.5 text-xs font-semibold text-ink hover:bg-elevated transition-colors cursor-pointer"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  career.isFreeAgent || career.pendingRenewalOffer
+                    ? "club-cta-btn"
+                    : "border border-line-strong bg-canvas text-ink hover:bg-elevated"
+                }`}
               >
-                <span>Ver Ofertas ({career.offers.length})</span>
+                <span>
+                  {career.isFreeAgent
+                    ? "Resolver Agencia Libre"
+                    : career.pendingRenewalOffer
+                      ? "Revisar Renovación"
+                      : `Ver Ofertas (${career.offers.length})`}
+                </span>
               </button>
               <button
                 type="button"
+                disabled={Boolean(career.isFreeAgent || career.pendingRenewalOffer)}
                 onClick={startNextSeason}
-                className="inline-flex items-center gap-2 rounded-lg bg-vct px-5 py-2.5 text-xs font-semibold text-white hover:bg-vct-hover transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-lg club-cta-btn px-5 py-2.5 text-xs font-semibold disabled:opacity-40 transition-colors cursor-pointer"
               >
                 <span>Iniciar Temporada {career.season + 1}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </div>
+
+          {(career.isFreeAgent || career.pendingRenewalOffer) && (
+            <div className="rounded-lg border border-warn/50 bg-warn/10 px-4 py-3 text-xs text-ink flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <b className="text-warn">
+                  {career.isFreeAgent ? "ACCIÓN REQUERIDA · AGENTE LIBRE: " : "RENOVACIÓN PENDIENTE: "}
+                </b>
+                {career.isFreeAgent
+                  ? career.freeAgentReason || "Debes firmar con un club o aceptar la oferta de respaldo de Circuito Abierto antes de iniciar la nueva temporada."
+                  : career.pendingRenewalOffer?.note}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab("offers")}
+                className="font-mono font-bold text-warn underline cursor-pointer"
+              >
+                Ir a Contratos →
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono tabular-nums text-xs">
             <div className="rounded-md bg-canvas p-3">
@@ -352,17 +411,29 @@ export function WeekTab() {
         </div>
       ) : (
         nextMatch && (
-          /* NEXT OFFICIAL MATCH FOCAL PANEL */
-          <div className="rounded-lg border border-line bg-surface p-5 sm:p-6 space-y-5">
+          /* HERO NEXT OFFICIAL MATCH CARD (Fase 2) */
+          <div
+            className="hero-matchday-card p-5 sm:p-6 space-y-5"
+            style={{
+              backgroundImage:
+                theme === "dark" && oppAccent
+                  ? `radial-gradient(circle at 14% 25%, ${homeAccent.glowSoft}, transparent 52%), radial-gradient(circle at 86% 25%, ${oppAccent.glowSoft}, transparent 52%)`
+                  : undefined,
+              borderColor: homeAccent.borderTint
+            }}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3.5">
               <div className="space-y-0.5">
-                <div className="font-mono text-xs text-vct font-semibold">
+                <div
+                  className="font-mono text-xs font-semibold"
+                  style={{ color: homeAccent.accent }}
+                >
                   {phaseMeta.label} {career.season}
                   {phaseMeta.venueLabel ? ` · ${phaseMeta.venueLabel}` : ""} · {nextMatch.stageLabel} · BO{nextMatch.format}
                 </div>
                 <div className="text-xs text-ink-secondary">{nextMatch.stakesLabel}</div>
               </div>
-              <div className="font-mono text-xs text-ink-muted">
+              <div className="font-mono text-xs text-ink-secondary">
                 {nextMatch.isFinal
                   ? "Gran Final"
                   : nextMatch.isElimination
@@ -373,48 +444,64 @@ export function WeekTab() {
               </div>
             </div>
 
-            {/* Matchup Banner */}
-            <div className="grid grid-cols-1 items-center gap-4 rounded-lg bg-canvas px-4 py-4 md:grid-cols-11">
-              <div className="md:col-span-5 flex items-center gap-3.5">
-                <ClubEmblem
-                  name={club.name}
-                  code={club.code}
-                  color={club.color}
-                  tier={club.tier}
-                  className="h-12 w-12"
-                />
-                <div className="min-w-0">
-                  <div className="font-display-vct text-2xl font-bold text-ink truncate">
+            {/* Hero Versus Banner (72–80px logos desktop / 56px mobile) */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5 rounded-xl bg-canvas/75 border border-line/70 px-4 py-5">
+              <div className="flex flex-col sm:flex-row items-center gap-3.5 min-w-0">
+                <span
+                  className="flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-xl border bg-elevated/90 p-2"
+                  style={{ borderColor: homeAccent.borderTint }}
+                >
+                  <ClubEmblem
+                    name={club.name}
+                    code={club.code}
+                    color={club.color}
+                    tier={club.tier}
+                    className="h-14 w-14 sm:h-16 sm:w-16 object-contain"
+                  />
+                </span>
+                <div className="min-w-0 text-center sm:text-left">
+                  <div
+                    className="font-display-vct text-xl sm:text-3xl font-bold uppercase tracking-wide truncate"
+                    style={{ color: homeAccent.accent }}
+                  >
                     {club.name}
                   </div>
-                  <div className="font-mono text-xs text-ink-muted tabular-nums">
-                    {tierTagText(club.tier)} · OVR {userSquadOvr} · DT {club.coach.n}
+                  <div className="font-mono text-xs text-ink-secondary tabular-nums">
+                    {tierTagText(club.tier)} · OVR <b className="text-ink">{userSquadOvr}</b> · DT {club.coach.n}
                   </div>
                 </div>
               </div>
 
-              <div className="md:col-span-1 text-center font-display-vct text-xl font-bold text-ink-muted">
-                VS
+              <div className="text-center px-1 sm:px-2">
+                <div className="font-display-vct text-xl sm:text-2xl font-bold tracking-[0.14em] text-ink-muted">
+                  VS
+                </div>
+                <div className="font-mono text-[10px] uppercase text-ink-secondary mt-0.5">
+                  BO{nextMatch.format}
+                </div>
               </div>
 
-              <div className="md:col-span-5 flex items-center justify-start md:justify-end gap-3.5">
-                <div className="min-w-0 md:text-right order-2 md:order-1">
-                  <div className="font-display-vct text-2xl font-bold text-ink truncate">
-                    {nextMatch.opponentName}
-                  </div>
-                  <div className="font-mono text-xs text-ink-muted tabular-nums">
-                    {tierTagText(nextMatch.opponentTier)} · OVR {oppOvr} ·{" "}
-                    {TERRITORY_LABELS[nextMatch.opponentTerritory]}
-                  </div>
-                </div>
-                <div className="order-1 md:order-2">
+              <div className="flex flex-col-reverse sm:flex-row-reverse items-center gap-3.5 min-w-0">
+                <span
+                  className="flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-xl border bg-elevated/90 p-2"
+                  style={{ borderColor: oppAccent?.borderTint || "var(--bd-hi)" }}
+                >
                   <ClubEmblem
                     name={nextMatch.opponentName}
                     code={nextMatch.opponentCode}
                     color={nextMatch.opponentColor}
                     tier={nextMatch.opponentTier}
-                    className="h-12 w-12"
+                    className="h-14 w-14 sm:h-16 sm:w-16 object-contain"
                   />
+                </span>
+                <div className="min-w-0 text-center sm:text-right">
+                  <div className="font-display-vct text-xl sm:text-3xl font-bold uppercase tracking-wide text-ink truncate">
+                    {nextMatch.opponentName}
+                  </div>
+                  <div className="font-mono text-xs text-ink-secondary tabular-nums">
+                    {tierTagText(nextMatch.opponentTier)} · OVR <b className="text-ink">{oppOvr}</b> ·{" "}
+                    {TERRITORY_LABELS[nextMatch.opponentTerritory]}
+                  </div>
                 </div>
               </div>
             </div>
@@ -505,7 +592,7 @@ export function WeekTab() {
                 <button
                   type="button"
                   onClick={() => playNextMatch(true)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-vct px-5 py-2.5 text-xs font-semibold text-white hover:bg-vct-hover transition-colors whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-lg club-cta-btn px-5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <Tv className="h-3.5 w-3.5" />
                   <span>Jugar Partido en Vivo (2D)</span>
@@ -520,66 +607,69 @@ export function WeekTab() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
         {/* Left: Status & Last Match */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Player Condition */}
-          <div className="rounded-lg border border-line bg-surface p-5 space-y-3.5">
+          {/* Player Condition — Max 3 SVG Rings (Moral, Energía, Forma) + Bars */}
+          <div className="rounded-lg border border-line bg-surface p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display-vct text-lg font-bold text-ink">
                 Estado del Jugador
               </h3>
-              <span className="font-mono text-xs text-ink-muted">
+              <span className="font-mono text-xs text-ink-secondary">
                 Rol: {player.rosterRole === "STAR" ? "Estrella" : player.rosterRole === "STARTER" ? "Titular" : "6to Hombre"}
               </span>
             </div>
 
-            <div className="space-y-2.5 font-mono text-xs tabular-nums">
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-ink-secondary">Moral</span>
-                  <span className={player.morale >= 70 ? "text-win" : player.morale <= 45 ? "text-loss" : "text-ink"}>
-                    {player.morale}/100
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-canvas overflow-hidden">
-                  <div className="h-full bg-win rounded-full" style={{ width: `${player.morale}%` }} />
-                </div>
-              </div>
+            <div className="grid grid-cols-3 gap-2">
+              <Meter
+                variant="ring"
+                label="Moral"
+                value={player.morale}
+                displayValue={`${player.morale}`}
+                statusLabel={moraleStatus}
+              />
+              <Meter
+                variant="ring"
+                label="Energía"
+                value={energy}
+                displayValue={`${energy}%`}
+                statusLabel={energyStatus}
+              />
+              <Meter
+                variant="ring"
+                label="Forma"
+                value={formVal}
+                displayValue={`${formVal}`}
+                statusLabel={formStatus}
+                tone={formVal >= 72 ? "accent" : formVal >= 50 ? "ok" : "warn"}
+              />
+            </div>
 
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-ink-secondary">Fatiga</span>
-                  <span className={player.fatigue >= 65 ? "text-loss" : player.fatigue >= 45 ? "text-warn" : "text-ink"}>
-                    {player.fatigue}/100
-                  </span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-canvas overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${player.fatigue >= 65 ? "bg-loss" : player.fatigue >= 45 ? "bg-warn" : "bg-cyan-tac"}`}
-                    style={{ width: `${player.fatigue}%` }}
-                  />
-                </div>
-                {player.fatigue >= 82 && !activeInjury && (
-                  <div className="mt-1 text-[10.5px] text-loss">
-                    Alerta física: al llegar a 100 de fatiga sufrirás una lesión por sobrecarga.
-                  </div>
-                )}
+            {player.fatigue >= 82 && !activeInjury && (
+              <div className="rounded-md border border-loss/40 bg-loss/10 px-3 py-2 font-mono text-[11px] text-loss">
+                Alerta física ({player.fatigue}/100 fatiga): al llegar a 100 sufrirás una lesión por sobrecarga.
               </div>
+            )}
 
-              <div>
-                <div className="flex justify-between mb-1">
-                  <span className="text-ink-secondary">Confianza del Coach</span>
-                  <span className="text-ink">{player.coachTrust}/100</span>
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-canvas overflow-hidden">
-                  <div
-                    className="h-full bg-cyan-tac rounded-full"
-                    style={{ width: `${player.coachTrust}%` }}
-                  />
-                </div>
-              </div>
+            <div className="space-y-2.5 pt-2 border-t border-line">
+              <Meter
+                variant="bar"
+                label="Confianza del Coach"
+                value={player.coachTrust}
+                displayValue={`${player.coachTrust}/100`}
+                statusLabel={coachStatus}
+                tone={player.coachTrust >= 70 ? "info" : player.coachTrust >= 45 ? "warn" : "danger"}
+              />
+              <Meter
+                variant="bar"
+                label="Hype & Reputación"
+                value={player.hype}
+                displayValue={`${player.hype}/100`}
+                statusLabel={hypeStatus}
+                tone="accent"
+              />
             </div>
 
             <div className="border-t border-line pt-3 text-xs flex items-center justify-between gap-2">
-              <span className="text-ink-muted">Estabilidad</span>
+              <span className="text-ink-secondary">Estabilidad</span>
               <span className={`font-mono font-medium ${financialHealth.cls}`}>
                 {financialHealth.label}
               </span>
@@ -737,7 +827,9 @@ export function ProfileTab() {
   if (!career) return null;
   const { player } = career;
   const ovr = calcLegendOvr(player);
+  const potDisp = formatLegendPotDisplay(player, ovr);
   const maxStatCap = Math.min(99, player.pot + 2);
+  const uncertaintyMaxPct = Math.min(100, Math.max(20, Math.round(((potDisp.estMax - 45) / 55) * 100)));
 
   const availableAgentsToLearn = Object.keys(AGENTS).filter(
     (ag) => !player._agentPool.includes(ag)
@@ -765,8 +857,15 @@ export function ProfileTab() {
               <h2 className="font-display-vct text-2xl font-bold text-ink">
                 Desarrollo de Atributos
               </h2>
-              <p className="font-mono text-xs text-ink-muted tabular-nums">
-                OVR {ovr} · POT {player.pot} · Tope actual {maxStatCap} · Progreso XP {player.xp}/100
+              <p className="font-mono text-xs text-ink-secondary tabular-nums">
+                OVR {ovr} · POT{" "}
+                <span className={potDisp.revealed ? "text-warn font-semibold" : "text-cyan-tac font-semibold"}>
+                  {potDisp.text}
+                </span>
+                {potDisp.revealed
+                  ? ` · Tope ${maxStatCap}`
+                  : ` · ${player.potScoutTag || "Rango estimado (se afina con edad y Coach Privado)"}`}{" "}
+                · XP {player.xp}/100
               </p>
             </div>
             <div className="text-right font-mono tabular-nums">
@@ -794,13 +893,26 @@ export function ProfileTab() {
                       <span className="font-mono font-bold text-ink w-8">{st.short}</span>
                       <span className="font-medium text-ink truncate">{st.label}</span>
                     </div>
-                    <div className="text-[11px] text-ink-muted truncate">{st.desc}</div>
+                    <div className="text-[11px] text-ink-secondary truncate">{st.desc}</div>
                   </div>
 
                   <div className="col-span-3 sm:col-span-4">
-                    <div className="h-1.5 w-full rounded-full bg-canvas overflow-hidden">
+                    <div className="relative h-2 w-full rounded-full bg-canvas overflow-hidden">
+                      {/* Blurred uncertainty zone up to potEstMax while POT is hidden */}
+                      {!potDisp.revealed && uncertaintyMaxPct > pct && (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-y-0 rounded-full opacity-30"
+                          style={{
+                            left: `${pct}%`,
+                            width: `${Math.max(0, uncertaintyMaxPct - pct)}%`,
+                            background:
+                              "linear-gradient(90deg, var(--vct-cyan) 0%, transparent 100%)"
+                          }}
+                        />
+                      )}
                       <div
-                        className={`h-full rounded-full ${
+                        className={`relative h-full rounded-full ${
                           val >= 88 ? "bg-warn" : val >= 80 ? "bg-win" : "bg-cyan-tac"
                         }`}
                         style={{ width: `${pct}%` }}
@@ -818,7 +930,7 @@ export function ProfileTab() {
                       className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-canvas px-2.5 py-1 text-[11px] font-semibold text-ink hover:border-vct hover:bg-elevated disabled:opacity-35 transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Plus className="h-3 w-3" />
-                      <span>{atCap ? "MAX" : `${cost} SP`}</span>
+                      <span>{atCap ? (potDisp.revealed ? "MAX" : "TOPE") : `${cost} SP`}</span>
                     </button>
                   </div>
                 </div>

@@ -8,16 +8,18 @@ import {
   VolumeX
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ChangeEvent } from "react";
+import type { ChangeEvent, CSSProperties } from "react";
 import { BgmControls } from "../../components/BgmControls.tsx";
 import { LegalFooter } from "../../components/LegalFooter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import { resolveClubAccent } from "../../core/index.ts";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 import { SUBREGIONS } from "./constants.ts";
+import { getContractEndSeason } from "./legendContracts.ts";
 import { LegendCreator } from "./LegendCreator.tsx";
 import {
   LegendDecisionPanel,
@@ -32,6 +34,8 @@ import {
   fmtMoney,
   getPhaseMeta
 } from "./legendHelpers.ts";
+import { LegendInstaValTab } from "./LegendInstaValTab.tsx";
+import { formatLegendPotDisplay } from "./legendPot.ts";
 import { getStreamAvailability } from "./legendStreamer.ts";
 import { LegendStreamerTab } from "./LegendStreamerTab.tsx";
 import { ProfileTab, WeekTab } from "./LegendTabsMain.tsx";
@@ -109,26 +113,29 @@ export function LegendPage() {
 
   const streamAvail = career ? getStreamAvailability(career, Object.keys(dbTeams)) : null;
 
-  const tabs: Array<{ id: LegendTabId; label: string }> = career
+  const contractBadgeCount =
+    (career?.offers.length || 0) + (career?.pendingRenewalOffer ? 1 : 0);
+
+  const tabs: Array<{ id: LegendTabId; label: string; dot?: boolean }> = career
     ? [
-        { id: "week", label: "Mi Semana & Partido" },
+        { id: "week", label: "Semana" },
+        { id: "streaming", label: "Stream", dot: Boolean(streamAvail?.available) },
         {
-          id: "streaming",
-          label: streamAvail?.available
-            ? "Streaming & Contenido · EN VIVO"
-            : "Streaming & Contenido"
+          id: "instaval",
+          label: `InstaVal${career.instaVal?.posts.length ? ` (${career.instaVal.posts.length})` : ""}`
         },
         {
           id: "profile",
-          label: `Perfil & Inversiones${career.player.skillPoints > 0 ? ` (${career.player.skillPoints} SP)` : ""}`
+          label: `Perfil${career.player.skillPoints > 0 ? ` (${career.player.skillPoints})` : ""}`
         },
-        { id: "circuit", label: "Circuito VCT 2027" },
+        { id: "circuit", label: "Circuito" },
         {
           id: "offers",
-          label: `Ofertas & Contratos${career.offers.length > 0 ? ` (${career.offers.length})` : ""}`
+          label: `Contratos${contractBadgeCount > 0 ? ` (${contractBadgeCount})` : ""}`,
+          dot: Boolean(career.isFreeAgent || career.pendingRenewalOffer)
         },
-        { id: "news", label: `Noticias (${career.news.length})` },
-        { id: "legacy", label: "Legado & Finanzas" }
+        { id: "news", label: `Prensa (${career.news.length})` },
+        { id: "legacy", label: "Legado" }
       ]
     : [];
 
@@ -138,6 +145,8 @@ export function LegendPage() {
         return <WeekTab />;
       case "streaming":
         return career ? <LegendStreamerTab career={career} /> : null;
+      case "instaval":
+        return <LegendInstaValTab />;
       case "profile":
         return <ProfileTab />;
       case "circuit":
@@ -153,11 +162,27 @@ export function LegendPage() {
 
   const p = career?.player;
   const ovr = p ? calcLegendOvr(p) : 0;
+  const potDisp = p ? formatLegendPotDisplay(p, ovr) : null;
   const avgRating = p && p.careerMaps > 0 ? (p.careerRatingSum / p.careerMaps).toFixed(2) : "—";
   const phaseMeta = career
     ? getPhaseMeta(career.phase, career.season, career.club.territory)
     : null;
   const sub = p ? SUBREGIONS[p.subregionId] : null;
+  const clubAccent = resolveClubAccent(
+    career?.club.color,
+    !career || Boolean(career.isFreeAgent),
+    theme
+  );
+  const clubThemeStyle = {
+    "--club-accent": clubAccent.accent,
+    "--club-accent-contrast": clubAccent.contrast,
+    "--club-accent-glow": clubAccent.glowSoft,
+    "--club-accent-border": clubAccent.borderTint
+  } as CSSProperties;
+  const contractEndSeason =
+    career && p
+      ? p.contractEndSeason ?? getContractEndSeason(career.season, Math.max(1, p.contractSeasonsLeft))
+      : 2027;
 
   return (
     <div className="min-h-screen flex flex-col bg-canvas text-ink">
@@ -279,16 +304,34 @@ export function LegendPage() {
           p &&
           phaseMeta &&
           sub && (
-            <section aria-label="Consola de Carrera Modo Leyenda" className="space-y-5">
+            <section
+              aria-label="Consola de Carrera Modo Leyenda"
+              className="space-y-5"
+              style={clubThemeStyle}
+            >
               {/* Player Career Header Bar */}
-              <div className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="club-themed-header flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <TeamLogo teamName={career.club.name} className="h-12 w-12" />
+                  {career.isFreeAgent ? (
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-elevated font-mono text-xs font-bold text-ink-secondary">
+                      LFT
+                    </span>
+                  ) : (
+                    <TeamLogo teamName={career.club.name} className="h-12 w-12" />
+                  )}
 
                   <div className="min-w-0 space-y-0.5">
-                    <div className="font-mono text-[11px] text-ink-muted truncate">
+                    <div className="font-mono text-[11px] text-ink-secondary truncate">
                       T{career.season} · {phaseMeta.label}
-                      {phaseMeta.venueLabel ? ` (${phaseMeta.venueLabel})` : ""} · {career.club.name} ({career.club.tier})
+                      {phaseMeta.venueLabel ? ` (${phaseMeta.venueLabel})` : ""} ·{" "}
+                      {career.isFreeAgent ? (
+                        <b className="text-warn">AGENTE LIBRE (Sin Club)</b>
+                      ) : (
+                        <>
+                          <b style={{ color: clubAccent.accent }}>{career.club.name}</b> (
+                          {career.club.tier}) · Fin contrato: T{contractEndSeason}
+                        </>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <RoleIcon roleStr={p.role} className="h-4 w-4" />
@@ -306,10 +349,13 @@ export function LegendPage() {
                 {/* Tabular KPIs & Actions */}
                 <div className="flex flex-wrap items-center gap-3 xl:justify-end">
                   <div className="flex flex-wrap items-center divide-x divide-line rounded-md border border-line bg-canvas font-mono tabular-nums">
-                    <div className="px-3 py-1.5">
+                    <div className="px-3 py-1.5" title={p.potScoutTag || undefined}>
                       <div className="text-[10px] text-ink-muted">OVR / POT</div>
                       <div className="text-sm font-bold text-ink">
-                        {ovr} <span className="text-warn">/ {p.pot}</span>
+                        {ovr}{" "}
+                        <span className={potDisp?.revealed ? "text-warn" : "text-cyan-tac"}>
+                          / {potDisp?.text}
+                        </span>
                       </div>
                     </div>
                     <div className="px-3 py-1.5">
@@ -356,7 +402,7 @@ export function LegendPage() {
                 </div>
               </div>
 
-              {/* 5 Focused Navigation Tabs */}
+              {/* Compact 8 Single-Word Navigation Tabs (D4) */}
               <div
                 role="tablist"
                 aria-label="Secciones de Modo Leyenda"
@@ -371,13 +417,19 @@ export function LegendPage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setActiveTab(t.id)}
-                      className={`rounded-md px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         active
-                          ? "bg-elevated text-ink border border-line-strong"
-                          : "text-ink-muted hover:text-ink border border-transparent"
+                          ? "club-tab-active bg-elevated text-ink border border-line-strong"
+                          : "text-ink-secondary hover:text-ink border border-transparent"
                       }`}
                     >
-                      {t.label}
+                      <span>{t.label}</span>
+                      {t.dot && (
+                        <span
+                          className="h-1.5 w-1.5 rounded-full bg-win shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                   );
                 })}

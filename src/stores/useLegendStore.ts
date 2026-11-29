@@ -75,7 +75,29 @@ import {
   executeStreamActivity,
   getStreamAvailability
 } from "../features/legend/legendStreamer.ts";
+import {
+  applyFreeAgentMarketDiscount,
+  calcSeasonContractRT,
+  ensureFallbackOffer,
+  getContractEndSeason,
+  resolveContractOutcome
+} from "../features/legend/legendContracts.ts";
+import {
+  applyInstaValLike,
+  applyInstaValReply,
+  buildUserAuthorRef,
+  generateAmbientProPost,
+  getInstaValWeekKey,
+  pushInstaValPost,
+  seedInitialInstaValFeed
+} from "../features/legend/legendInstaVal.ts";
+import {
+  CURRENT_LEGEND_SAVE_VERSION,
+  hydrateLegendCareer as migrateLegendSave
+} from "../features/legend/legendMigrations.ts";
+import { computeInitialPotRange, refineLegendPotRange } from "../features/legend/legendPot.ts";
 import type {
+  InstaValReplyTone,
   LegendCareerState,
   LegendCircuitLeaderboardRow,
   LegendClubState,
@@ -160,7 +182,7 @@ function hydrateLegendCareer(raw: LegendCareerState): LegendCareerState {
   if (raw.pendingSeasonRecap === undefined) raw.pendingSeasonRecap = null;
   if (!Array.isArray(raw.seasonRecaps)) raw.seasonRecaps = [];
   if (typeof raw.mvpInterviewsCompleted !== "number") raw.mvpInterviewsCompleted = 0;
-  return raw;
+  return migrateLegendSave(raw);
 }
 
 function maybeTriggerFatigueInjury(C: LegendCareerState, cause: string): LegendInjuryState | null {
@@ -1274,6 +1296,76 @@ function enterOffseason(C: LegendCareerState): void {
   const db = useDbStore.getState();
   C.offers = generateLegendOffers(C, db.teams, db.coaches, db.teamMeta, false);
 
+  // Evaluate Expiring Contract & Season Performance Rating (RT 0..100)
+  const rtEval = calcSeasonContractRT(C);
+  C.contractRatingScore = rtEval.rt;
+  C.contractStatusLabel = rtEval.statusLabel;
+  C.contractNote = rtEval.note;
+  C.offseasonTryoutsLeft = 3;
+  C.pendingRenewalOffer = null;
+
+  p.contractSeasonsLeft = Math.max(0, (p.contractSeasonsLeft ?? 1) - 1);
+  if (p.contractSeasonsLeft === 0) {
+    const expiry = resolveContractOutcome(C, rtEval.rt);
+    if (expiry.outcome === "RENEWAL_RAISE" || expiry.outcome === "RENEWAL_FLAT") {
+      C.pendingRenewalOffer = expiry.offer;
+      C.isFreeAgent = false;
+      pushNews(
+        C,
+        "FICHAJE",
+        `${C.club.name} presenta oferta de renovación a ${p.username} (RT ${rtEval.rt}/100)`,
+        expiry.offer.note,
+        {
+          cat: "OFICIAL",
+          source: "MERCADO VCT",
+          teams: [C.club.name],
+          hot: expiry.outcome === "RENEWAL_RAISE"
+        }
+      );
+    } else {
+      C.isFreeAgent = true;
+      C.freeAgentReason = expiry.reason;
+      p.reputation = clamp(p.reputation - 4, 0, 100);
+      p.morale = clamp(p.morale - 3, 15, 100);
+      C.offers = C.offers.map((o, idx) => ({
+        ...o,
+        annualSalary: applyFreeAgentMarketDiscount(o.annualSalary, C.season + idx * 7)
+      }));
+      C.offers = ensureFallbackOffer(C);
+      pushNews(
+        C,
+        "DRAMA",
+        `OFICIAL: ${C.club.name} no renueva a ${p.username}, que pasa a Agencia Libre`,
+        `${expiry.reason} Dispones de 3 pruebas privadas (Tryouts) en el Off-Season y ofertas de respaldo en Circuito Abierto.`,
+        {
+          cat: "DRAMA",
+          source: "MERCADO VCT",
+          teams: [C.club.name],
+          hot: true
+        }
+      );
+      if (C.instaVal) {
+        C.instaVal = pushInstaValPost(C.instaVal, {
+          kind: "contract",
+          authorRef: buildUserAuthorRef(C),
+          preferredTemplates: ["contract_free_agent"],
+          ctx: {
+            season: C.season,
+            phaseLabel: "Off-Season",
+            weekKey: getInstaValWeekKey(C),
+            clubName: C.club.name,
+            clubColor: C.club.color,
+            hype: p.hype
+          },
+          bypassWeeklyCap: true
+        });
+      }
+    }
+  } else {
+    C.isFreeAgent = false;
+    p.contractEndSeason = getContractEndSeason(C.season + 1, p.contractSeasonsLeft);
+  }
+
   const existingRecap = (C.seasonRecaps || []).find((r) => r.season === C.season);
   const recap =
     existingRecap || buildLegendSeasonRecap(C, db.teams, db.coaches, db.teamMeta, bestPhase);
@@ -1357,7 +1449,14 @@ interface LegendStoreState {
   dismissSeasonRecap: () => void;
   openSeasonRecap: (season: number) => void;
   acceptOffer: (offerId: string) => void;
+  acceptRenewalOffer: () => void;
+  declineRenewalOffer: () => void;
+  acceptOpenCircuitOffer: () => void;
   requestPartnerTryout: (clubName: string) => void;
+
+  // InstaVal social feed
+  toggleInstaValLike: (postId: string) => void;
+  replyToInstaValPost: (postId: string, tone: InstaValReplyTone) => void;
 
   // Live viewer controls
   closeViewer: () => void;
@@ -1434,8 +1533,13 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     if (isMvp) p.seasonMvps += 1;
 
     p.careerMaps += mapsPlayed;
-    if (won) p.careerWins += 1;
-    else p.careerLosses += 1;
+    if (won) {
+      p.careerWins += 1;
+      C.seasonSeriesWins = (C.seasonSeriesWins || 0) + 1;
+    } else {
+      p.careerLosses += 1;
+      C.seasonSeriesLosses = (C.seasonSeriesLosses || 0) + 1;
+    }
     p.careerKills += userK;
     p.careerDeaths += userD;
     p.careerAssists += userA;
@@ -1613,6 +1717,75 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     });
     const globalBatch = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 3);
     prependLegendNews(C, userMatchArticle ? [userMatchArticle, ...globalBatch] : globalBatch);
+
+    // Update mid-season Contract RT transparency & refine hidden POT range
+    const midRt = calcSeasonContractRT(C);
+    C.contractRatingScore = midRt.rt;
+    C.contractStatusLabel = midRt.statusLabel;
+    C.contractNote = midRt.note;
+
+    const potRefined = refineLegendPotRange({
+      player: p,
+      ovr: calcLegendOvr(p),
+      seasonsPlayed: C.seasonHistory.length,
+      privateCoachLevel: p.investments.privateCoach || 0
+    });
+    p.potEstMin = potRefined.potEstMin;
+    p.potEstMax = potRefined.potEstMax;
+    p.potRevealed = potRefined.potRevealed;
+    p.potScoutTag = potRefined.potScoutTag;
+    p.potOffsetSeed = potRefined.potOffsetSeed;
+
+    // InstaVal: publish post-match reaction card + 1 ambient pro post
+    if (C.instaVal) {
+      const ivWeekKey = getInstaValWeekKey(C);
+      const streamedRecently = Boolean(
+        C.streaming &&
+          (C.streaming.lastStreamWeekKey === `${C.season}-${C.phase}-${C.stepInSeason - 1}` ||
+            (C.streaming.history[0] &&
+              C.streaming.history[0].season === C.season &&
+              C.streaming.history[0].phaseLabel === getPhaseMeta(payload.fixture.phase, C.season, C.club.territory).short))
+      );
+      const venues = getSeasonVenues(C.season);
+      const venueInfo =
+        payload.fixture.phase === "CHAMPIONS"
+          ? venues.champions
+          : payload.fixture.phase === "MASTERS_2"
+            ? venues.masters2
+            : payload.fixture.phase === "MASTERS_1"
+              ? venues.masters1
+              : null;
+
+      C.instaVal = pushInstaValPost(C.instaVal, {
+        kind: "match",
+        authorRef: buildUserAuthorRef(C),
+        preferredTemplates: won
+          ? isMvp
+            ? ["match_win_mvp", "match_win_clutch"]
+            : ["match_win_clutch", "match_win_mvp"]
+          : ["match_loss_respect"],
+        ctx: {
+          season: C.season,
+          phaseLabel: payload.fixture.stageLabel,
+          weekKey: ivWeekKey,
+          clubName: C.club.name,
+          clubColor: C.club.color,
+          opponentName: payload.fixture.opponentName,
+          agentName: userAgent,
+          city: venueInfo?.city,
+          arena: venueInfo?.arena,
+          scoreStr,
+          rating: finalRating,
+          acs: userAcs,
+          kdStr: `${userK}/${userD}/${userA}`,
+          won,
+          isMvp,
+          streamedRecently,
+          hype: p.hype
+        }
+      });
+      C.instaVal = generateAmbientProPost(C, C.instaVal);
+    }
 
     // Consume temporary Ranked Form Buff after playing an official series
     if (C.streaming && C.streaming.rankedFormBuff > 0) {
@@ -1912,6 +2085,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
       const C: LegendCareerState = {
         version: 1,
+        saveVersion: CURRENT_LEGEND_SAVE_VERSION,
         season: 2027,
         stepInSeason: 1,
         phase: startPhase,
@@ -1954,6 +2128,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           annualSalary: isVisitor ? 28000 : 0,
           contractType: isVisitor ? "VISITOR" : "OPEN_SPLIT",
           contractSeasonsLeft: 1,
+          contractEndSeason: getContractEndSeason(2027, 1),
           rosterRole: "STARTER",
           investments: {
             setup: 0,
@@ -2001,6 +2176,11 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         pendingSeasonRecap: null,
         offers: [],
         tryoutCooldownSteps: 0,
+        isFreeAgent: false,
+        pendingRenewalOffer: null,
+        offseasonTryoutsLeft: 3,
+        seasonSeriesWins: 0,
+        seasonSeriesLosses: 0,
         phaseLog: createInitialPhaseLog(club.tier, 2027),
         cpTable: buildInitialCpTable(club, db.teams, db.teamMeta),
         trophies: [],
@@ -2025,7 +2205,27 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         retired: false,
         lastSavedAt: nowTimeStr()
       };
+      const initPot = computeInitialPotRange({
+        potTrue: C.player.pot,
+        ovr: calcLegendOvr(C.player),
+        age: C.player.age,
+        seasonsPlayed: 0,
+        privateCoachLevel: 0,
+        seedKey: `${C.player.username}|${C.player.countryCode}|${C.player.pot}`
+      });
+      C.player.potEstMin = initPot.potEstMin;
+      C.player.potEstMax = initPot.potEstMax;
+      C.player.potRevealed = initPot.potRevealed;
+      C.player.potScoutTag = initPot.potScoutTag;
+      C.player.potOffsetSeed = initPot.potOffsetSeed;
+
+      const initRt = calcSeasonContractRT(C);
+      C.contractRatingScore = initRt.rt;
+      C.contractStatusLabel = initRt.statusLabel;
+      C.contractNote = initRt.note;
+
       C.streaming = createInitialStreamingState(C.player);
+      C.instaVal = seedInitialInstaValFeed(C);
 
       const originObj =
         SCOUTING_ORIGINS.find((o) => o.id === scoutingOrigin) || SCOUTING_ORIGINS[0];
@@ -2369,6 +2569,29 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       }
 
       prependLegendNews(C, [res.newsItem]);
+      if (C.instaVal) {
+        const lastLog = res.nextStreaming.history[0];
+        C.instaVal = pushInstaValPost(C.instaVal, {
+          kind: "stream",
+          authorRef: buildUserAuthorRef(C),
+          preferredTemplates:
+            activityId === "watchparty"
+              ? ["stream_watchparty"]
+              : activityId === "ranked_grind"
+                ? ["stream_ranked_clip"]
+                : ["stream_chill_qa"],
+          ctx: {
+            season: C.season,
+            phaseLabel: getPhaseMeta(C.phase, C.season, C.club.territory).short,
+            weekKey: getInstaValWeekKey(C),
+            clubName: C.isFreeAgent ? undefined : C.club.name,
+            clubColor: C.isFreeAgent ? undefined : C.club.color,
+            agentName: C.preMatchAgent || C.player._agentPool[0] || "Jett",
+            viewers: lastLog?.peakViewers,
+            hype: p.hype
+          }
+        });
+      }
       const streamInj =
         activityId === "ranked_grind"
           ? maybeTriggerFatigueInjury(C, "Maratón extrema de Ranked Radiante en directo")
@@ -2461,10 +2684,27 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     startNextSeason: () => {
       const cur = get().career;
       if (!cur || cur.phase !== "OFFSEASON") return;
+      if (cur.isFreeAgent) {
+        notify(
+          "Eres Agente Libre: firma una oferta o acepta el respaldo de Circuito Abierto en la pestaña Contratos antes de iniciar la nueva temporada.",
+          "warn"
+        );
+        set({ activeTab: "offers" });
+        return;
+      }
+      if (cur.pendingRenewalOffer) {
+        notify(
+          "Tienes una oferta de renovación pendiente en la pestaña Contratos. Acéptala o recházala antes de arrancar la temporada.",
+          "warn"
+        );
+        set({ activeTab: "offers" });
+        return;
+      }
       const C = cloneLegendCareer(cur);
       const db = useDbStore.getState();
       const p = C.player;
 
+      const wasPotRevealed = Boolean(p.potRevealed);
       C.season += 1;
       C.stepInSeason = 1;
       p.age += 1;
@@ -2477,6 +2717,25 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       p.seasonAcsSum = 0;
       p.seasonRatingSum = 0;
       p.seasonMvps = 0;
+      C.seasonSeriesWins = 0;
+      C.seasonSeriesLosses = 0;
+      C.offseasonTryoutsLeft = 3;
+
+      if (p.contractSeasonsLeft <= 0) p.contractSeasonsLeft = 1;
+      p.contractEndSeason = getContractEndSeason(C.season, p.contractSeasonsLeft);
+
+      // Refine / reveal hidden POT with new age & completed seasons
+      const refinedPot = refineLegendPotRange({
+        player: p,
+        ovr: calcLegendOvr(p),
+        seasonsPlayed: C.seasonHistory.length,
+        privateCoachLevel: p.investments.privateCoach || 0
+      });
+      p.potEstMin = refinedPot.potEstMin;
+      p.potEstMax = refinedPot.potEstMax;
+      p.potRevealed = refinedPot.potRevealed;
+      p.potScoutTag = refinedPot.potScoutTag;
+      p.potOffsetSeed = refinedPot.potOffsetSeed;
 
       // Clear injury on offseason break & tick parallel creator contract
       C.injury = null;
@@ -2518,7 +2777,15 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       updateRosterLock(C);
       C.nextMatch = buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
 
+      const freshRt = calcSeasonContractRT(C);
+      C.contractRatingScore = freshRt.rt;
+      C.contractStatusLabel = freshRt.statusLabel;
+      C.contractNote = freshRt.note;
+
       const newVenues = getSeasonVenues(C.season);
+      if (C.instaVal) {
+        C.instaVal = generateAmbientProPost(C, C.instaVal);
+      }
       pushNews(
         C,
         "OFICIAL",
@@ -2540,7 +2807,12 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       prependLegendNews(C, newSeasonWorldNews);
 
       commit(C, { activeTab: "week" });
-      notify(`Temporada ${C.season} iniciada · Champions en ${newVenues.champions.city}.`, "success");
+      notify(
+        !wasPotRevealed && p.potRevealed
+          ? `Temporada ${C.season} iniciada · ¡Potencial real revelado: ${p.pot} (${p.potScoutTag})!`
+          : `Temporada ${C.season} iniciada · Champions en ${newVenues.champions.city}.`,
+        "success"
+      );
     },
 
     spendSkillPoint: (stat) => {
@@ -2551,7 +2823,12 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const curVal = p[stat];
       const maxStat = Math.min(99, p.pot + 2);
       if (curVal >= maxStat) {
-        notify(`${stat.toUpperCase()} ya alcanzó el tope de tu Potencial actual (${maxStat}).`, "warn");
+        notify(
+          p.potRevealed
+            ? `${stat.toUpperCase()} ya alcanzó el tope de tu Potencial (${maxStat}).`
+            : `${stat.toUpperCase()} alcanzó tu techo actual de desarrollo.`,
+          "warn"
+        );
         return;
       }
       const cost = calcStatUpgradeCost(curVal);
@@ -2565,9 +2842,27 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const newOvr = calcLegendOvr(p);
       if (newOvr > p.pot) p.pot = newOvr;
 
+      const wasRevealed = Boolean(p.potRevealed);
+      const refined = refineLegendPotRange({
+        player: p,
+        ovr: newOvr,
+        seasonsPlayed: C.seasonHistory.length,
+        privateCoachLevel: p.investments.privateCoach || 0
+      });
+      p.potEstMin = refined.potEstMin;
+      p.potEstMax = refined.potEstMax;
+      p.potRevealed = refined.potRevealed;
+      p.potScoutTag = refined.potScoutTag;
+      p.potOffsetSeed = refined.potOffsetSeed;
+
       evaluateLegendAchievements(C);
       commit(C);
-      notify(`${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP).`, "success");
+      notify(
+        !wasRevealed && p.potRevealed
+          ? `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP) · ¡Potencial confirmado: ${p.pot}!`
+          : `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP).`,
+        "success"
+      );
     },
 
     startLearning: (type, target) => {
@@ -2717,6 +3012,51 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
             hot: true
           }
         );
+      }
+
+      if (key === "privateCoach") {
+        const wasRevealed = Boolean(p.potRevealed);
+        const refined = refineLegendPotRange({
+          player: p,
+          ovr: calcLegendOvr(p),
+          seasonsPlayed: C.seasonHistory.length,
+          privateCoachLevel: nextLvl
+        });
+        p.potEstMin = refined.potEstMin;
+        p.potEstMax = refined.potEstMax;
+        p.potRevealed = refined.potRevealed;
+        p.potScoutTag = refined.potScoutTag;
+        p.potOffsetSeed = refined.potOffsetSeed;
+        extraNote =
+          !wasRevealed && refined.potRevealed
+            ? ` · ¡Potencial revelado: ${p.pot}!`
+            : !refined.potRevealed
+              ? ` · Evaluación afinada: ${refined.potEstMin}–${refined.potEstMax}?`
+              : "";
+      }
+
+      if (
+        C.instaVal &&
+        (key === "residence" ||
+          key === "lifestyle" ||
+          key === "ownAcademy" ||
+          key === "openClubStake" ||
+          key === "peripheralBrand")
+      ) {
+        C.instaVal = pushInstaValPost(C.instaVal, {
+          kind: "lifestyle",
+          authorRef: buildUserAuthorRef(C),
+          preferredTemplates: ["lifestyle_upgrade"],
+          ctx: {
+            season: C.season,
+            phaseLabel: getPhaseMeta(C.phase, C.season, C.club.territory).short,
+            weekKey: getInstaValWeekKey(C),
+            clubName: C.isFreeAgent ? undefined : C.club.name,
+            clubColor: C.isFreeAgent ? undefined : C.club.color,
+            customTag: labelBought,
+            hype: p.hype
+          }
+        });
       }
 
       evaluateLegendAchievements(C);
@@ -2895,10 +3235,17 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.player.contractType = offer.contractType;
       C.player.annualSalary = offer.annualSalary;
       C.player.contractSeasonsLeft = offer.contractYears;
+      C.player.contractEndSeason = getContractEndSeason(
+        C.phase === "OFFSEASON" ? C.season + 1 : C.season,
+        offer.contractYears
+      );
       C.player.rosterRole = offer.rosterRole;
       C.player.coachTrust = 70;
       C.player.morale = clamp(C.player.morale + 10, 20, 100);
       C.player.hype = clamp(C.player.hype + (offer.tier === "PARTNER" ? 12 : 4), 0, 100);
+      C.isFreeAgent = false;
+      C.freeAgentReason = undefined;
+      C.pendingRenewalOffer = null;
       C.offers = C.offers.filter((o) => o.id !== offer.id);
 
       // Signing bonus on Partner contracts
@@ -2931,6 +3278,30 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           ? null
           : buildOpponentFixture(C, db.teams, db.coaches, db.teamMeta);
 
+      const newRt = calcSeasonContractRT(C);
+      C.contractRatingScore = newRt.rt;
+      C.contractStatusLabel = newRt.statusLabel;
+      C.contractNote = newRt.note;
+
+      if (C.instaVal) {
+        C.instaVal = pushInstaValPost(C.instaVal, {
+          kind: "contract",
+          authorRef: buildUserAuthorRef(C),
+          preferredTemplates: ["contract_signed"],
+          ctx: {
+            season: C.season,
+            phaseLabel: getPhaseMeta(C.phase, C.season, C.club.territory).short,
+            weekKey: getInstaValWeekKey(C),
+            clubName: C.club.name,
+            clubColor: C.club.color,
+            contractSeasons: offer.contractYears,
+            salary: offer.annualSalary,
+            hype: C.player.hype
+          },
+          bypassWeeklyCap: true
+        });
+      }
+
       pushNews(
         C,
         "FICHAJE",
@@ -2951,6 +3322,127 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       notify(`¡Fichado por ${C.club.name}!`, "success");
     },
 
+    acceptRenewalOffer: () => {
+      const cur = get().career;
+      if (!cur || cur.retired || !cur.pendingRenewalOffer) return;
+      const C = cloneLegendCareer(cur);
+      const ren = C.pendingRenewalOffer!;
+      C.player.annualSalary = ren.proposedSalary;
+      C.player.contractSeasonsLeft = ren.proposedSeasons;
+      C.player.contractEndSeason = getContractEndSeason(C.season + 1, ren.proposedSeasons);
+      C.player.rosterRole = ren.rosterRole;
+      C.player.morale = clamp(C.player.morale + 8, 20, 100);
+      C.player.coachTrust = clamp(C.player.coachTrust + 6, 0, 100);
+      C.pendingRenewalOffer = null;
+      C.isFreeAgent = false;
+      C.freeAgentReason = undefined;
+
+      if (C.instaVal) {
+        C.instaVal = pushInstaValPost(C.instaVal, {
+          kind: "contract",
+          authorRef: buildUserAuthorRef(C),
+          preferredTemplates: ["contract_renewed"],
+          ctx: {
+            season: C.season,
+            phaseLabel: "Off-Season",
+            weekKey: getInstaValWeekKey(C),
+            clubName: C.club.name,
+            clubColor: C.club.color,
+            contractSeasons: ren.proposedSeasons,
+            salary: ren.proposedSalary,
+            hype: C.player.hype
+          },
+          bypassWeeklyCap: true
+        });
+      }
+
+      pushNews(
+        C,
+        "FICHAJE",
+        `OFICIAL: ${C.player.username} renueva con ${C.club.name} hasta T${C.player.contractEndSeason}`,
+        `Acuerdo cerrado por ${ren.proposedSeasons} temporada(s) con salario de ${fmtMoney(ren.proposedSalary)}/año.`,
+        {
+          cat: "OFICIAL",
+          source: "MERCADO VCT",
+          teams: [C.club.name],
+          hot: ren.proposedSalary > ren.previousSalary
+        }
+      );
+
+      commit(C);
+      notify(
+        `Renovación firmada con ${C.club.name} (${ren.proposedSeasons}T · ${fmtMoney(ren.proposedSalary)}/año).`,
+        "success"
+      );
+    },
+
+    declineRenewalOffer: () => {
+      const cur = get().career;
+      if (!cur || cur.retired || !cur.pendingRenewalOffer) return;
+      const C = cloneLegendCareer(cur);
+      const prevClub = C.club.name;
+      C.pendingRenewalOffer = null;
+      C.isFreeAgent = true;
+      C.freeAgentReason = `Rechazaste la renovación con ${prevClub} para explorar la Agencia Libre.`;
+      C.player.reputation = clamp(C.player.reputation - 4, 0, 100);
+      C.player.morale = clamp(C.player.morale - 3, 15, 100);
+      C.offers = C.offers.map((o, idx) => ({
+        ...o,
+        annualSalary: applyFreeAgentMarketDiscount(o.annualSalary, C.season + idx * 5)
+      }));
+      C.offers = ensureFallbackOffer(C);
+      if (typeof C.offseasonTryoutsLeft !== "number") C.offseasonTryoutsLeft = 3;
+
+      if (C.instaVal) {
+        C.instaVal = pushInstaValPost(C.instaVal, {
+          kind: "contract",
+          authorRef: buildUserAuthorRef(C),
+          preferredTemplates: ["contract_free_agent"],
+          ctx: {
+            season: C.season,
+            phaseLabel: "Off-Season",
+            weekKey: getInstaValWeekKey(C),
+            clubName: prevClub,
+            clubColor: C.club.color,
+            hype: C.player.hype
+          },
+          bypassWeeklyCap: true
+        });
+      }
+
+      pushNews(
+        C,
+        "FICHAJE",
+        `${C.player.username} rechaza renovar con ${prevClub} y sale a Agencia Libre`,
+        `La decisión es definitiva: entra al mercado con ${C.offseasonTryoutsLeft} Tryouts disponibles y respaldo de Circuito Abierto.`,
+        {
+          cat: "RUMOR",
+          source: "MERCADO VCT",
+          teams: [prevClub],
+          hot: true
+        }
+      );
+
+      commit(C);
+      notify(`Saliste a Agencia Libre (-4 Rep, -3 Moral). Usa tus Tryouts o elige una oferta.`, "warn");
+    },
+
+    acceptOpenCircuitOffer: () => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      const ensured = ensureFallbackOffer(cur);
+      const openOffer = ensured.find(
+        (o) => o.tier === "OPEN" || o.tier === "GAME_CHANGERS" || o.tier === "VISITOR_CN"
+      );
+      if (!openOffer) return;
+      if (!cur.offers.some((o) => o.id === openOffer.id)) {
+        const C = cloneLegendCareer(cur);
+        C.offers = ensured;
+        commit(C);
+      }
+      get().acceptOffer(openOffer.id);
+    },
+
     requestPartnerTryout: (clubName) => {
       const cur = get().career;
       if (!cur || cur.retired) return;
@@ -2958,7 +3450,17 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         notify("Roster Lock activo: espera a cerrar el torneo actual para solicitar pruebas.", "warn");
         return;
       }
-      if (cur.tryoutCooldownSteps > 0) {
+      const isOffseasonFA = cur.phase === "OFFSEASON" && Boolean(cur.isFreeAgent);
+      if (isOffseasonFA) {
+        const left = cur.offseasonTryoutsLeft ?? 3;
+        if (left <= 0) {
+          notify(
+            "Ya usaste tus 3 Tryouts del Off-Season. Acepta una de tus ofertas activas o el respaldo de Circuito Abierto.",
+            "warn"
+          );
+          return;
+        }
+      } else if (cur.tryoutCooldownSteps > 0) {
         notify(`Debes esperar ${cur.tryoutCooldownSteps} semana(s) antes de solicitar otra prueba.`, "warn");
         return;
       }
@@ -2972,7 +3474,11 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const clubOvr = calcClubAvgOvr(roster, db.coaches[clubName]);
       const res = checkResidencyCompliance(C.player.territory, meta.reg, meta.reg === "CHINA" ? 1 : 0);
 
-      C.tryoutCooldownSteps = 2;
+      if (isOffseasonFA) {
+        C.offseasonTryoutsLeft = Math.max(0, (C.offseasonTryoutsLeft ?? 3) - 1);
+      } else {
+        C.tryoutCooldownSteps = 2;
+      }
       if (!res.ok) {
         commit(C);
         notify(`${clubName} rechazó la prueba por regla 3/5 de residencia.`, "error");
@@ -2983,10 +3489,13 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (score >= 12) {
         const brandMult = 1 + (C.player.investments.brandAgent || 0) * 0.12;
         const role = ovr >= clubOvr + 1 ? "STAR" : ovr >= clubOvr - 4 ? "STARTER" : "SIXTH_MAN";
-        const salary = Math.max(
+        const baseSalary = Math.max(
           PARTNER_MIN_SALARY,
           Math.round(((PARTNER_MIN_SALARY + Math.max(0, ovr - 78) * 14000) * brandMult) / 1000) * 1000
         );
+        const salary = isOffseasonFA
+          ? Math.max(PARTNER_MIN_SALARY, applyFreeAgentMarketDiscount(baseSalary, C.season + clubName.length))
+          : baseSalary;
         const newOffer: LegendContractOffer = {
           id: `OFF-TRY-${clubName}-${Date.now().toString(36)}`,
           clubName,
@@ -2997,7 +3506,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           clubOvr,
           annualSalary: salary,
           contractType: "PARTNER_PROTECTED",
-          contractYears: 2,
+          contractYears: isOffseasonFA ? 1 : 2,
           rosterRole: role,
           isEmergency: false,
           residencyOk: true,
@@ -3027,6 +3536,38 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           "warn"
         );
       }
+    },
+
+    toggleInstaValLike: (postId) => {
+      const cur = get().career;
+      if (!cur || !cur.instaVal || cur.retired) return;
+      const C = cloneLegendCareer(cur);
+      const res = applyInstaValLike(C.instaVal!, postId, getInstaValWeekKey(C));
+      C.instaVal = res.nextState;
+      if (res.deltas.hype) {
+        C.player.hype = clamp(C.player.hype + res.deltas.hype, 0, 100);
+      }
+      commit(C);
+      if (res.rewarded) notify(res.summary, "success");
+    },
+
+    replyToInstaValPost: (postId, tone) => {
+      const cur = get().career;
+      if (!cur || !cur.instaVal || cur.retired) return;
+      const C = cloneLegendCareer(cur);
+      const res = applyInstaValReply(C.instaVal!, postId, tone, getInstaValWeekKey(C));
+      C.instaVal = res.nextState;
+      const p = C.player;
+      if (res.deltas.hype) p.hype = clamp(p.hype + res.deltas.hype, 0, 100);
+      if (res.deltas.reputation) p.reputation = clamp(p.reputation + res.deltas.reputation, 0, 100);
+      if (res.deltas.morale) p.morale = clamp(p.morale + res.deltas.morale, 15, 100);
+      if (res.deltas.coachTrust) p.coachTrust = clamp(p.coachTrust + res.deltas.coachTrust, 0, 100);
+      if (res.deltas.conf) {
+        const cap = Math.min(99, p.pot + 2);
+        p.conf = clamp(p.conf + res.deltas.conf, 40, cap);
+      }
+      commit(C);
+      notify(res.summary, res.rewarded ? "success" : "info");
     },
 
     closeViewer: () => {
