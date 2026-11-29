@@ -20,6 +20,7 @@ import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 import { LEGEND_ACHIEVEMENTS_CATALOG, SUBREGIONS } from "./constants.ts";
+import { LegendTrophyCabinet } from "./LegendTrophyCabinet.tsx";
 import { calcLegendOvr, fmtMoney } from "./legendHelpers.ts";
 import type {
   LegendDecisionPrompt,
@@ -300,29 +301,7 @@ export function LegendRetiredScreen() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-            <Trophy className="h-4 w-4 text-warn" />
-            <span>Vitrina de Trofeos ({career.trophies.length})</span>
-          </div>
-          {career.trophies.length === 0 ? (
-            <p className="text-xs text-ink-muted">Sin trofeos oficiales registrados.</p>
-          ) : (
-            <div className="divide-y divide-line rounded-md border border-line bg-canvas">
-              {career.trophies.map((t) => (
-                <div key={t.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
-                  <div>
-                    <div className="font-semibold text-ink">{t.title}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">
-                      {t.season} · {t.club} · {t.score} vs {t.opponent}
-                    </div>
-                  </div>
-                  {t.wasMvp && <span className="font-mono font-bold text-warn">MVP</span>}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <LegendTrophyCabinet trophies={career.trophies} variant="retired" />
 
         <div className="space-y-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-ink">

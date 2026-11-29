@@ -5,8 +5,7 @@ import {
   Crown,
   Lock,
   MapPin,
-  Search,
-  Trophy
+  Search
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
@@ -35,6 +34,7 @@ import {
 } from "./legendHelpers.ts";
 import { calcSeasonContractRT, getContractEndSeason } from "./legendContracts.ts";
 import { normalizeLegendNewsItem } from "./legendNewsEngine.ts";
+import { LegendTrophyCabinet } from "./LegendTrophyCabinet.tsx";
 import type { LegendNewsCategory, LegendPhaseOutcome } from "./types.ts";
 
 function phaseStatusMeta(status: LegendPhaseOutcome["status"]): { label: string; cls: string } {
@@ -855,35 +855,8 @@ export function LegacyTab() {
 
       {/* Trophies & Achievements */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        <div className="lg:col-span-6 rounded-lg border border-line bg-surface p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Trophy className="h-4 w-4 text-warn" />
-            <h3 className="font-display-vct text-xl font-bold text-ink">
-              Vitrina de Trofeos ({career.trophies.length})
-            </h3>
-          </div>
-          {career.trophies.length === 0 ? (
-            <p className="text-xs text-ink-muted py-3">
-              Aún no has levantado un trofeo oficial. Conquista Qualifier Playoffs, Kickoff, VCT
-              Cups, Masters o Champions para llenar tu vitrina.
-            </p>
-          ) : (
-            <div className="divide-y divide-line rounded-md border border-line bg-canvas">
-              {career.trophies.map((t) => (
-                <div key={t.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
-                  <div>
-                    <div className="font-semibold text-ink">{t.title}</div>
-                    <div className="font-mono text-[11px] text-ink-muted">
-                      {t.season} · {t.club} · Final {t.score} vs {t.opponent}
-                    </div>
-                  </div>
-                  <span className="font-mono text-[11px] font-bold text-warn">
-                    {t.wasMvp ? "MVP ★" : t.tier}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="lg:col-span-6 rounded-lg border border-line bg-surface p-5">
+          <LegendTrophyCabinet trophies={career.trophies} variant="tab" />
         </div>
 
         <div className="lg:col-span-6 rounded-lg border border-line bg-surface p-5 space-y-3">
