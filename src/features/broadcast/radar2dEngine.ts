@@ -26,6 +26,7 @@ export type {
   Point2D,
   RadarActorMeta,
   RadarEvent,
+  RadarReviveEvent,
   RadarThemeColors,
   RadarUtility,
   RoundPhase,

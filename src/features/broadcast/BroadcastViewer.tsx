@@ -1246,38 +1246,65 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
                                     killer?.ti === 0 ? "var(--team-a)" : "var(--team-b)";
                                   const vCol =
                                     victim?.ti === 0 ? "var(--team-a)" : "var(--team-b)";
+                                  const revivesAfter = (r.revives || []).filter(
+                                    (rv) => rv.afterEventIdx === ei + 1
+                                  );
 
                                   return (
-                                    <div
-                                      key={ei}
-                                      className="flex items-center justify-between gap-2 rounded bg-surface/80 px-2 py-1 text-[10.5px]"
-                                    >
-                                      <div className="flex flex-wrap items-center gap-1 min-w-0">
-                                        <span className="font-bold" style={{ color: kCol }}>
-                                          {killer?.u.p.n || ev.k}
-                                        </span>
-                                        {assist && (
-                                          <span className="text-ink-muted text-[9.5px]">
-                                            (+{assist.u.p.n})
+                                    <div key={ei} className="space-y-1">
+                                      <div className="flex items-center justify-between gap-2 rounded bg-surface/80 px-2 py-1 text-[10.5px]">
+                                        <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                          <span className="font-bold" style={{ color: kCol }}>
+                                            {killer?.u.p.n || ev.k}
                                           </span>
-                                        )}
-                                        <span className="text-ink-muted">→</span>
-                                        <span className="font-semibold" style={{ color: vCol }}>
-                                          {victim?.u.p.n || ev.v}
-                                        </span>
+                                          {assist && (
+                                            <span className="text-ink-muted text-[9.5px]">
+                                              (+{assist.u.p.n})
+                                            </span>
+                                          )}
+                                          <span className="text-ink-muted">→</span>
+                                          <span className="font-semibold" style={{ color: vCol }}>
+                                            {victim?.u.p.n || ev.v}
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          {ev.fb && (
+                                            <span className="rounded border border-warn/45 bg-warn/15 px-1 text-[9px] font-bold text-warn">
+                                              FB
+                                            </span>
+                                          )}
+                                          {ev.tr && (
+                                            <span className="rounded border border-cyan-tac/45 bg-cyan-tac/15 px-1 text-[9px] font-bold text-cyan-tac">
+                                              TR
+                                            </span>
+                                          )}
+                                        </div>
                                       </div>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        {ev.fb && (
-                                          <span className="rounded border border-warn/45 bg-warn/15 px-1 text-[9px] font-bold text-warn">
-                                            FB
-                                          </span>
-                                        )}
-                                        {ev.tr && (
-                                          <span className="rounded border border-cyan-tac/45 bg-cyan-tac/15 px-1 text-[9px] font-bold text-cyan-tac">
-                                            TR
-                                          </span>
-                                        )}
-                                      </div>
+
+                                      {revivesAfter.map((rv, rvi) => {
+                                        const caster = activeMapStatsMap[rv.casterId];
+                                        const target = activeMapStatsMap[rv.targetId];
+                                        const isClove = rv.type === "CLOVE_ULT";
+                                        return (
+                                          <div
+                                            key={`rv-${ei}-${rvi}`}
+                                            className={`flex items-center justify-between gap-2 rounded border px-2 py-1 text-[10px] ${
+                                              isClove
+                                                ? "border-purple-500/40 bg-purple-500/10 text-purple-300"
+                                                : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                            }`}
+                                          >
+                                            <span className="truncate">
+                                              {isClove
+                                                ? `ULT CLOVE · ${target?.u.p.n || rv.targetId} se autorevive (${rv.succeeded ? "completó kill/asist." : "expiró sin kill/asist."})`
+                                                : `ULT SAGE · ${caster?.u.p.n || "Sage"} revive a ${target?.u.p.n || rv.targetId}`}
+                                            </span>
+                                            <span className="rounded border border-current/35 px-1 text-[8.5px] font-bold shrink-0">
+                                              {isClove ? "NO ME MUERO" : "RESURRECCIÓN"}
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
                                     </div>
                                   );
                                 })}

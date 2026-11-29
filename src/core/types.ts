@@ -317,6 +317,15 @@ export interface TimeoutEvent {
   diagnosis?: string;
 }
 
+export interface ReviveEvent {
+  type: "SAGE_RES" | "CLOVE_ULT";
+  agent: "Sage" | "Clove";
+  casterId: string;
+  targetId: string;
+  afterEventIdx: number;
+  succeeded: boolean;
+}
+
 export interface HighlightEvent {
   r: number;
   t: "ace" | "cl" | "mk" | "up" | "to";
@@ -329,6 +338,7 @@ export interface RoundResult {
   win: 0 | 1;
   econ: [EconType, EconType];
   ev: KillEvent[];
+  revives?: ReviveEvent[];
   cl: ClutchInfo | null;
   hl: HighlightEvent[];
   timeouts: TimeoutEvent[];

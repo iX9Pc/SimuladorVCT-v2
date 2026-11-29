@@ -31,6 +31,7 @@ const DEBUG_TAG_CLS: Record<DebugLogKind, string> = {
   DETECT: "text-amber-400",
   SHOT: "text-orange-400",
   KILL: "text-red-400",
+  REVIVE: "text-emerald-300",
   STUCK: "text-purple-400",
   GUARD: "text-rose-500",
   ROTATE: "text-sky-400",
@@ -119,7 +120,18 @@ export function Radar2DCanvas({
   const phaseInfo = PHASE_META[currentPhase];
   const atkTeam = match.teams[plan.atkTi];
   const defTeam = match.teams[plan.defTi];
-  const recentEvents = plan.events.filter((e) => e.t <= time).slice(-4).reverse();
+  const winnerTeam = match.teams[plan.simWinnerTi];
+  const recentFeed = [
+    ...plan.events
+      .filter((e) => e.t <= time)
+      .map((ev) => ({ kind: "kill" as const, t: ev.t, ev })),
+    ...(plan.revives || [])
+      .filter((rv) => rv.t <= time)
+      .map((rv) => ({ kind: "revive" as const, t: rv.t, rv }))
+  ]
+    .sort((a, b) => a.t - b.t)
+    .slice(-4)
+    .reverse();
   const visibleDebugLogs = debugMode
     ? plan.debugLogs.filter((l) => l.t <= time).slice(-14).reverse()
     : [];
@@ -260,12 +272,55 @@ export function Radar2DCanvas({
           </button>
         </div>
 
-        {/* Live Killfeed synced to scrubber */}
+        {/* Authoritative Round Result Banner once round ends */}
+        {currentPhase === "ROUND_END" && (
+          <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[10.5px]">
+            <span className="font-bold text-emerald-300 truncate">
+              R{round.n} · GANADOR: {winnerTeam.name} ({round.score[0]}-{round.score[1]})
+            </span>
+            <span className="text-[9.5px] text-ink-secondary shrink-0">{plan.winReason}</span>
+          </div>
+        )}
+
+        {/* Live Killfeed & Ult Revives synced 1-to-1 with Log de Rondas */}
         <div className="space-y-1 min-h-[56px]">
-          {recentEvents.length > 0 ? (
-            recentEvents.map((ev, idx) => {
+          {recentFeed.length > 0 ? (
+            recentFeed.map((item, idx) => {
+              if (item.kind === "revive") {
+                const rv = item.rv;
+                const caster = plan.actors[rv.casterId];
+                const target = plan.actors[rv.targetId];
+                if (!target) return null;
+                const isClove = rv.type === "CLOVE_ULT";
+                return (
+                  <div
+                    key={`rv-${rv.targetId}-${idx}`}
+                    className={`flex items-center justify-between gap-2 rounded border px-2 py-1 font-mono text-[10.5px] ${
+                      isClove
+                        ? "border-purple-500/40 bg-purple-500/10 text-purple-300"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                    }`}
+                  >
+                    <div className="truncate flex items-center gap-1">
+                      <span className="font-bold">
+                        {isClove ? "ULT CLOVE" : "ULT SAGE"}
+                      </span>
+                      <span className="text-ink-muted">·</span>
+                      <span className="truncate">
+                        {isClove
+                          ? `${target.name} se autorevive (${rv.succeeded ? "kill/asist. lograda" : "expira sin kill/asist."})`
+                          : `${caster?.name || "Sage"} revive a ${target.name}`}
+                      </span>
+                    </div>
+                    <span className="text-[9.5px] text-ink-muted shrink-0">{rv.t.toFixed(1)}s</span>
+                  </div>
+                );
+              }
+
+              const ev = item.ev;
               const killer = plan.actors[ev.k];
               const victim = plan.actors[ev.v];
+              const assist = ev.as ? plan.actors[ev.as] : null;
               if (!killer || !victim) return null;
               return (
                 <div
@@ -276,6 +331,9 @@ export function Radar2DCanvas({
                     <span className={`font-semibold ${killer.isAtk ? "text-orange-400" : "text-sky-400"}`}>
                       {killer.name}
                     </span>
+                    {assist && (
+                      <span className="text-[9px] text-ink-muted">(+{assist.name})</span>
+                    )}
                     <span className="text-[9px] text-ink-muted">[{ev.weapon}]</span>
                     <span className="text-ink-muted">→</span>
                     <span className={`opacity-85 ${victim.isAtk ? "text-orange-400" : "text-sky-400"}`}>
@@ -294,7 +352,7 @@ export function Radar2DCanvas({
             })
           ) : (
             <div className="font-mono text-[10.5px] text-ink-muted py-2 text-center">
-              R{round.n} · {plan.winReason} · {match.teams[plan.simWinnerTi].name} ({round.score[0]}-{round.score[1]})
+              R{round.n} · {plan.winReason} · {winnerTeam.name} ({round.score[0]}-{round.score[1]})
             </div>
           )}
         </div>

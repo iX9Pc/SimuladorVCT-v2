@@ -1,4 +1,4 @@
-import type { EconType, MatchResult, RoleName, RoundResult } from "../../../core/index.ts";
+import type { EconType, KillEvent, MatchResult, RoleName, RoundResult } from "../../../core/index.ts";
 import {
   astarPath,
   DOOR_LOS_OPEN_THRESHOLD,
@@ -32,6 +32,7 @@ import type {
   Point2D,
   RadarActorMeta,
   RadarEvent,
+  RadarReviveEvent,
   RadarUtility,
   RoundPhase,
   RoundPlan,
@@ -325,6 +326,7 @@ export function simulateTacticalRound(
       actors: {},
       frames: [],
       events: [],
+      revives: [],
       traces: [],
       utilities: [],
       debugLogs: [],
@@ -535,8 +537,34 @@ export function simulateTacticalRound(
 
   const utilities: RadarUtility[] = [];
   const events: RadarEvent[] = [];
+  const radarRevives: RadarReviveEvent[] = [];
   const traces: BulletTrace[] = [];
   const frames: SimFrame[] = [];
+
+  // Authoritative round script from core match engine (guarantees 1-to-1 sync with Log de Rondas & R.win)
+  const scriptKills: KillEvent[] = Array.isArray(R.ev) ? R.ev : [];
+  const scriptRevives = Array.isArray(R.revives) ? R.revives : [];
+  const killTimes: number[] = [];
+  {
+    let cursor = 4.2 + rng() * 2.0;
+    for (let i = 0; i < scriptKills.length; i++) {
+      if (i > 0) {
+        cursor += scriptKills[i].tr ? 0.55 + rng() * 0.7 : 1.4 + rng() * 1.8;
+      }
+      killTimes.push(cursor);
+    }
+    const maxKillT = killTimes.length > 0 ? killTimes[killTimes.length - 1] : 0;
+    if (maxKillT > 26.5) {
+      const scale = (26.5 - 4.2) / Math.max(1, maxKillT - 4.2);
+      for (let i = 0; i < killTimes.length; i++) {
+        killTimes[i] = 4.2 + (killTimes[i] - 4.2) * scale;
+      }
+    }
+  }
+  let nextEvIdx = 0;
+  const appliedRevives = new Set<number>();
+  let pendingCloveExpiry: { id: string; expireAt: number; radarReviveIdx: number } | null = null;
+  let lastSteerEvIdx = -1;
 
   // Dynamic rotating doors (e.g., Lotus C Link & A Tree doors) start CLOSED every round
   const simDoors: SimDoor[] = (nav.doors || []).map((d) => ({
@@ -567,11 +595,8 @@ export function simulateTacticalRound(
   let lastContactPos: Point2D | null = null;
   let lastContactTime = -99;
   const siteSpottedAttackers: Record<string, Set<string>> = {};
-  let firstBloodDone = false;
-  let lastKillTime = -99;
-  let lastKillTeam: 0 | 1 | null = null;
   let simWinnerTi: 0 | 1 = R.win;
-  let winReason = "Eliminación";
+  let winReason = R.win === atkTi ? "Eliminación defensora" : "Eliminación atacante";
 
   logDebug(0, "PHASE", `BUY_SPAWN · ${strategy} hacia Site ${targetSite.id}`);
 
@@ -825,6 +850,177 @@ export function simulateTacticalRound(
     return { visible: inFov, hasLos: true, dist, angleToTarget };
   };
 
+  // Trigger any authoritative Sage Resurrection or Clove Not Dead Yet revives anchored after `evCount` kills
+  const triggerRevivesAtIdx = (evCount: number, t: number) => {
+    scriptRevives.forEach((rv, idx) => {
+      if (appliedRevives.has(idx) || rv.afterEventIdx !== evCount) return;
+      appliedRevives.add(idx);
+      const target = agentMap[rv.targetId];
+      if (!target) return;
+
+      target.state = "HOLDING_ANGLE";
+      target.hp = target.maxHp;
+      target.ammo = target.maxAmmo;
+      target.vx = 0;
+      target.vy = 0;
+      target.targetId = null;
+      const rallyPt = pickWalkableNear(nav, targetSite.pt, 6.5, rng, 2);
+      assignRoute(target, rallyPt);
+
+      utilities.push({
+        type: "revive",
+        ti: target.ti,
+        isAtk: target.isAtk,
+        start: t,
+        end: t + 1.8,
+        x: target.x,
+        y: target.y,
+        r: 4.8,
+        agent: rv.agent
+      });
+
+      const radarReviveIdx = radarRevives.length;
+      radarRevives.push({
+        t,
+        type: rv.type,
+        agent: rv.agent,
+        casterId: rv.casterId,
+        targetId: rv.targetId,
+        pos: [target.x, target.y],
+        succeeded: rv.succeeded
+      });
+
+      const casterName = agentMap[rv.casterId]?.meta.name || rv.agent;
+      logDebug(
+        t,
+        "REVIVE",
+        rv.type === "SAGE_RES"
+          ? `ULT SAGE · ${casterName} revive a ${target.meta.name}`
+          : `ULT CLOVE · ${target.meta.name} activa No Me Muero (${rv.succeeded ? "busca kill/asist." : "ventana temporal"})`,
+        rv.targetId
+      );
+
+      // If Clove failed to secure a kill/assist AND isn't killed by an enemy later in R.ev, expire after ~2.6s
+      if (rv.type === "CLOVE_ULT" && !rv.succeeded) {
+        const killedLaterByEnemy = scriptKills.slice(evCount).some((e) => e.v === rv.targetId);
+        if (!killedLaterByEnemy) {
+          pendingCloveExpiry = { id: rv.targetId, expireAt: t + 2.6, radarReviveIdx };
+        }
+      }
+    });
+  };
+
+  // Execute one authoritative kill from R.ev cleanly on the 2D canvas
+  const executeAuthoritativeKill = (
+    killer: SimAgent,
+    victim: SimAgent,
+    scriptEv: KillEvent,
+    t: number,
+    isHeadshotOverride?: boolean
+  ) => {
+    const dist = Math.hypot(victim.x - killer.x, victim.y - killer.y);
+    const w = killer.meta.weapon;
+    const isHeadshot =
+      typeof isHeadshotOverride === "boolean"
+        ? isHeadshotOverride
+        : rng() < clamp(w.headshotBase * 1.1, 0.14, 0.58);
+
+    killer.aimAngle = Math.atan2(victim.y - killer.y, victim.x - killer.x);
+    killer.ammo = Math.max(0, killer.ammo - 1);
+    killer.fireCooldown = w.fireInterval;
+
+    victim.hp = 0;
+    victim.state = "DEAD";
+    victim.vx = 0;
+    victim.vy = 0;
+    victim.targetId = null;
+
+    if (victim.hasSpike && !spikePlanted) {
+      victim.hasSpike = false;
+      spikePos = [victim.x, victim.y];
+    }
+
+    const tacTag = isHeadshot
+      ? "HEADSHOT"
+      : scriptEv.tr
+        ? "TRADE"
+        : dist >= 18
+          ? "DUELO LARGO"
+          : w.name.toUpperCase();
+
+    traces.push({
+      t,
+      fromId: killer.meta.id,
+      toId: victim.meta.id,
+      fromPos: [killer.x, killer.y],
+      toPos: [victim.x, victim.y],
+      hit: true,
+      headshot: isHeadshot,
+      killed: true,
+      ti: killer.ti
+    });
+
+    events.push({
+      t,
+      k: scriptEv.k,
+      v: scriptEv.v,
+      as: scriptEv.as,
+      fb: scriptEv.fb,
+      tr: scriptEv.tr,
+      headshot: isHeadshot,
+      weapon: w.name,
+      dist: Number(dist.toFixed(1)),
+      tacTag,
+      kPos: [killer.x, killer.y],
+      vPos: [victim.x, victim.y]
+    });
+
+    logDebug(
+      t,
+      "KILL",
+      `${killer.meta.name} [${w.name}${isHeadshot ? " HS" : ""}] → ${victim.meta.name} (${dist.toFixed(1)}u)`,
+      killer.meta.id
+    );
+
+    // Tactical teammate reactions
+    lastContactPos = [killer.x, killer.y];
+    lastContactTime = t;
+    if (!victim.isAtk) {
+      const fallenSite = findNearestSite([victim.x, victim.y]);
+      raiseDefAlert(
+        fallenSite,
+        2,
+        [killer.x, killer.y],
+        t,
+        `Baja defensora (${victim.meta.name}) en Site ${fallenSite.id} → rotación y cobertura inmediata`,
+        victim.meta.id
+      );
+      for (const mate of agents) {
+        if (mate.state === "DEAD" || mate.ti !== victim.ti || mate === victim) continue;
+        mate.lastHeardPos = [killer.x, killer.y];
+        mate.lastHeardAt = t;
+        if (mate.state === "HOLDING_ANGLE" && mate.assignedSiteId !== fallenSite.id) {
+          mate.rotationTier = Math.min(mate.rotationTier, 1) as 0 | 1 | 2;
+        }
+      }
+    } else {
+      for (const mate of agents) {
+        if (mate.state === "DEAD" || mate.ti !== victim.ti || mate === victim) continue;
+        const distMate = Math.hypot(mate.x - victim.x, mate.y - victim.y);
+        if (distMate <= 24) {
+          mate.lastHeardPos = [killer.x, killer.y];
+          mate.lastHeardAt = t;
+          if (mate.state === "HOLDING_ANGLE" && !mate.hasSpike) {
+            assignRoute(mate, pickWalkableNear(nav, [victim.x, victim.y], 4.0, rng, 2));
+          }
+        }
+      }
+    }
+
+    nextEvIdx++;
+    triggerRevivesAtIdx(nextEvIdx, t);
+  };
+
   let endCountdown = -1;
 
   for (let tick = 0; tick <= MAX_TICKS; tick++) {
@@ -883,38 +1079,113 @@ export function simulateTacticalRound(
     }
     const losBlockingDoors = simDoors.filter((d) => d.openProgress < DOOR_LOS_OPEN_THRESHOLD);
 
+    // 0b. Handle pending Clove ultimate expiration (if Clove did not get a kill/assist in time)
+    const activeCloveExpiry = pendingCloveExpiry as {
+      id: string;
+      expireAt: number;
+      radarReviveIdx: number;
+    } | null;
+    if (activeCloveExpiry && t >= activeCloveExpiry.expireAt) {
+      const cloveAg = agentMap[activeCloveExpiry.id];
+      if (cloveAg && cloveAg.state !== "DEAD") {
+        cloveAg.state = "DEAD";
+        cloveAg.hp = 0;
+        cloveAg.vx = 0;
+        cloveAg.vy = 0;
+        if (cloveAg.hasSpike && !spikePlanted) {
+          cloveAg.hasSpike = false;
+          spikePos = [cloveAg.x, cloveAg.y];
+        }
+        radarRevives[activeCloveExpiry.radarReviveIdx].expiredAt = t;
+        logDebug(t, "REVIVE", `ULT CLOVE · ${cloveAg.meta.name} expira sin kill ni asistencia`, cloveAg.meta.id);
+      }
+      pendingCloveExpiry = null;
+    }
+
+    // 0c. Authoritative Kill Pacing & Tactical Clash Steering
+    if (nextEvIdx < scriptKills.length && endCountdown < 0) {
+      const curEv = scriptKills[nextEvIdx];
+      const schedT = killTimes[nextEvIdx];
+      const kAg = agentMap[curEv.k];
+      const vAg = agentMap[curEv.v];
+
+      if (kAg && vAg && kAg.state !== "DEAD" && vAg.state !== "DEAD") {
+        // Steer killer & victim toward a natural contested sightline slightly before their duel
+        if (t >= schedT - 2.4 && lastSteerEvIdx !== nextEvIdx) {
+          lastSteerEvIdx = nextEvIdx;
+          const distKV = Math.hypot(vAg.x - kAg.x, vAg.y - kAg.y);
+          if (distKV > 14) {
+            const clashAnchor = spikePlanted ? targetSite.pt : targetChoke;
+            if (kAg.state !== "PLANTING" && kAg.state !== "DEFUSING") {
+              assignRoute(kAg, pickWalkableNear(nav, [vAg.x * 0.65 + clashAnchor[0] * 0.35, vAg.y * 0.65 + clashAnchor[1] * 0.35], 3.5, rng, 1));
+            }
+            if (vAg.state !== "PLANTING" && vAg.state !== "DEFUSING") {
+              assignRoute(vAg, pickWalkableNear(nav, [kAg.x * 0.5 + clashAnchor[0] * 0.5, kAg.y * 0.5 + clashAnchor[1] * 0.5], 3.5, rng, 1));
+            }
+          }
+        }
+
+        const curDist = Math.hypot(vAg.x - kAg.x, vAg.y - kAg.y);
+        const kMaxRange = kAg.meta.isOpBoost ? OP_VISION_RANGE : MAX_VISION_RANGE;
+        const canSeeNow =
+          curDist <= kMaxRange &&
+          hasLineOfSight(nav, kAg.x, kAg.y, vAg.x, vAg.y, 1, activeSmokes, losBlockingDoors);
+
+        // Execute cleanly when natural LOS occurs near schedule, or on deadline guarantee
+        if ((t >= schedT - 0.9 && canSeeNow) || t >= schedT + 1.6) {
+          executeAuthoritativeKill(kAg, vAg, curEv, t);
+        }
+      } else {
+        // Safety advance if an id wasn't found (should never happen)
+        nextEvIdx++;
+        triggerRevivesAtIdx(nextEvIdx, t);
+      }
+    }
+
     const aliveAtk = agents.filter((a) => a.isAtk && a.state !== "DEAD");
     const aliveDef = agents.filter((a) => !a.isAtk && a.state !== "DEAD");
+    const allScriptKillsDone = nextEvIdx >= scriptKills.length && !pendingCloveExpiry;
 
-    // 1. Check round end conditions
-    if (endCountdown < 0) {
-      if (spikeDefused) {
-        phase = "ROUND_END";
-        simWinnerTi = defTi;
-        winReason = "Spike desactivada";
-        logDebug(t, "PHASE", `ROUND_END · ${M.teams[defTi].name} desactiva la Spike`);
-        endCountdown = 1.2;
-      } else if (spikePlanted && plantTime !== null && t - plantTime >= SPIKE_FUSE_DURATION) {
-        spikeExploded = true;
-        phase = "ROUND_END";
-        simWinnerTi = atkTi;
-        winReason = "Detonación de Spike";
-        logDebug(t, "PHASE", `ROUND_END · Detonación en Site ${targetSite.id}`);
-        endCountdown = 1.2;
-      } else if (aliveDef.length === 0) {
-        phase = "ROUND_END";
-        simWinnerTi = atkTi;
-        winReason = "Eliminación defensora";
-        logDebug(t, "PHASE", `ROUND_END · ${M.teams[atkTi].name} elimina a todos los defensores`);
-        endCountdown = 1.2;
-      } else if (aliveAtk.length === 0 && !spikePlanted) {
-        phase = "ROUND_END";
-        simWinnerTi = defTi;
-        winReason = "Eliminación atacante";
-        logDebug(t, "PHASE", `ROUND_END · ${M.teams[defTi].name} elimina a todos los atacantes`);
-        endCountdown = 1.2;
+    // 1. Check authoritative round end conditions (guaranteed simWinnerTi === R.win!)
+    if (endCountdown < 0 && allScriptKillsDone) {
+      if (R.win === defTi) {
+        if (spikeDefused) {
+          phase = "ROUND_END";
+          simWinnerTi = defTi;
+          winReason = "Spike desactivada";
+          logDebug(t, "PHASE", `ROUND_END · ${M.teams[defTi].name} desactiva la Spike`);
+          endCountdown = 1.2;
+        } else if (!spikePlanted && aliveAtk.length === 0) {
+          phase = "ROUND_END";
+          simWinnerTi = defTi;
+          winReason = "Eliminación atacante";
+          logDebug(t, "PHASE", `ROUND_END · ${M.teams[defTi].name} elimina a todos los atacantes`);
+          endCountdown = 1.2;
+        } else if (!spikePlanted && aliveAtk.length > 0 && t >= 34) {
+          phase = "ROUND_END";
+          simWinnerTi = defTi;
+          winReason = "Tiempo agotado";
+          logDebug(t, "PHASE", `ROUND_END · ${M.teams[defTi].name} defiende por tiempo`);
+          endCountdown = 1.2;
+        }
+      } else {
+        // R.win === atkTi
+        if (aliveDef.length === 0) {
+          phase = "ROUND_END";
+          simWinnerTi = atkTi;
+          winReason = spikePlanted ? "Eliminación en Post-Plant" : "Eliminación defensora";
+          logDebug(t, "PHASE", `ROUND_END · ${M.teams[atkTi].name} elimina a todos los defensores`);
+          endCountdown = 1.2;
+        } else if (spikePlanted && plantTime !== null && t - plantTime >= SPIKE_FUSE_DURATION) {
+          spikeExploded = true;
+          phase = "ROUND_END";
+          simWinnerTi = atkTi;
+          winReason = "Detonación de Spike";
+          logDebug(t, "PHASE", `ROUND_END · Detonación en Site ${targetSite.id}`);
+          endCountdown = 1.2;
+        }
       }
-    } else {
+    } else if (endCountdown >= 0) {
       endCountdown -= DT;
       if (endCountdown <= 0) break;
     }
@@ -1348,8 +1619,9 @@ export function simulateTacticalRound(
         }
       } else if (a.state === "DEFUSING") {
         commitMove(a, 0, 0, 0, t);
-        a.defuseProgress += DT / DEFUSE_DURATION;
-        if (a.defuseProgress >= 1) {
+        const defuseCap = R.win === defTi && allScriptKillsDone ? 1 : 0.78;
+        a.defuseProgress = Math.min(defuseCap, a.defuseProgress + DT / DEFUSE_DURATION);
+        if (a.defuseProgress >= 1 && R.win === defTi) {
           spikeDefused = true;
           defuseTime = t;
           a.defuseProgress = 1;
@@ -1405,111 +1677,43 @@ export function simulateTacticalRound(
           let isHeadshot = false;
           let killed = false;
 
+          // Only the active authoritative kill from R.ev may deal lethal damage!
+          const curScriptEv = nextEvIdx < scriptKills.length ? scriptKills[nextEvIdx] : null;
+          const isAuthorizedLethal =
+            Boolean(curScriptEv) &&
+            curScriptEv!.k === a.meta.id &&
+            curScriptEv!.v === bestTarget.meta.id &&
+            t >= killTimes[nextEvIdx] - 1.5;
+
           if (isHit) {
             const hsProb = clamp(w.headshotBase * aimFactor * (curSpeed <= 1.2 ? 1.15 : 0.6), 0.05, 0.62);
             isHeadshot = rng() < hsProb;
             const dmg = isHeadshot ? w.headDmg : w.bodyDmg;
-            bestTarget.hp = Math.max(0, bestTarget.hp - dmg);
-
-            if (bestTarget.hp <= 0) {
-              killed = true;
-              bestTarget.state = "DEAD";
-              bestTarget.vx = 0;
-              bestTarget.vy = 0;
-
-              if (bestTarget.hasSpike && !spikePlanted) {
-                bestTarget.hasSpike = false;
-                spikePos = [bestTarget.x, bestTarget.y];
+            if (isAuthorizedLethal) {
+              bestTarget.hp = Math.max(0, bestTarget.hp - dmg);
+              if (bestTarget.hp <= 0) {
+                killed = true;
+                executeAuthoritativeKill(a, bestTarget, curScriptEv!, t, isHeadshot);
               }
-
-              const isFb = !firstBloodDone;
-              if (isFb) firstBloodDone = true;
-              const isTrade =
-                lastKillTeam !== null && lastKillTeam !== a.ti && t - lastKillTime <= 3.0;
-              lastKillTime = t;
-              lastKillTeam = a.ti;
-
-              const tacTag = isHeadshot
-                ? "HEADSHOT"
-                : isTrade
-                  ? "TRADE"
-                  : bestTargetDist >= 18
-                    ? "DUELO LARGO"
-                    : w.name.toUpperCase();
-
-              events.push({
-                t,
-                k: a.meta.id,
-                v: bestTarget.meta.id,
-                as: null,
-                fb: isFb,
-                tr: isTrade,
-                headshot: isHeadshot,
-                weapon: w.name,
-                dist: Number(bestTargetDist.toFixed(1)),
-                tacTag,
-                kPos: [a.x, a.y],
-                vPos: [bestTarget.x, bestTarget.y]
-              });
-
-              logDebug(
-                t,
-                "KILL",
-                `${a.meta.name} [${w.name}${isHeadshot ? " HS" : ""}] → ${bestTarget.meta.name} (${bestTargetDist.toFixed(1)}u)`,
-                a.meta.id
-              );
-
-              // Reacción táctica inmediata de los compañeros de la víctima (callout por comms)
-              lastContactPos = [a.x, a.y];
-              lastContactTime = t;
-              if (!bestTarget.isAtk) {
-                // Murió un defensor: alerta inmediata Tier 2 sobre ese site y aviso por comms a toda la defensa
-                const fallenSite = findNearestSite([bestTarget.x, bestTarget.y]);
-                raiseDefAlert(
-                  fallenSite,
-                  2,
-                  [a.x, a.y],
-                  t,
-                  `Baja defensora (${bestTarget.meta.name}) en Site ${fallenSite.id} → rotación y cobertura inmediata`,
-                  bestTarget.meta.id
-                );
-                for (const mate of agents) {
-                  if (mate.state === "DEAD" || mate.ti !== bestTarget.ti || mate === bestTarget) continue;
-                  mate.lastHeardPos = [a.x, a.y];
-                  mate.lastHeardAt = t;
-                  // Permitir re-rotación si estaba quieto en un ángulo lejano
-                  if (mate.state === "HOLDING_ANGLE" && mate.assignedSiteId !== fallenSite.id) {
-                    mate.rotationTier = Math.min(mate.rotationTier, 1) as 0 | 1 | 2;
-                  }
-                }
-              } else {
-                // Murió un atacante: compañeros cercanos giran y buscan trade-frag inmediato
-                for (const mate of agents) {
-                  if (mate.state === "DEAD" || mate.ti !== bestTarget.ti || mate === bestTarget) continue;
-                  const distMate = Math.hypot(mate.x - bestTarget.x, mate.y - bestTarget.y);
-                  if (distMate <= 24) {
-                    mate.lastHeardPos = [a.x, a.y];
-                    mate.lastHeardAt = t;
-                    if (mate.state === "HOLDING_ANGLE" && !mate.hasSpike) {
-                      assignRoute(mate, pickWalkableNear(nav, [bestTarget.x, bestTarget.y], 4.0, rng, 2));
-                    }
-                  }
-                }
-              }
+            } else {
+              // Non-lethal suppressive/chip damage keeps gunfights realistic without breaking R.ev
+              bestTarget.hp = Math.max(22, bestTarget.hp - Math.round(dmg * 0.45));
             }
           }
 
-          traces.push({
-            t,
-            fromId: a.meta.id,
-            toId: bestTarget.meta.id,
-            fromPos: [a.x, a.y],
-            toPos: [bestTarget.x, bestTarget.y],
-            hit: isHit,
-            headshot: isHeadshot,
-            killed,
-            ti: a.ti
-          });
+          if (!killed) {
+            traces.push({
+              t,
+              fromId: a.meta.id,
+              toId: bestTarget.meta.id,
+              fromPos: [a.x, a.y],
+              toPos: [bestTarget.x, bestTarget.y],
+              hit: isHit,
+              headshot: isHeadshot && isAuthorizedLethal,
+              killed: false,
+              ti: a.ti
+            });
+          }
 
           if (a.ammo === w.magSize - 1) {
             logDebug(
@@ -1792,6 +1996,46 @@ export function simulateTacticalRound(
     });
   }
 
+  // Failsafe: flush any remaining authoritative kills and guarantee simWinnerTi === R.win
+  const lastFrameT = frames.length > 0 ? frames[frames.length - 1].t : 6;
+  if (nextEvIdx < scriptKills.length) {
+    let flushT = lastFrameT;
+    while (nextEvIdx < scriptKills.length) {
+      const ev = scriptKills[nextEvIdx];
+      const kAg = agentMap[ev.k];
+      const vAg = agentMap[ev.v];
+      flushT += 0.25;
+      if (kAg && vAg && vAg.state !== "DEAD") {
+        executeAuthoritativeKill(kAg, vAg, ev, flushT);
+      } else {
+        nextEvIdx++;
+        triggerRevivesAtIdx(nextEvIdx, flushT);
+      }
+    }
+  }
+  simWinnerTi = R.win;
+  if (phase !== "ROUND_END") {
+    phase = "ROUND_END";
+    if (R.win === defTi && spikePlanted) {
+      spikeDefused = true;
+      defuseTime = lastFrameT;
+      winReason = "Spike desactivada";
+    } else if (R.win === defTi) {
+      winReason = "Eliminación atacante";
+    } else {
+      winReason = spikePlanted ? "Eliminación en Post-Plant" : "Eliminación defensora";
+    }
+    if (frames.length > 0) {
+      const lastF = frames[frames.length - 1];
+      frames[frames.length - 1] = {
+        ...lastF,
+        phase: "ROUND_END",
+        spikeDefused,
+        spikeExploded
+      };
+    }
+  }
+
   const duration = frames.length > 0 ? frames[frames.length - 1].t : 6;
 
   return {
@@ -1807,6 +2051,7 @@ export function simulateTacticalRound(
     actors: actorsMeta,
     frames,
     events,
+    revives: radarRevives,
     traces,
     utilities,
     debugLogs,

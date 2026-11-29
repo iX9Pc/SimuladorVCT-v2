@@ -17,6 +17,7 @@ import type {
   MatchTeamState,
   MatchUnit,
   Player,
+  ReviveEvent,
   RoundResult,
   ScheduledMap,
   SeriesFormat,
@@ -27,6 +28,211 @@ import type {
   TeamInput,
   TimeoutEvent
 } from "./types.ts";
+
+const SAGE_ULT_COST = 8;
+const CLOVE_ULT_COST = 7;
+
+interface ClovePendingUlt {
+  ti: 0 | 1;
+  unit: MatchUnit;
+  id: string;
+  duelsLeft: number;
+  reviveIdx: number;
+}
+
+function createUltTracker(teams: [MatchTeamState, MatchTeamState]): Record<string, number> {
+  const pts: Record<string, number> = {};
+  for (const ti of [0, 1] as const) {
+    teams[ti].units.forEach((_, idx) => {
+      pts[`${ti}-${idx}`] = 0;
+    });
+  }
+  return pts;
+}
+
+function resetUltTracker(pts: Record<string, number>): void {
+  for (const k of Object.keys(pts)) pts[k] = 0;
+}
+
+function addUltPoint(pts: Record<string, number>, id: string, amount = 1): void {
+  pts[id] = Math.min(8, (pts[id] || 0) + amount);
+}
+
+function runCombatLoop(params: {
+  teams: [MatchTeamState, MatchTeamState];
+  mapMod: MapConfig;
+  ultPts: Record<string, number>;
+  evalStrengths: (
+    a: MatchUnit,
+    b: MatchUnit,
+    first: boolean,
+    al: [MatchUnit[], MatchUnit[]],
+    idOf: (ti: 0 | 1, u: MatchUnit) => string
+  ) => [number, number];
+}): {
+  ev: KillEvent[];
+  revives: ReviveEvent[];
+  al: [MatchUnit[], MatchUnit[]];
+  cs: [Omit<ClutchInfo, "won"> | null, Omit<ClutchInfo, "won"> | null];
+} {
+  const { teams, mapMod, ultPts, evalStrengths } = params;
+  const al: [MatchUnit[], MatchUnit[]] = [teams[0].units.slice(), teams[1].units.slice()];
+  const ev: KillEvent[] = [];
+  const revives: ReviveEvent[] = [];
+  const cs: [Omit<ClutchInfo, "won"> | null, Omit<ClutchInfo, "won"> | null] = [null, null];
+  const idOf = (ti: 0 | 1, u: MatchUnit) => `${ti}-${teams[ti].units.indexOf(u)}`;
+
+  const deadSet = new Set<string>();
+  const revivedOnce = new Set<string>();
+  let clovePending: ClovePendingUlt | null = null;
+  let last: { kt: 0 | 1; k: MatchUnit; v: MatchUnit } | null = null;
+  let first = true;
+  let safetyCounter = 0;
+
+  while (al[0].length > 0 && al[1].length > 0 && safetyCounter < 20) {
+    safetyCounter++;
+    const pickUnit = (ti: 0 | 1): MatchUnit => {
+      if (first) return wpick(al[ti], mapMod);
+      // If Clove just self-revived, she aggressively seeks a duel to secure her kill/assist
+      if (clovePending && clovePending.ti === ti && al[ti].includes(clovePending.unit) && Math.random() < 0.65) {
+        return clovePending.unit;
+      }
+      return rnd(al[ti]);
+    };
+
+    const a = pickUnit(0);
+    const b = pickUnit(1);
+    const [s0, s1] = evalStrengths(a, b, first, al, idOf);
+
+    const kt: 0 | 1 = Math.random() < s0 / (s0 + s1) ? 0 : 1;
+    const vt: 0 | 1 = kt === 0 ? 1 : 0;
+    const k = kt ? b : a;
+    const v = kt ? a : b;
+    const kId = idOf(kt, k);
+    const vId = idOf(vt, v);
+    const mates = al[kt].filter((u) => u !== k);
+    const assistId = mates.length && Math.random() < 0.45 ? idOf(kt, rnd(mates)) : null;
+
+    ev.push({
+      k: kId,
+      v: vId,
+      fb: first,
+      tr: Boolean(last && last.kt !== kt && v === last.k),
+      as: assistId
+    });
+
+    // Award ult orbs for kill & death (only if not currently in active Clove self-revive state)
+    if (!clovePending || clovePending.id !== kId) addUltPoint(ultPts, kId, 1);
+    if (!clovePending || clovePending.id !== vId) addUltPoint(ultPts, vId, 1);
+
+    last = { kt, k, v };
+    first = false;
+    al[vt] = al[vt].filter((u) => u !== v);
+    deadSet.add(vId);
+
+    // Resolve active Clove "No Me Muero" ult window
+    if (clovePending) {
+      if (vId === clovePending.id) {
+        // Clove was killed before securing a kill/assist
+        revives[clovePending.reviveIdx].succeeded = false;
+        clovePending = null;
+      } else if (kId === clovePending.id || assistId === clovePending.id) {
+        // Clove secured a kill or assist -> permanent revive confirmed!
+        revives[clovePending.reviveIdx].succeeded = true;
+        clovePending = null;
+      } else {
+        clovePending.duelsLeft--;
+        if (clovePending.duelsLeft <= 0) {
+          // Clove ult timer expired without kill or assist -> Clove dies back
+          revives[clovePending.reviveIdx].succeeded = false;
+          al[clovePending.ti] = al[clovePending.ti].filter((u) => u !== clovePending!.unit);
+          deadSet.add(clovePending.id);
+          clovePending = null;
+        }
+      }
+    }
+
+    // Check Clove Ultimate (No Me Muero): Clove can self-revive upon dying if 7 orbs ready & enemies remain
+    if (
+      !clovePending &&
+      v.agent === "Clove" &&
+      (ultPts[vId] || 0) >= CLOVE_ULT_COST &&
+      !revivedOnce.has(vId) &&
+      al[kt].length > 0 &&
+      Math.random() < 0.78
+    ) {
+      ultPts[vId] = 0;
+      revivedOnce.add(vId);
+      deadSet.delete(vId);
+      al[vt].push(v);
+      const reviveIdx = revives.length;
+      revives.push({
+        type: "CLOVE_ULT",
+        agent: "Clove",
+        casterId: vId,
+        targetId: vId,
+        afterEventIdx: ev.length,
+        succeeded: false
+      });
+      clovePending = { ti: vt, unit: v, id: vId, duelsLeft: 2, reviveIdx };
+    }
+
+    // Check Sage Ultimate (Resurrección): alive Sage with 8 orbs can revive a dead teammate while round is active
+    if (al[0].length > 0 && al[1].length > 0) {
+      for (const ti of [0, 1] as const) {
+        const sageUnit = al[ti].find((u) => u.agent === "Sage");
+        if (!sageUnit) continue;
+        const sageId = idOf(ti, sageUnit);
+        if ((ultPts[sageId] || 0) < SAGE_ULT_COST) continue;
+        const revivableDead = teams[ti].units.filter((u) => {
+          const uid = idOf(ti, u);
+          return deadSet.has(uid) && !revivedOnce.has(uid);
+        });
+        if (revivableDead.length === 0) continue;
+        const shouldCast = al[ti].length <= al[1 - ti].length ? Math.random() < 0.85 : Math.random() < 0.45;
+        if (!shouldCast) continue;
+
+        // Revive highest-impact fallen teammate
+        revivableDead.sort((u1, u2) => u2.p.aim + u2.p.clutch - (u1.p.aim + u1.p.clutch));
+        const target = revivableDead[0];
+        const targetId = idOf(ti, target);
+        ultPts[sageId] = 0;
+        revivedOnce.add(targetId);
+        deadSet.delete(targetId);
+        al[ti].push(target);
+        revives.push({
+          type: "SAGE_RES",
+          agent: "Sage",
+          casterId: sageId,
+          targetId,
+          afterEventIdx: ev.length,
+          succeeded: true
+        });
+        break;
+      }
+    }
+
+    for (const i of [0, 1] as const) {
+      if (al[i].length === 1 && al[1 - i].length >= 2 && !cs[i]) {
+        cs[i] = { id: idOf(i, al[i][0]), x: al[1 - i].length };
+      }
+    }
+  }
+
+  // If round ended while Clove ult was still pending without kill/assist, expire Clove cleanly
+  if (clovePending) {
+    revives[clovePending.reviveIdx].succeeded = false;
+    al[clovePending.ti] = al[clovePending.ti].filter((u) => u !== clovePending!.unit);
+    clovePending = null;
+  }
+
+  // Round-end passive +1 ult orb for all players
+  for (const ti of [0, 1] as const) {
+    teams[ti].units.forEach((_, idx) => addUltPoint(ultPts, `${ti}-${idx}`, 1));
+  }
+
+  return { ev, revives, al, cs };
+}
 
 const gauss = () =>
   Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
@@ -161,14 +367,18 @@ export function simMatch(
   let ls: [number, number] = [0, 0];
   const timeoutsLeft: [number, number] = [2, 2];
   const timeoutActive: [number, number] = [0, 0];
+  const ultPts = createUltTracker(teams);
   const rounds: RoundResult[] = [];
   let n = 0;
 
   while (true) {
     n++;
-    if (n === 13) {
-      cr = [800, 800];
-      ls = [0, 0];
+    if (n === 13 || n === 25) {
+      if (n === 13) {
+        cr = [800, 800];
+        ls = [0, 0];
+      }
+      resetUltTracker(ultPts);
     }
     const ot = n > 24;
     const pist = n === 1 || n === 13;
@@ -215,69 +425,41 @@ export function simMatch(
       (i) => 1 + gauss() * (0.012 + teams[i].comp.varianceBoost)
     );
 
-    const al: [MatchUnit[], MatchUnit[]] = [teams[0].units.slice(), teams[1].units.slice()];
-    const ev: KillEvent[] = [];
-    const cs: [Omit<ClutchInfo, "won"> | null, Omit<ClutchInfo, "won"> | null] = [null, null];
     const idOf = (ti: 0 | 1, u: MatchUnit) => `${ti}-${teams[ti].units.indexOf(u)}`;
-
-    let last: { kt: 0 | 1; k: MatchUnit; v: MatchUnit } | null = null;
-    let first = true;
-
-    while (al[0].length && al[1].length) {
-      const a = first ? wpick(al[0], mapMod) : rnd(al[0]);
-      const b = first ? wpick(al[1], mapMod) : rnd(al[1]);
-
-      const s0 = calcStrength(
-        a,
-        first,
-        al[0].length === 1 && al[1].length >= 2,
-        tp[0][1],
-        igm[0] * adp[0] * sideBias0 * roundSwing[0] * (first ? 1 + (teams[0].coach.micro - 80) / 800 : 1),
-        mapMod,
-        tp[0][0],
-        leftIsAtkNow,
-        teams[0].comp.bonuses,
-        teams[0].comp.eqBonus,
-        exp
-      );
-      const s1 = calcStrength(
-        b,
-        first,
-        al[1].length === 1 && al[0].length >= 2,
-        tp[1][1],
-        igm[1] * adp[1] * sideBias1 * roundSwing[1] * (first ? 1 + (teams[1].coach.micro - 80) / 800 : 1),
-        mapMod,
-        tp[1][0],
-        !leftIsAtkNow,
-        teams[1].comp.bonuses,
-        teams[1].comp.eqBonus,
-        exp
-      );
-
-      const kt: 0 | 1 = Math.random() < s0 / (s0 + s1) ? 0 : 1;
-      const vt: 0 | 1 = kt === 0 ? 1 : 0;
-      const k = kt ? b : a;
-      const v = kt ? a : b;
-      const mates = al[kt].filter((u) => u !== k);
-
-      ev.push({
-        k: idOf(kt, k),
-        v: idOf(vt, v),
-        fb: first,
-        tr: Boolean(last && last.kt !== kt && v === last.k),
-        as: mates.length && Math.random() < 0.45 ? idOf(kt, rnd(mates)) : null
-      });
-
-      last = { kt, k, v };
-      first = false;
-      al[vt] = al[vt].filter((u) => u !== v);
-
-      for (const i of [0, 1] as const) {
-        if (al[i].length === 1 && al[1 - i].length >= 2 && !cs[i]) {
-          cs[i] = { id: idOf(i, al[i][0]), x: al[1 - i].length };
-        }
+    const { ev, revives, al, cs } = runCombatLoop({
+      teams,
+      mapMod,
+      ultPts,
+      evalStrengths: (a, b, first, alive) => {
+        const s0 = calcStrength(
+          a,
+          first,
+          alive[0].length === 1 && alive[1].length >= 2,
+          tp[0][1],
+          igm[0] * adp[0] * sideBias0 * roundSwing[0] * (first ? 1 + (teams[0].coach.micro - 80) / 800 : 1),
+          mapMod,
+          tp[0][0],
+          leftIsAtkNow,
+          teams[0].comp.bonuses,
+          teams[0].comp.eqBonus,
+          exp
+        );
+        const s1 = calcStrength(
+          b,
+          first,
+          alive[1].length === 1 && alive[0].length >= 2,
+          tp[1][1],
+          igm[1] * adp[1] * sideBias1 * roundSwing[1] * (first ? 1 + (teams[1].coach.micro - 80) / 800 : 1),
+          mapMod,
+          tp[1][0],
+          !leftIsAtkNow,
+          teams[1].comp.bonuses,
+          teams[1].comp.eqBonus,
+          exp
+        );
+        return [s0, s1];
       }
-    }
+    });
 
     const win: 0 | 1 = al[0].length ? 0 : 1;
     const before: [number, number] = [sc[0], sc[1]];
@@ -380,6 +562,7 @@ export function simMatch(
       win,
       econ: [tp[0][0], tp[1][0]],
       ev,
+      revives: revives.length > 0 ? revives : undefined,
       cl,
       hl,
       timeouts: calledTimeouts,
@@ -786,12 +969,31 @@ export function resimulateMapFromCheckpoint(
   const rounds: RoundResult[] = keptRounds.slice();
   let n = keptRounds.length;
 
+  // Rebuild ult orb tracker from kept rounds so Sage/Clove ult cadence stays accurate
+  const ultPts = createUltTracker(teams);
+  for (const kr of keptRounds) {
+    if (kr.n === 13 || kr.n === 25) resetUltTracker(ultPts);
+    for (const ke of kr.ev) {
+      addUltPoint(ultPts, ke.k, 1);
+      addUltPoint(ultPts, ke.v, 1);
+    }
+    for (const rv of kr.revives || []) {
+      ultPts[rv.casterId] = 0;
+    }
+    for (const ti of [0, 1] as const) {
+      teams[ti].units.forEach((_, idx) => addUltPoint(ultPts, `${ti}-${idx}`, 1));
+    }
+  }
+
   while (true) {
     if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 40) break;
     n++;
-    if (n === 13) {
-      cr = [800, 800];
-      ls = [0, 0];
+    if (n === 13 || n === 25) {
+      if (n === 13) {
+        cr = [800, 800];
+        ls = [0, 0];
+      }
+      resetUltTracker(ultPts);
     }
     const ot = n > 24;
     const pist = n === 1 || n === 13;
@@ -857,105 +1059,78 @@ export function resimulateMapFromCheckpoint(
       return 1 + gauss() * sigma;
     });
 
-    const al: [MatchUnit[], MatchUnit[]] = [teams[0].units.slice(), teams[1].units.slice()];
-    const ev: KillEvent[] = [];
-    const cs: [Omit<ClutchInfo, "won"> | null, Omit<ClutchInfo, "won"> | null] = [null, null];
     const idOf = (ti: 0 | 1, u: MatchUnit) => `${ti}-${teams[ti].units.indexOf(u)}`;
+    const { ev, revives, al, cs } = runCombatLoop({
+      teams,
+      mapMod,
+      ultPts,
+      evalStrengths: (a, b, first, alive, getUnitId) => {
+        const dirOpen0 = teamIdx === 0 && dirActiveNow && first && mods.openingMult ? mods.openingMult : 1;
+        const dirOpen1 = teamIdx === 1 && dirActiveNow && first && mods.openingMult ? mods.openingMult : 1;
+        const ecoMod0 =
+          teamIdx === 0 && dirActiveNow && mods.ecoBoost && (tp[0][0] === "Eco" || tp[0][0] === "Force")
+            ? Math.min(1, tp[0][1] + mods.ecoBoost)
+            : tp[0][1];
+        const ecoMod1 =
+          teamIdx === 1 && dirActiveNow && mods.ecoBoost && (tp[1][0] === "Eco" || tp[1][0] === "Force")
+            ? Math.min(1, tp[1][1] + mods.ecoBoost)
+            : tp[1][1];
 
-    let last: { kt: 0 | 1; k: MatchUnit; v: MatchUnit } | null = null;
-    let first = true;
+        const suppress0 =
+          teamIdx === 1 && dirActiveNow && mods.suppressEnemyMvp && tel.enemyMvpId === getUnitId(0, a)
+            ? 1 - mods.suppressEnemyMvp
+            : 1;
+        const suppress1 =
+          teamIdx === 0 && dirActiveNow && mods.suppressEnemyMvp && tel.enemyMvpId === getUnitId(1, b)
+            ? 1 - mods.suppressEnemyMvp
+            : 1;
 
-    while (al[0].length && al[1].length) {
-      const a = first ? wpick(al[0], mapMod) : rnd(al[0]);
-      const b = first ? wpick(al[1], mapMod) : rnd(al[1]);
+        const cluBonus0 =
+          teamIdx === 0 && dirActiveNow && mods.clutchBonus && alive[0].length === 1 && alive[1].length >= 2
+            ? 1 + mods.clutchBonus * 0.012
+            : 1;
+        const cluBonus1 =
+          teamIdx === 1 && dirActiveNow && mods.clutchBonus && alive[1].length === 1 && alive[0].length >= 2
+            ? 1 + mods.clutchBonus * 0.012
+            : 1;
 
-      const dirOpen0 = teamIdx === 0 && dirActiveNow && first && mods.openingMult ? mods.openingMult : 1;
-      const dirOpen1 = teamIdx === 1 && dirActiveNow && first && mods.openingMult ? mods.openingMult : 1;
-      const ecoMod0 =
-        teamIdx === 0 && dirActiveNow && mods.ecoBoost && (tp[0][0] === "Eco" || tp[0][0] === "Force")
-          ? Math.min(1, tp[0][1] + mods.ecoBoost)
-          : tp[0][1];
-      const ecoMod1 =
-        teamIdx === 1 && dirActiveNow && mods.ecoBoost && (tp[1][0] === "Eco" || tp[1][0] === "Force")
-          ? Math.min(1, tp[1][1] + mods.ecoBoost)
-          : tp[1][1];
+        const s0 =
+          calcStrength(
+            a,
+            first,
+            alive[0].length === 1 && alive[1].length >= 2,
+            ecoMod0,
+            igm[0] * adp[0] * sideBias0 * roundSwing[0] * dirOpen0 * (first ? 1 + (teams[0].coach.micro - 80) / 800 : 1),
+            mapMod,
+            tp[0][0],
+            leftIsAtkNow,
+            teams[0].comp.bonuses,
+            teams[0].comp.eqBonus,
+            exp
+          ) *
+          suppress0 *
+          cluBonus0;
 
-      const suppress0 =
-        teamIdx === 1 && dirActiveNow && mods.suppressEnemyMvp && tel.enemyMvpId === idOf(0, a)
-          ? 1 - mods.suppressEnemyMvp
-          : 1;
-      const suppress1 =
-        teamIdx === 0 && dirActiveNow && mods.suppressEnemyMvp && tel.enemyMvpId === idOf(1, b)
-          ? 1 - mods.suppressEnemyMvp
-          : 1;
+        const s1 =
+          calcStrength(
+            b,
+            first,
+            alive[1].length === 1 && alive[0].length >= 2,
+            ecoMod1,
+            igm[1] * adp[1] * sideBias1 * roundSwing[1] * dirOpen1 * (first ? 1 + (teams[1].coach.micro - 80) / 800 : 1),
+            mapMod,
+            tp[1][0],
+            !leftIsAtkNow,
+            teams[1].comp.bonuses,
+            teams[1].comp.eqBonus,
+            exp
+          ) *
+          suppress1 *
+          cluBonus1;
 
-      const cluBonus0 =
-        teamIdx === 0 && dirActiveNow && mods.clutchBonus && al[0].length === 1 && al[1].length >= 2
-          ? 1 + mods.clutchBonus * 0.012
-          : 1;
-      const cluBonus1 =
-        teamIdx === 1 && dirActiveNow && mods.clutchBonus && al[1].length === 1 && al[0].length >= 2
-          ? 1 + mods.clutchBonus * 0.012
-          : 1;
-
-      const s0 =
-        calcStrength(
-          a,
-          first,
-          al[0].length === 1 && al[1].length >= 2,
-          ecoMod0,
-          igm[0] * adp[0] * sideBias0 * roundSwing[0] * dirOpen0 * (first ? 1 + (teams[0].coach.micro - 80) / 800 : 1),
-          mapMod,
-          tp[0][0],
-          leftIsAtkNow,
-          teams[0].comp.bonuses,
-          teams[0].comp.eqBonus,
-          exp
-        ) *
-        suppress0 *
-        cluBonus0;
-
-      const s1 =
-        calcStrength(
-          b,
-          first,
-          al[1].length === 1 && al[0].length >= 2,
-          ecoMod1,
-          igm[1] * adp[1] * sideBias1 * roundSwing[1] * dirOpen1 * (first ? 1 + (teams[1].coach.micro - 80) / 800 : 1),
-          mapMod,
-          tp[1][0],
-          !leftIsAtkNow,
-          teams[1].comp.bonuses,
-          teams[1].comp.eqBonus,
-          exp
-        ) *
-        suppress1 *
-        cluBonus1;
-
-      const kt: 0 | 1 = Math.random() < s0 / (s0 + s1) ? 0 : 1;
-      const vt: 0 | 1 = kt === 0 ? 1 : 0;
-      const k = kt ? b : a;
-      const v = kt ? a : b;
-      const mates = al[kt].filter((u) => u !== k);
-
-      ev.push({
-        k: idOf(kt, k),
-        v: idOf(vt, v),
-        fb: first,
-        tr: Boolean(last && last.kt !== kt && v === last.k),
-        as: mates.length && Math.random() < 0.45 ? idOf(kt, rnd(mates)) : null
-      });
-
-      last = { kt, k, v };
-      first = false;
-      al[vt] = al[vt].filter((u) => u !== v);
-
-      for (const i of [0, 1] as const) {
-        if (al[i].length === 1 && al[1 - i].length >= 2 && !cs[i]) {
-          cs[i] = { id: idOf(i, al[i][0]), x: al[1 - i].length };
-        }
+        return [s0, s1];
       }
-    }
+    });
 
     const win: 0 | 1 = al[0].length ? 0 : 1;
     const before: [number, number] = [sc[0], sc[1]];
@@ -1042,6 +1217,7 @@ export function resimulateMapFromCheckpoint(
       win,
       econ: [tp[0][0], tp[1][0]],
       ev,
+      revives: revives.length > 0 ? revives : undefined,
       cl,
       hl,
       timeouts: calledTimeouts,

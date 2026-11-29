@@ -436,6 +436,19 @@ export function drawRadarFrame(
       ctx.beginPath();
       ctx.arc(ux, uy, ur * prog, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (u.type === "revive") {
+      const revCol = u.agent === "Clove" ? C.purple : C.ok;
+      ctx.fillStyle = revCol;
+      ctx.globalAlpha = (1 - prog) * 0.28;
+      ctx.beginPath();
+      ctx.arc(ux, uy, ur * (0.45 + prog * 0.7), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = revCol;
+      ctx.globalAlpha = 1 - prog;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(ux, uy, ur * (0.4 + prog * 0.9), 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
   });

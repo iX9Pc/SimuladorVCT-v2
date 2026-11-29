@@ -174,7 +174,7 @@ export interface BulletTrace {
 }
 
 export interface RadarUtility {
-  type: "smoke" | "flash" | "recon";
+  type: "smoke" | "flash" | "recon" | "revive";
   ti: 0 | 1;
   isAtk: boolean;
   start: number;
@@ -182,6 +182,7 @@ export interface RadarUtility {
   x: number;
   y: number;
   r: number;
+  agent?: "Sage" | "Clove";
 }
 
 export interface RadarEvent {
@@ -199,10 +200,22 @@ export interface RadarEvent {
   vPos: Point2D;
 }
 
+export interface RadarReviveEvent {
+  t: number;
+  type: "SAGE_RES" | "CLOVE_ULT";
+  agent: "Sage" | "Clove";
+  casterId: string;
+  targetId: string;
+  pos: Point2D;
+  succeeded: boolean;
+  expiredAt?: number;
+}
+
 export type DebugLogKind =
   | "DETECT"
   | "SHOT"
   | "KILL"
+  | "REVIVE"
   | "STUCK"
   | "GUARD"
   | "PHASE"
@@ -249,6 +262,7 @@ export interface RoundPlan {
   actors: Record<string, RadarActorMeta>;
   frames: SimFrame[];
   events: RadarEvent[];
+  revives: RadarReviveEvent[];
   traces: BulletTrace[];
   utilities: RadarUtility[];
   debugLogs: DebugLogEntry[];
