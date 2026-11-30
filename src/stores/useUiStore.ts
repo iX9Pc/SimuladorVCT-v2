@@ -81,7 +81,7 @@ interface UiState {
   activeSection: AppSectionId;
   mobileNavOpen: boolean;
   feedbackDrawerOpen: boolean;
-  feedbackDefaultSection: "sim" | "manager";
+  feedbackDefaultSection: "sim" | "manager" | "legend";
   toasts: UiToast[];
   confirmDialog: UiConfirmDialog | null;
 
@@ -90,7 +90,7 @@ interface UiState {
   setActiveSection: (section: AppSectionId) => void;
   syncFromLocation: () => void;
   setMobileNavOpen: (open: boolean) => void;
-  openFeedbackDrawer: (section?: "sim" | "manager") => void;
+  openFeedbackDrawer: (section?: "sim" | "manager" | "legend") => void;
   closeFeedbackDrawer: () => void;
   notify: (message: string, tone?: UiToast["tone"]) => void;
   dismissToast: (id: string) => void;
@@ -148,7 +148,13 @@ export const useUiStore = create<UiState>((set, get) => ({
   openFeedbackDrawer: (section) =>
     set((s) => ({
       feedbackDrawerOpen: true,
-      feedbackDefaultSection: section ?? (s.activeSection === "manager" ? "manager" : "sim")
+      feedbackDefaultSection:
+        section ??
+        (s.activeSection === "manager"
+          ? "manager"
+          : s.activeSection === "leyenda"
+            ? "legend"
+            : "sim")
     })),
   closeFeedbackDrawer: () => set({ feedbackDrawerOpen: false }),
 

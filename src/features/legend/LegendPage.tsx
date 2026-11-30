@@ -10,11 +10,13 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { BgmControls } from "../../components/BgmControls.tsx";
+import { ErrorBoundary } from "../../components/ErrorBoundary.tsx";
 import { LegalFooter } from "../../components/LegalFooter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { resolveClubAccent } from "../../core/index.ts";
 import { BroadcastViewer } from "../broadcast/BroadcastViewer.tsx";
+import { FeedbackBoard } from "../feedback/FeedbackBoard.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
@@ -218,7 +220,7 @@ export function LegendPage() {
 
             <button
               type="button"
-              onClick={() => openFeedbackDrawer("sim")}
+              onClick={() => openFeedbackDrawer("legend")}
               className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-elevated px-3 py-1.5 font-mono text-[11px] font-semibold text-ink hover:border-vct/50 transition-colors whitespace-nowrap cursor-pointer"
             >
               <MessageSquare className="h-3.5 w-3.5 text-vct" />
@@ -437,6 +439,12 @@ export function LegendPage() {
 
               {/* Active Tab Panel */}
               <div>{renderActiveTab()}</div>
+
+              <div className="pt-2">
+                <ErrorBoundary>
+                  <FeedbackBoard mode="panel" defaultSection="legend" />
+                </ErrorBoundary>
+              </div>
             </section>
           )
         )}

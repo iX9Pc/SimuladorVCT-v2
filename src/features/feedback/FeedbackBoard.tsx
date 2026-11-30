@@ -43,9 +43,21 @@ import {
 } from "../../lib/firebase.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
 
-export type FeedbackSection = "sim" | "manager";
+export type FeedbackSection = "sim" | "manager" | "legend";
 export type FeedbackCategory = "sugerencia" | "comentario" | "bug";
 export type FeedbackStatus = "open" | "reviewed" | "resolved";
+
+const SECTION_META: Record<FeedbackSection, { label: string; shortLabel: string }> = {
+  sim: { label: "Simulador", shortLabel: "Simulador" },
+  manager: { label: "Modo Manager", shortLabel: "Manager" },
+  legend: { label: "Modo Leyenda", shortLabel: "Leyenda" }
+};
+
+function parseFeedbackSection(raw: unknown): FeedbackSection {
+  if (raw === "manager") return "manager";
+  if (raw === "legend") return "legend";
+  return "sim";
+}
 
 interface FeedbackDoc {
   id: string;
@@ -168,7 +180,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
             id: d.id,
             authorUid: String(data.authorUid || ""),
             authorName: String(data.authorName || "Usuario VCT"),
-            section: data.section === "manager" ? "manager" : "sim",
+            section: parseFeedbackSection(data.section),
             category:
               data.category === "bug" || data.category === "comentario"
                 ? data.category
@@ -443,7 +455,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
             </span>
           </div>
           <p className="m-0 mt-0.5 text-xs text-ink-muted">
-            Comparte ideas, reportes de balance o comentarios sobre el Simulador y el Modo Manager.
+            Comparte ideas, reportes de balance o comentarios sobre el Simulador, el Modo Manager y el Modo Leyenda.
           </p>
         </div>
 
@@ -506,29 +518,21 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
               })}
             </div>
 
-            <div className="flex items-center gap-1 rounded-md border border-line bg-elevated p-0.5 font-mono text-[10.5px]">
-              <button
-                type="button"
-                onClick={() => setPostSection("sim")}
-                className={`rounded px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
-                  postSection === "sim"
-                    ? "bg-surface text-ink"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                Simulador
-              </button>
-              <button
-                type="button"
-                onClick={() => setPostSection("manager")}
-                className={`rounded px-2 py-0.5 font-semibold transition-colors cursor-pointer ${
-                  postSection === "manager"
-                    ? "bg-surface text-ink"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                Modo Manager
-              </button>
+            <div className="flex flex-wrap items-center gap-1 rounded-md border border-line bg-elevated p-0.5 font-mono text-[10.5px]">
+              {(["sim", "manager", "legend"] as FeedbackSection[]).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setPostSection(sec)}
+                  className={`rounded px-2 py-0.5 font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    postSection === sec
+                      ? "bg-surface text-ink"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {SECTION_META[sec].label}
+                </button>
+              ))}
             </div>
           </div>
 
@@ -603,12 +607,13 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 font-mono text-[10.5px]">
+        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
           {(
             [
               { id: "all", label: "Todos" },
               { id: "sim", label: "Simulador" },
-              { id: "manager", label: "Modo Manager" }
+              { id: "manager", label: "Modo Manager" },
+              { id: "legend", label: "Modo Leyenda" }
             ] as const
           ).map((f) => (
             <button
@@ -669,7 +674,7 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
                       {cat.label}
                     </span>
                     <span className="rounded border border-line bg-elevated px-1.5 py-0.5 font-mono text-[9.5px] uppercase text-ink-secondary">
-                      {item.section === "manager" ? "Manager" : "Simulador"}
+                      {SECTION_META[item.section].shortLabel}
                     </span>
                     <span
                       className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase ${st.cls}`}
@@ -704,13 +709,12 @@ export function FeedbackBoard({ mode, defaultSection = "sim" }: FeedbackBoardPro
                       ))}
                       <select
                         value={editSection}
-                        onChange={(e) =>
-                          setEditSection(e.target.value === "manager" ? "manager" : "sim")
-                        }
+                        onChange={(e) => setEditSection(parseFeedbackSection(e.target.value))}
                         className="rounded border border-line bg-elevated px-2 py-0.5 font-mono text-[10px] text-ink"
                       >
                         <option value="sim">Simulador</option>
                         <option value="manager">Modo Manager</option>
+                        <option value="legend">Modo Leyenda</option>
                       </select>
                     </div>
                     <textarea

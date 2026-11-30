@@ -2,7 +2,7 @@
   "entities": {
     "FeedbackItem": {
       "title": "FeedbackItem",
-      "description": "Public community suggestion, comment, or bug report submitted from the main simulator or Manager Mode.",
+      "description": "Public community suggestion, comment, or bug report submitted from the main simulator, Manager Mode, or Legend Mode.",
       "type": "object",
       "properties": {
         "authorUid": {
@@ -21,7 +21,7 @@
         "section": {
           "type": "string",
           "description": "App section where the feedback was submitted.",
-          "enum": ["sim", "manager"]
+          "enum": ["sim", "manager", "legend"]
         },
         "category": {
           "type": "string",
@@ -83,7 +83,7 @@
   "firestore": {
     "/feedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/FeedbackItem" },
-      "description": "Community suggestions, comments, and bug reports visible across the main page and Manager Mode."
+      "description": "Community suggestions, comments, and bug reports visible across the main page, Manager Mode, and Legend Mode."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
