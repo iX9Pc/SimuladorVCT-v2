@@ -66,6 +66,15 @@ import {
   updateRivalryAfterMatch
 } from "../features/manager/dilemmasAndRivalries.ts";
 import {
+  CURRENT_MANAGER_SCHEMA_VERSION,
+  createEmptyManagerTalkState,
+  hydrateManagerCareer
+} from "../features/manager/managerMigrations.ts";
+import {
+  evaluateDuePromises,
+  resolvePlayerTalk
+} from "../features/manager/managerTalks.ts";
+import {
   SCOUT_REGIONS,
   createScoutMission,
   generateAnnualRookieDraft,
@@ -155,6 +164,7 @@ import type {
   PlayerPlanId,
   PromisedRole,
   RetiredPlayerSummary,
+  RivalryPreMatchStance,
   ScoutRegionId,
   SeasonRecapData,
   TrainingModeId
@@ -194,7 +204,7 @@ function loadInitialCareer(): ManagerCareerState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ManagerCareerState;
     if (!parsed?.userTeam || !parsed?.clubs?.[parsed.userTeam]) return null;
-    const migrated = migrateCareerState(parsed);
+    const migrated = hydrateManagerCareer(migrateCareerState(parsed));
     syncLearnedPoolsFromCareer(migrated);
     return migrated;
   } catch {
@@ -2471,6 +2481,8 @@ interface ManagerStoreState {
   skipToNextMatch: () => void;
   resolveBoardMeeting: (choice: "promise" | "defend" | "resign" | "accept_sack") => void;
   resolveDilemma: (choiceId: string) => void;
+  runPlayerTalk: (playerIdx: number, choiceId: string) => void;
+  setRivalryPreMatchStance: (opponent: string, stance: RivalryPreMatchStance) => void;
 
   setTraining: (modeId: TrainingModeId) => void;
   setPrepMap: (mapName: MapName) => void;
@@ -2889,7 +2901,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         budgetHistory: [{ s: 2027, w: 1, val: clubs[teamName].budget }],
         managerProfile,
         pendingSeasonRecap: null,
-        retiredLegends: []
+        retiredLegends: [],
+        schemaVersion: CURRENT_MANAGER_SCHEMA_VERSION,
+        talks: createEmptyManagerTalkState(2027, 1)
       };
 
       M.academy = generateAcademyBatch(12, teamName, M, db.teams, db.academies, db.teamMeta);
@@ -3065,12 +3079,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           const userWon = m.winner === M.userTeam;
           const prevHeat = M.rivalries?.[oppName]?.heat || 0;
           const wasClasico = isClasicoHeat(prevHeat);
+          const scoreStrForUser =
+            userIdx === 0 ? `${m.scoreA}-${m.scoreB}` : `${m.scoreB}-${m.scoreA}`;
           const rivRes = updateRivalryAfterMatch(
             M,
             oppName,
             userWon,
             m.stage,
-            Math.abs(m.scoreA - m.scoreB)
+            Math.abs(m.scoreA - m.scoreB),
+            scoreStrForUser
           );
           if (wasClasico && userWon) {
             M.clasicoWins = (M.clasicoWins || 0) + 1;
@@ -3078,6 +3095,19 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             M.clubs[M.userTeam].players.forEach((p) => {
               p.morale = clamp(p.morale + 4, 15, 100);
             });
+          }
+          if (rivRes.stanceOutcome.summary) {
+            const st = rivRes.stanceOutcome;
+            if (st.boardDelta) adjustBoard(M, st.boardDelta, `Previa ante ${oppName}`);
+            if (st.chemistryDelta) {
+              M.rosterChemistry = clamp((M.rosterChemistry ?? 80) + st.chemistryDelta, 20, 100);
+            }
+            if (st.moraleDelta) {
+              M.clubs[M.userTeam].players.forEach((p) => {
+                p.morale = clamp(p.morale + st.moraleDelta, 15, 100);
+              });
+            }
+            addInbox(M, "RIVALIDAD", `Postura previa vs ${oppName}`, st.summary!);
           }
           if (rivRes.becameClasico) {
             addInbox(
@@ -3144,6 +3174,20 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       if (M.graceWeeks > 0) M.graceWeeks--;
       M.week++;
+
+      // Evaluate 1-on-1 Manager player promises each week
+      const promiseEval = evaluateDuePromises(M);
+      promiseEval.fulfilled.forEach((msg) => {
+        addInbox(M, "VESTUARIO", "Promesa de vestuario cumplida", msg);
+      });
+      promiseEval.breached.forEach((msg) => {
+        addInbox(M, "VESTUARIO", "Promesa de vestuario incumplida", msg);
+      });
+      if (promiseEval.breached.length > 0) {
+        notify(promiseEval.breached[0], "warn");
+      } else if (promiseEval.fulfilled.length > 0) {
+        notify(promiseEval.fulfilled[0], "success");
+      }
 
       if (
         M.week === 2 ||
@@ -4520,7 +4564,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         parsed.academyAgentPools && typeof parsed.academyAgentPools === "object"
           ? parsed.academyAgentPools
           : undefined;
-      const migrated = migrateCareerState(careerData as ManagerCareerState);
+      const migrated = hydrateManagerCareer(migrateCareerState(careerData as ManagerCareerState));
       syncLearnedPoolsFromCareer(migrated, legacyPools);
 
       commit(migrated, {
@@ -4588,6 +4632,57 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       M.pendingDilemma = null;
       commit(M);
       notify(ch.outcomeText, "success");
+    },
+
+    runPlayerTalk: (playerIdx, choiceId) => {
+      const cur = get().career;
+      if (!cur) return;
+      const M = cloneCareer(cur);
+      const res = resolvePlayerTalk(M, playerIdx, choiceId);
+      if (!res.ok) {
+        notify(res.error, "warn");
+        return;
+      }
+      addInbox(M, "VESTUARIO", "Charla 1-a-1 en vestuario", res.summary);
+      commit(M);
+      notify(res.summary, "success");
+    },
+
+    setRivalryPreMatchStance: (opponent, stance) => {
+      const cur = get().career;
+      if (!cur || !opponent) return;
+      const M = cloneCareer(cur);
+      M.rivalries = M.rivalries || {};
+      const prev = M.rivalries[opponent];
+      const prevStance = prev?.preMatchStance ?? null;
+      if (prevStance === stance) return;
+
+      // Apply or revert modest prep bonus when toggling "hype"
+      if (stance === "hype" && prevStance !== "hype") {
+        M.nextMatchPrepBonus = Number(((M.nextMatchPrepBonus || 0) + 0.012).toFixed(4));
+      } else if (stance !== "hype" && prevStance === "hype") {
+        M.nextMatchPrepBonus = Number(Math.max(0, (M.nextMatchPrepBonus || 0) - 0.012).toFixed(4));
+      }
+
+      M.rivalries[opponent] = {
+        opponent,
+        heat: prev?.heat ?? 15,
+        wins: prev?.wins ?? 0,
+        losses: prev?.losses ?? 0,
+        lastSeason: prev?.lastSeason ?? M.season,
+        lastWeek: prev?.lastWeek ?? M.week,
+        reason: prev?.reason ?? "Próximo cruce oficial",
+        history: Array.isArray(prev?.history) ? prev.history : [],
+        streak: prev?.streak ?? 0,
+        preMatchStance: stance
+      };
+      commit(M);
+      notify(
+        stance === "hype"
+          ? `Calentaste la previa contra ${opponent} (+1.2% empuje · apuesta alta en moral y directiva).`
+          : `Postura de respeto táctico fijada ante ${opponent} (bajo riesgo mediático).`,
+        "info"
+      );
     },
 
     launchScoutMission: (region) => {

@@ -583,11 +583,21 @@ export interface LegendRenewalOffer {
   note: string;
 }
 
-export type InstaValPostKind = "match" | "stream" | "lifestyle" | "contract" | "travel";
+export type InstaValPostKind = "match" | "stream" | "lifestyle" | "contract" | "travel" | "social";
 
-export type InstaValReplyTone = "HUMILDE" | "GRACIOSO" | "PICANTE";
+export type InstaValAuthorRelation = "self" | "teammate" | "rival" | "pro" | "media";
+
+export type InstaValReplyTone = "HUMILDE" | "GRACIOSO" | "PICANTE" | "DIRECTO";
+
+export type InstaValManualPostCategory =
+  | "team_outing"
+  | "pro_hangout"
+  | "prematch_banter"
+  | "day_off"
+  | "fan_thanks";
 
 export interface InstaValAuthorRef {
+  playerId?: string;
   handle: string;
   displayName: string;
   roleBadge: string;
@@ -595,6 +605,8 @@ export interface InstaValAuthorRef {
   clubColor?: string;
   isUser: boolean;
   isRealPro: boolean;
+  /** Frozen relation at post creation time so future transfers never rewrite history */
+  authorRelation?: InstaValAuthorRelation;
 }
 
 export interface InstaValPostContext {
@@ -605,6 +617,7 @@ export interface InstaValPostContext {
   clubName?: string;
   clubColor?: string;
   agentName?: string;
+  mapName?: string;
   city?: string;
   arena?: string;
   scoreStr?: string;
@@ -619,22 +632,59 @@ export interface InstaValPostContext {
   salary?: number;
   contractSeasons?: number;
   customTag?: string;
+  /** For social/hangout posts or manual posts */
+  companionName?: string;
+  companionId?: string;
+  companionClub?: string;
+  activityTag?: string;
+  manualCategory?: InstaValManualPostCategory;
+  customCaption?: string;
 }
 
 export interface InstaValPost {
   id: string;
   kind: InstaValPostKind;
   authorRef: InstaValAuthorRef;
+  /** Frozen relation at creation time */
+  authorRelation?: InstaValAuthorRelation;
   templateId: string;
   seed: number;
   ctx: InstaValPostContext;
   baseLikes: number;
 }
 
+export interface InstaValAuthorReplyData {
+  authorId: string;
+  authorHandle: string;
+  authorName: string;
+  authorRelation: InstaValAuthorRelation;
+  templateId: string;
+  variantIndex: number;
+  slots: Record<string, string>;
+}
+
+export interface InstaValReplyThread {
+  tone: InstaValReplyTone;
+  templateId: string;
+  variantIndex: number;
+  slots: Record<string, string>;
+  seed: number;
+  authorReply?: InstaValAuthorReplyData | null;
+}
+
+export interface InstaValManualPostMeta {
+  id: string;
+  category: InstaValManualPostCategory;
+  customCaption: string;
+  taggedPlayerId?: string;
+  weekKey: string;
+}
+
 export interface InstaValWeeklyActions {
   weekKey: string;
   likesRewarded: number;
   repliesRewarded: number;
+  manualPostsRewarded?: number;
   postsGeneratedThisWeek: number;
   recentTones: InstaValReplyTone[];
 }
@@ -643,12 +693,101 @@ export interface InstaValState {
   posts: InstaValPost[];
   likedIds: string[];
   repliedIds: Record<string, InstaValReplyTone>;
+  /** Stores template IDs + slots (not rendered text) for compact saves & deterministic back-replies */
+  replyThreads?: Record<string, InstaValReplyThread>;
+  /** Anti-repeat buffer: last 6 reply template IDs used per authorId+tone */
+  recentRepliesByAuthor?: Record<string, string[]>;
+  manualPosts?: InstaValManualPostMeta[];
   weeklyActions: InstaValWeeklyActions;
+}
+
+export type SocialEventType =
+  | "instaval_reply"
+  | "instaval_post"
+  | "instaval_like"
+  | "day_off"
+  | "match_h2h"
+  | "playoff_talk"
+  | "roster_transfer";
+
+export interface SocialEvent {
+  id: string;
+  type: SocialEventType;
+  actorIds: string[];
+  weekKey: string;
+  delta: number;
+  reason: string;
+}
+
+export type TeammateBondLevel = "Frío" | "Cordial" | "Cómplice" | "Dupla Histórica";
+
+export interface TeammateBond {
+  playerId: string;
+  displayName: string;
+  clubName?: string;
+  affinity: number; // 0..100
+  level: TeammateBondLevel;
+  lastWeekKey: string;
+  archived?: boolean;
+}
+
+export interface ProRivalry {
+  playerId: string;
+  displayName: string;
+  clubName: string;
+  relation: "AMIGO" | "RIVAL";
+  intensity: number; // 0..100
+  h2hWins: number;
+  h2hLosses: number;
+  lastNote: string;
+  lastWeekKey: string;
+}
+
+export interface LegendSocialGraph {
+  teammateBonds: Record<string, TeammateBond>;
+  proRivalries: Record<string, ProRivalry>;
+}
+
+export interface LegendSocialWeeklyBudget {
+  weekKey: string;
+  moraleDeltaUsed: number;
+  hypeDeltaUsed: number;
+  affinityByActor: Record<string, number>;
+  rivalryByActor: Record<string, number>;
+  interactionsByActor: Record<string, number>;
+}
+
+export type LegendDayOffPlanId =
+  | "team_dinner"
+  | "rival_duo"
+  | "personal_rest"
+  | "coach_coffee"
+  | "fa_pro_train"
+  | "fa_agent_call";
+
+export interface LegendDayOffState {
+  lastUsedWeekKey: string | null;
+  lastPlan: LegendDayOffPlanId | null;
+  lastSummary?: string;
+}
+
+export type LegendPlayoffTalkApproach = "leader" | "fire" | "tactical" | "humor";
+
+export interface LegendPlayoffTalkBonus {
+  approach: LegendPlayoffTalkApproach;
+  moraleBoost: number;
+  clutchBoost: number;
+  entryBoost: number;
+  matchMod: number; // bounded [-0.015, +0.035]
+  label: string;
+  outcomeText: string;
+  appliedMatchId: string;
 }
 
 export interface LegendCareerState {
   version: number;
   saveVersion?: number;
+  saveId?: string;
   season: number;
   stepInSeason: number;
   phase: LegendPhaseId;
@@ -711,6 +850,11 @@ export interface LegendCareerState {
   financeLog: LegendFinanceEntry[];
   streaming?: LegendStreamingState;
   instaVal?: InstaValState;
+  socialEvents?: SocialEvent[];
+  socialGraph?: LegendSocialGraph;
+  socialBudget?: LegendSocialWeeklyBudget;
+  dayOffState?: LegendDayOffState;
+  playoffTalkBonus?: LegendPlayoffTalkBonus | null;
   injury?: LegendInjuryState | null;
   retired: boolean;
   lastSavedAt: string;

@@ -1,14 +1,25 @@
+import { BALANCE_CONFIG } from "../../core/balanceConfig.ts";
 import { calcPlayerOvr, clamp, fmtMoney } from "./managerHelpers.ts";
 import { calcClubSalaryCap } from "./economyRules.ts";
 import { getManagerTag } from "./managerProfile.ts";
 import type {
+  ClubRivalryMatchEntry,
   ClubRivalryRecord,
   ManagerCareerState,
-  PendingDilemma
+  PendingDilemma,
+  RivalryPreMatchStance
 } from "./types.ts";
 
 export function isClasicoHeat(heat: number): boolean {
   return heat >= 60;
+}
+
+export function getRivalryTierLabel(heat: number): string {
+  if (heat >= 85) return "Némesis";
+  if (heat >= 60) return "Clásico VCT";
+  if (heat >= 40) return "Rivalidad";
+  if (heat >= 22) return "Tensión";
+  return "Cruce";
 }
 
 export function getRivalryRecord(
@@ -18,13 +29,64 @@ export function getRivalryRecord(
   return M.rivalries?.[opponent] || null;
 }
 
+export function evaluatePreMatchStanceOutcome(
+  stance: RivalryPreMatchStance | null | undefined,
+  userWon: boolean,
+  opponent: string
+): {
+  moraleDelta: number;
+  boardDelta: number;
+  chemistryDelta: number;
+  summary: string | null;
+} {
+  if (!stance) {
+    return { moraleDelta: 0, boardDelta: 0, chemistryDelta: 0, summary: null };
+  }
+  if (stance === "hype") {
+    if (userWon) {
+      return {
+        moraleDelta: 8,
+        boardDelta: 5,
+        chemistryDelta: 4,
+        summary: `¡Respaldaste tus declaraciones ante ${opponent}! (+8 Moral, +5 Directiva, +4 Química).`
+      };
+    }
+    return {
+      moraleDelta: -9,
+      boardDelta: -6,
+      chemistryDelta: -4,
+      summary: `Calentar la previa ante ${opponent} salió caro tras la derrota (-9 Moral, -6 Directiva, -4 Química).`
+    };
+  }
+  // respect
+  if (userWon) {
+    return {
+      moraleDelta: 2,
+      boardDelta: 1,
+      chemistryDelta: 2,
+      summary: `Victoria serena ante ${opponent} con respeto táctico (+2 Moral, +2 Química).`
+    };
+  }
+  return {
+    moraleDelta: -2,
+    boardDelta: 0,
+    chemistryDelta: 0,
+    summary: `Derrota controlada ante ${opponent} sin ruido mediático (-2 Moral).`
+  };
+}
+
 export function updateRivalryAfterMatch(
   M: ManagerCareerState,
   opponent: string,
   userWon: boolean,
   stage: string,
-  scoreDiff: number
-): { becameClasico: boolean; record: ClubRivalryRecord } {
+  scoreDiff: number,
+  scoreStr?: string
+): {
+  becameClasico: boolean;
+  record: ClubRivalryRecord;
+  stanceOutcome: ReturnType<typeof evaluatePreMatchStanceOutcome>;
+} {
   if (!M.rivalries) M.rivalries = {};
   const prev = M.rivalries[opponent];
   const wasClasico = prev ? isClasicoHeat(prev.heat) : false;
@@ -34,6 +96,15 @@ export function updateRivalryAfterMatch(
   const isClose = scoreDiff <= 1;
   const heatGain =
     (isPlayoffOrIntl ? 26 : 14) + (isClose ? 12 : 4) + (!userWon ? 8 : 4);
+
+  const stageClean =
+    stage === "champions"
+      ? "Champions"
+      : stage.includes("masters")
+        ? "Masters"
+        : stage.includes("po")
+          ? "Playoffs"
+          : "Liga Regular";
 
   const reason =
     stage === "champions"
@@ -46,20 +117,44 @@ export function updateRivalryAfterMatch(
             ? `Serie al límite en Fase Regular (T${M.season})`
             : `Duelo directo de liga regional (T${M.season})`;
 
+  const prevStreak = prev?.streak || 0;
+  const nextStreak = userWon
+    ? prevStreak > 0
+      ? prevStreak + 1
+      : 1
+    : prevStreak < 0
+      ? prevStreak - 1
+      : -1;
+
+  const entry: ClubRivalryMatchEntry = {
+    season: M.season,
+    stage: stageClean,
+    score: scoreStr || (userWon ? `W (+${Math.max(1, scoreDiff)})` : `L (-${Math.max(1, scoreDiff)})`),
+    won: userWon
+  };
+
+  const prevHistory = Array.isArray(prev?.history) ? prev.history : [];
+  const nextHistory = [entry, ...prevHistory].slice(0, BALANCE_CONFIG.storage.maxRivalryHistoryEntries);
+  const stanceOutcome = evaluatePreMatchStanceOutcome(prev?.preMatchStance, userWon, opponent);
+
   const next: ClubRivalryRecord = {
     opponent,
-    heat: clamp((prev?.heat || 15) + heatGain, 0, 100),
+    heat: clamp((prev?.heat || 15) + heatGain + (prev?.preMatchStance === "hype" ? 8 : 0), 0, 100),
     wins: (prev?.wins || 0) + (userWon ? 1 : 0),
     losses: (prev?.losses || 0) + (userWon ? 0 : 1),
     lastSeason: M.season,
     lastWeek: M.week,
-    reason
+    reason,
+    history: nextHistory,
+    streak: nextStreak,
+    preMatchStance: null
   };
 
   M.rivalries[opponent] = next;
   return {
     becameClasico: !wasClasico && isClasicoHeat(next.heat),
-    record: next
+    record: next,
+    stanceOutcome
   };
 }
 

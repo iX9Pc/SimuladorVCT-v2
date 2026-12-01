@@ -4,15 +4,21 @@ import {
   ArrowRight,
   BookOpen,
   Building2,
+  ChevronDown,
+  ChevronUp,
+  Coffee,
   Crown,
   FastForward,
+  Flame,
   Home,
+  Megaphone,
   Play,
   Plus,
   Radio,
   ShoppingBag,
   Sparkles,
   Tv,
+  Users,
   X
 } from "lucide-react";
 import { useState } from "react";
@@ -20,6 +26,7 @@ import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { Meter } from "../../components/Meter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import { makeStablePlayerId } from "../../core/balanceConfig.ts";
 import { AGENTS, resolveClubAccent, resolveHeroOpponentAccent } from "../../core/index.ts";
 import type { RoleName } from "../../core/index.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
@@ -40,7 +47,16 @@ import {
   fmtMoney,
   getPhaseMeta
 } from "./legendHelpers.ts";
+import { getInstaValWeekKey } from "./legendInstaVal.ts";
 import { formatLegendPotDisplay } from "./legendPot.ts";
+import {
+  PLAYOFF_TALK_OPTIONS,
+  findUpcomingRivalMatchup,
+  getAverageTeammateBond,
+  getDayOffPlanOptions,
+  getRecentWhyEvents,
+  isPlayoffTalkEligible
+} from "./legendSocialGraph.ts";
 import type { LegendClubTier } from "./types.ts";
 
 function ClubEmblem({
@@ -74,6 +90,8 @@ export function WeekTab() {
   const startNextSeason = useLegendStore((s) => s.startNextSeason);
   const openSeasonRecap = useLegendStore((s) => s.openSeasonRecap);
   const setActiveTab = useLegendStore((s) => s.setActiveTab);
+  const executeDayOff = useLegendStore((s) => s.executeDayOff);
+  const deliverPlayoffTalk = useLegendStore((s) => s.deliverPlayoffTalk);
   const theme = useUiStore((s) => s.theme);
 
   if (!career) return null;
@@ -81,6 +99,15 @@ export function WeekTab() {
   const phaseMeta = getPhaseMeta(career.phase, career.season, club.territory);
   const activeInjury = career.injury && career.injury.weeksRemaining > 0 ? career.injury : null;
   const userOvr = calcLegendOvr(player);
+  const currentWeekKey = getInstaValWeekKey(career);
+  const dayOffUsedThisWeek = career.dayOffState?.lastUsedWeekKey === currentWeekKey;
+  const dayOffOptions = getDayOffPlanOptions(career);
+  const upcomingRival = findUpcomingRivalMatchup(career);
+  const canGivePlayoffTalk = isPlayoffTalkEligible(career);
+  const activePlayoffTalk =
+    career.playoffTalkBonus && nextMatch && career.playoffTalkBonus.appliedMatchId === nextMatch.id
+      ? career.playoffTalkBonus
+      : null;
 
   const userSquadOvr = calcClubAvgOvr(
     [
@@ -506,6 +533,24 @@ export function WeekTab() {
               </div>
             </div>
 
+            {/* Pre-Match Personal Rival Duel Callout */}
+            {upcomingRival && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Flame className="h-4 w-4 text-warn shrink-0" />
+                  <span className="text-ink truncate">
+                    <b className="text-warn">
+                      {upcomingRival.relation === "RIVAL" ? "Duelo Personal" : "Cruce entre Amigos"}:
+                    </b>{" "}
+                    te enfrentas a <b className="text-ink">{upcomingRival.displayName}</b> ({upcomingRival.clubName})
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] text-ink-secondary tabular-nums whitespace-nowrap">
+                  H2H {upcomingRival.h2hWins}W-{upcomingRival.h2hLosses}L · Intensidad {upcomingRival.intensity}/100
+                </span>
+              </div>
+            )}
+
             {/* Pre-Match Preparation: Preferred Agent + Focus Posture */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="lg:col-span-5 space-y-2">
@@ -603,6 +648,54 @@ export function WeekTab() {
         )
       )}
 
+      {/* Optional Playoff / LAN Locker Room Talk (only on high-stakes matches) */}
+      {canGivePlayoffTalk && nextMatch && !activeInjury && (
+        <div className="rounded-lg border border-line-strong bg-surface p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-warn shrink-0" />
+              <div>
+                <h3 className="font-display-vct text-lg font-bold text-ink">
+                  Charla de Vestuario · {nextMatch.stageLabel}
+                </h3>
+                <p className="text-xs text-ink-secondary">
+                  Momento clave antes de salir al escenario contra {nextMatch.opponentName}. Opcional (1 vez por serie).
+                </p>
+              </div>
+            </div>
+            {activePlayoffTalk && (
+              <span className="font-mono text-xs font-semibold text-win tabular-nums">
+                {activePlayoffTalk.label} ({activePlayoffTalk.matchMod >= 0 ? "+" : ""}
+                {(activePlayoffTalk.matchMod * 100).toFixed(1)}%)
+              </span>
+            )}
+          </div>
+
+          {activePlayoffTalk ? (
+            <div className="rounded-md border border-win/35 bg-win/10 px-3.5 py-2.5 text-xs text-ink">
+              {activePlayoffTalk.outcomeText}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {PLAYOFF_TALK_OPTIONS.map((opt) => (
+                <button
+                  key={opt.approach}
+                  type="button"
+                  onClick={() => deliverPlayoffTalk(opt.approach)}
+                  className="flex flex-col justify-between gap-1.5 rounded-lg border border-line-strong bg-canvas px-3.5 py-3 text-left hover:border-warn hover:bg-elevated transition-colors cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-semibold text-ink">{opt.title}</div>
+                    <p className="mt-0.5 text-[11px] text-ink-secondary leading-snug">{opt.desc}</p>
+                  </div>
+                  <span className="font-mono text-[10px] text-cyan-tac">{opt.keyStatHint}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Lower Split: Player Status + Last Match Summary + Squad Table */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 items-start">
         {/* Left: Status & Last Match */}
@@ -674,6 +767,55 @@ export function WeekTab() {
                 {financialHealth.label}
               </span>
             </div>
+          </div>
+
+          {/* Interactive Day Off Panel (1 activity / week) */}
+          <div className="rounded-lg border border-line bg-surface p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Coffee className="h-4 w-4 text-cyan-tac shrink-0" />
+                <h3 className="font-display-vct text-lg font-bold text-ink">
+                  Día Libre · Vida Fuera del Servidor
+                </h3>
+              </div>
+              <span className="font-mono text-[11px] text-ink-secondary whitespace-nowrap">
+                {activeInjury
+                  ? "Bloqueado (lesión)"
+                  : dayOffUsedThisWeek
+                    ? "Completado"
+                    : "1 disponible"}
+              </span>
+            </div>
+
+            {activeInjury ? (
+              <div className="rounded-md border border-loss/35 bg-loss/10 px-3 py-2.5 text-xs text-ink-secondary">
+                No puedes realizar salidas de Día Libre mientras cumples reposo médico por{" "}
+                <b className="text-ink">{activeInjury.name}</b>.
+              </div>
+            ) : dayOffUsedThisWeek ? (
+              <div className="rounded-md border border-win/30 bg-win/10 px-3 py-2.5 text-xs text-ink">
+                {career.dayOffState?.lastSummary ||
+                  "Ya aprovechaste tu actividad de Día Libre esta semana."}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2">
+                {dayOffOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => executeDayOff(opt.id)}
+                    className="flex flex-col gap-1 rounded-lg border border-line-strong bg-canvas px-3.5 py-2.5 text-left hover:border-cyan-tac hover:bg-elevated transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink">{opt.title}</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-ink-muted shrink-0" />
+                    </div>
+                    <p className="text-[11px] text-ink-secondary leading-snug">{opt.subtitle}</p>
+                    <span className="font-mono text-[10.5px] text-cyan-tac">{opt.effectsLabel}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Last Match Summary */}
@@ -818,6 +960,7 @@ export function ProfileTab() {
   const spendSkillPoint = useLegendStore((s) => s.spendSkillPoint);
   const setWeeklyTraining = useLegendStore((s) => s.setWeeklyTraining);
   const startLearning = useLegendStore((s) => s.startLearning);
+  const [expandedWhyId, setExpandedWhyId] = useState<string | null>(null);
   const cancelLearning = useLegendStore((s) => s.cancelLearning);
   const buyInvestment = useLegendStore((s) => s.buyInvestment);
 
@@ -1337,6 +1480,195 @@ export function ProfileTab() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      </div>
+
+      {/* Vestuario, Vínculos y Rivalidades Personales */}
+      <div className="rounded-lg border border-line bg-surface p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-cyan-tac shrink-0" />
+            <div>
+              <h3 className="font-display-vct text-xl font-bold text-ink">
+                Vestuario, Vínculos y Rivalidades
+              </h3>
+              <p className="text-xs text-ink-secondary">
+                Afinidad con tus compañeros (impacta la química en clutch) y relaciones personales con pros del circuito VCT.
+              </p>
+            </div>
+          </div>
+          {!career.isFreeAgent && (
+            <span className="font-mono text-xs text-ink-secondary tabular-nums">
+              Química media:{" "}
+              <b className="text-ink">
+                {getAverageTeammateBond(career.socialGraph, career.club.teammates)}/100
+              </b>
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {/* Teammate Bonds */}
+          <div className="space-y-2.5">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
+              Compañeros en {career.isFreeAgent ? "Agencia Libre" : career.club.name}
+            </div>
+            {career.isFreeAgent || career.club.teammates.length === 0 ? (
+              <div className="rounded-md border border-line bg-canvas p-3.5 text-xs text-ink-secondary">
+                Estás en Agencia Libre. Al firmar por un club, tus nuevos compañeros aparecerán aquí.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {career.club.teammates.slice(0, 4).map((tm) => {
+                  const pid = makeStablePlayerId(tm.n);
+                  const bond = career.socialGraph?.teammateBonds?.[pid];
+                  const aff = bond?.affinity ?? 55;
+                  const level = bond?.level ?? "Cordial";
+                  const whyEvents = getRecentWhyEvents(career.socialEvents, pid, 3);
+                  const isOpen = expandedWhyId === pid;
+                  return (
+                    <div
+                      key={pid}
+                      className="rounded-lg border border-line bg-canvas p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-ink">{tm.n}</span>
+                          <span className="ml-2 font-mono text-[10.5px] text-ink-muted">
+                            {tm.r} · {level}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedWhyId(isOpen ? null : pid)}
+                          className="inline-flex items-center gap-1 font-mono text-[10.5px] text-cyan-tac hover:underline whitespace-nowrap cursor-pointer"
+                        >
+                          <span>¿por qué?</span>
+                          {isOpen ? (
+                            <ChevronUp className="h-3 w-3" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3" />
+                          )}
+                        </button>
+                      </div>
+                      <Meter
+                        variant="bar"
+                        label="Afinidad"
+                        value={aff}
+                        displayValue={`${aff}/100`}
+                        statusLabel={level}
+                        tone={aff >= 85 ? "accent" : aff >= 70 ? "ok" : aff >= 45 ? "info" : "warn"}
+                      />
+                      {isOpen && (
+                        <div className="border-t border-line pt-2 space-y-1 font-mono text-[11px] text-ink-secondary">
+                          {whyEvents.length === 0 ? (
+                            <p className="text-ink-muted">
+                              Sin eventos recientes. Comparte cenas en Día Libre o interactúa en InstaVal.
+                            </p>
+                          ) : (
+                            whyEvents.map((ev) => (
+                              <div key={ev.id} className="flex items-start justify-between gap-2">
+                                <span>· {ev.reason}</span>
+                                <span
+                                  className={`shrink-0 tabular-nums ${
+                                    ev.delta >= 0 ? "text-win" : "text-loss"
+                                  }`}
+                                >
+                                  {ev.delta >= 0 ? "+" : ""}
+                                  {ev.delta}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Pro Rivalries & Friendships */}
+          <div className="space-y-2.5">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-ink-secondary">
+              Rivales y Amigos en el Circuito VCT
+            </div>
+            {Object.values(career.socialGraph?.proRivalries || {}).length === 0 ? (
+              <div className="rounded-md border border-line bg-canvas p-3.5 text-xs text-ink-secondary">
+                Todavía no tienes rivalidades ni amistades destacadas fuera del club. Responde a pros en InstaVal, arma duos en Día Libre o juega series de Playoffs.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {Object.values(career.socialGraph?.proRivalries || {})
+                  .sort((a, b) => b.intensity - a.intensity)
+                  .map((r) => {
+                    const whyEvents = getRecentWhyEvents(career.socialEvents, r.playerId, 3);
+                    const isOpen = expandedWhyId === r.playerId;
+                    return (
+                      <div
+                        key={r.playerId}
+                        className="rounded-lg border border-line bg-canvas p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-xs font-semibold text-ink">{r.displayName}</span>
+                            <span className="ml-2 font-mono text-[10.5px] text-ink-muted">
+                              {r.clubName} ·{" "}
+                              <b className={r.relation === "RIVAL" ? "text-warn" : "text-win"}>
+                                {r.relation === "RIVAL" ? "Rival" : "Amigo Pro"}
+                              </b>
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="font-mono text-[10.5px] text-ink-secondary tabular-nums">
+                              H2H {r.h2hWins}-{r.h2hLosses}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setExpandedWhyId(isOpen ? null : r.playerId)}
+                              className="inline-flex items-center gap-1 font-mono text-[10.5px] text-cyan-tac hover:underline whitespace-nowrap cursor-pointer"
+                            >
+                              <span>¿por qué?</span>
+                              {isOpen ? (
+                                <ChevronUp className="h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="h-3 w-3" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                        <Meter
+                          variant="bar"
+                          label="Intensidad"
+                          value={r.intensity}
+                          displayValue={`${r.intensity}/100`}
+                          statusLabel={r.lastNote}
+                          tone={r.relation === "RIVAL" ? "warn" : "ok"}
+                        />
+                        {isOpen && (
+                          <div className="border-t border-line pt-2 space-y-1 font-mono text-[11px] text-ink-secondary">
+                            {whyEvents.length === 0 ? (
+                              <p className="text-ink-muted">{r.lastNote}</p>
+                            ) : (
+                              whyEvents.map((ev) => (
+                                <div key={ev.id} className="flex items-start justify-between gap-2">
+                                  <span>· {ev.reason}</span>
+                                  <span className="shrink-0 tabular-nums text-cyan-tac">
+                                    {ev.delta >= 0 ? "+" : ""}
+                                    {ev.delta}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
           </div>
         </div>
       </div>

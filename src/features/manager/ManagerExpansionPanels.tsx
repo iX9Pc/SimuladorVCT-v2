@@ -15,7 +15,7 @@ import { useState } from "react";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
-import { isClasicoHeat } from "./dilemmasAndRivalries.ts";
+import { getRivalryTierLabel, isClasicoHeat } from "./dilemmasAndRivalries.ts";
 import {
   ACHIEVEMENTS_CATALOG,
   VCT_CHALLENGES_CATALOG,
@@ -383,10 +383,13 @@ export function RivalriesPanel() {
         <div className="mt-3 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {list.map((r) => {
             const isClasico = isClasicoHeat(r.heat);
+            const tierLabel = getRivalryTierLabel(r.heat);
+            const streak = r.streak || 0;
+            const history = Array.isArray(r.history) ? r.history.slice(0, 5) : [];
             return (
               <div
                 key={r.opponent}
-                className={`rounded-md border p-3 ${
+                className={`rounded-md border p-3.5 space-y-2 ${
                   isClasico
                     ? "border-vct/60 bg-vct/5"
                     : "border-line bg-elevated/50"
@@ -398,28 +401,59 @@ export function RivalriesPanel() {
                     <b className="text-sm text-ink truncate">{r.opponent}</b>
                   </div>
                   <span
-                    className={`font-mono text-[10.5px] font-bold uppercase tracking-wider ${
-                      isClasico ? "text-vct" : "text-ink-muted"
+                    className={`font-mono text-[10.5px] font-bold uppercase tracking-wider whitespace-nowrap ${
+                      isClasico ? "text-vct" : "text-ink-secondary"
                     }`}
                   >
-                    {isClasico ? "CLÁSICO VCT" : `CALOR ${r.heat}`}
+                    {tierLabel}
                   </span>
                 </div>
-                <div className="mt-2 flex items-center justify-between font-mono text-xs tabular-nums">
-                  <span className="text-ink-muted">
+                <div className="flex items-center justify-between font-mono text-xs tabular-nums">
+                  <span className="text-ink-secondary">
                     H2H: <b className="text-ink">{r.wins}G - {r.losses}P</b>
+                    {streak !== 0 && (
+                      <span
+                        className={`ml-2 text-[10.5px] font-semibold ${
+                          streak > 0 ? "text-win" : "text-loss"
+                        }`}
+                      >
+                        {streak > 0 ? `Racha +${streak}W` : `Racha ${Math.abs(streak)}L`}
+                      </span>
+                    )}
                   </span>
-                  <span className={isClasico ? "text-vct font-bold" : "text-ink-muted"}>
+                  <span className={isClasico ? "text-vct font-bold" : "text-ink-secondary"}>
                     {r.heat}/100
                   </span>
                 </div>
-                <div className="mt-1.5 h-1.5 w-full rounded-full bg-surface overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-surface overflow-hidden">
                   <div
                     className={isClasico ? "h-full bg-vct" : "h-full bg-accent-gold"}
                     style={{ width: `${r.heat}%` }}
                   />
                 </div>
-                <p className="mt-2 text-[11px] text-ink-muted leading-snug">{r.reason}</p>
+                <p className="text-[11px] text-ink-secondary leading-snug">{r.reason}</p>
+                {history.length > 0 && (
+                  <div className="border-t border-line pt-2 space-y-1">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Últimos {history.length} cruces
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px] tabular-nums">
+                      {history.map((h, i) => (
+                        <span
+                          key={`${r.opponent}-h-${i}`}
+                          title={`T${h.season} · ${h.stage}`}
+                          className={`rounded border px-1.5 py-0.5 ${
+                            h.won
+                              ? "border-win/40 bg-win/10 text-win"
+                              : "border-loss/40 bg-loss/10 text-loss"
+                          }`}
+                        >
+                          {h.won ? "W" : "L"} {h.score} · T{h.season}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}

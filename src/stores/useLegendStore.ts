@@ -83,9 +83,15 @@ import {
   resolveContractOutcome
 } from "../features/legend/legendContracts.ts";
 import {
+  BALANCE_CONFIG,
+  fnv1aHash,
+  makeStablePlayerId
+} from "../core/balanceConfig.ts";
+import {
   applyInstaValLike,
   applyInstaValReply,
   buildUserAuthorRef,
+  createManualInstaValPost,
   generateAmbientProPost,
   getInstaValWeekKey,
   pushInstaValPost,
@@ -96,12 +102,29 @@ import {
   hydrateLegendCareer as migrateLegendSave
 } from "../features/legend/legendMigrations.ts";
 import { computeInitialPotRange, refineLegendPotRange } from "../features/legend/legendPot.ts";
+import {
+  appendSocialEvent,
+  applyActorSocialDelta,
+  applyBudgetedMoraleHype,
+  applySocialDecay,
+  createEmptySocialBudget,
+  createEmptySocialGraph,
+  evaluatePlayoffTalk,
+  getAverageTeammateBond,
+  isPlayoffTalkEligible,
+  pickProForDayOff,
+  recordMatchH2HInSocialGraph,
+  syncSocialBudget,
+  syncSocialGraphRoster
+} from "../features/legend/legendSocialGraph.ts";
 import type {
+  InstaValManualPostCategory,
   InstaValReplyTone,
   LegendCareerState,
   LegendCircuitLeaderboardRow,
   LegendClubState,
   LegendContractOffer,
+  LegendDayOffPlanId,
   LegendDecisionOutcome,
   LegendDecisionPrompt,
   LegendInjuryState,
@@ -110,6 +133,7 @@ import type {
   LegendMatchFocusId,
   LegendNewsItem,
   LegendPhaseId,
+  LegendPlayoffTalkApproach,
   LegendRecessActivityId,
   LegendSavePayload,
   LegendStatKey,
@@ -567,6 +591,31 @@ function simulateSeriesForFixture(
   fixture: LegendMatchFixture
 ): { series: SeriesResult; userTeamInput: TeamInput; oppTeamInput: TeamInput } {
   const userTeamInput = buildUserTeamInputForEngine(C);
+
+  // Subtle bounded teammate synergy bonus (max +2 clutch/+1 entry when avg bond >= 85)
+  const avgBond = getAverageTeammateBond(C.socialGraph, C.club.teammates);
+  const bondBoost =
+    avgBond >= BALANCE_CONFIG.socialGraph.synergyThresholdElite
+      ? 2
+      : avgBond >= BALANCE_CONFIG.socialGraph.synergyThresholdHigh
+        ? 1
+        : 0;
+  // Active one-shot Playoff/LAN locker room talk bonus bound strictly to this fixture ID
+  const activeTalk =
+    C.playoffTalkBonus && C.playoffTalkBonus.appliedMatchId === fixture.id
+      ? C.playoffTalkBonus
+      : null;
+  const talkStatAdj = activeTalk ? Math.round(activeTalk.matchMod * 100) : 0;
+
+  if (bondBoost !== 0 || activeTalk) {
+    userTeamInput.players = userTeamInput.players.map((pl) => ({
+      ...pl,
+      clutch: clamp(pl.clutch + bondBoost + (activeTalk?.clutchBoost || 0) + talkStatAdj, 40, 99),
+      entry: clamp(pl.entry + (bondBoost >= 2 ? 1 : 0) + (activeTalk?.entryBoost || 0), 40, 99),
+      conf: clamp(pl.conf + bondBoost + talkStatAdj, 40, 99)
+    }));
+  }
+
   const oppTeamInput: TeamInput = {
     name: fixture.opponentName,
     players: fixture.opponentPlayers.map((p) => ({ ...p })),
@@ -1325,6 +1374,17 @@ function enterOffseason(C: LegendCareerState): void {
     } else {
       C.isFreeAgent = true;
       C.freeAgentReason = expiry.reason;
+      C.playoffTalkBonus = null;
+      const faSync = syncSocialGraphRoster(
+        C.socialGraph,
+        C.socialEvents,
+        C.club.name,
+        [],
+        getInstaValWeekKey(C),
+        true
+      );
+      C.socialGraph = faSync.graph;
+      C.socialEvents = faSync.events;
       p.reputation = clamp(p.reputation - 4, 0, 100);
       p.morale = clamp(p.morale - 3, 15, 100);
       C.offers = C.offers.map((o, idx) => ({
@@ -1357,7 +1417,8 @@ function enterOffseason(C: LegendCareerState): void {
             clubColor: C.club.color,
             hype: p.hype
           },
-          bypassWeeklyCap: true
+          bypassWeeklyCap: true,
+          saveId: C.saveId
         });
       }
     }
@@ -1454,9 +1515,21 @@ interface LegendStoreState {
   acceptOpenCircuitOffer: () => void;
   requestPartnerTryout: (clubName: string) => void;
 
-  // InstaVal social feed
+  // InstaVal social feed & Legend Social Systems (Plan v2)
   toggleInstaValLike: (postId: string) => void;
-  replyToInstaValPost: (postId: string, tone: InstaValReplyTone) => void;
+  replyToInstaValPost: (postId: string, tone: InstaValReplyTone, variantIndex?: number) => void;
+  createManualInstaValPost: (params: {
+    category: InstaValManualPostCategory;
+    caption: string;
+    tagged?: {
+      playerId: string;
+      displayName: string;
+      clubName: string;
+      isTeammate: boolean;
+    } | null;
+  }) => { ok: true } | { ok: false; error: string };
+  executeDayOff: (planId: LegendDayOffPlanId) => void;
+  deliverPlayoffTalk: (approach: LegendPlayoffTalkApproach) => void;
 
   // Live viewer controls
   closeViewer: () => void;
@@ -1736,9 +1809,36 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
     p.potScoutTag = potRefined.potScoutTag;
     p.potOffsetSeed = potRefined.potOffsetSeed;
 
+    // Consume Playoff/LAN locker room talk bonus so it never leaks to future fixtures
+    C.playoffTalkBonus = null;
+
+    // Social Graph: update real H2H rivalry counts + apply gentle idle decay
+    const postMatchWeekKey = getInstaValWeekKey(C);
+    const isHighStakesMatch = Boolean(
+      payload.fixture.isFinal ||
+        payload.fixture.isElimination ||
+        payload.fixture.isQualificationMatch ||
+        payload.fixture.phase === "MASTERS_1" ||
+        payload.fixture.phase === "MASTERS_2" ||
+        payload.fixture.phase === "CHAMPIONS"
+    );
+    const h2hRes = recordMatchH2HInSocialGraph({
+      graph: C.socialGraph || createEmptySocialGraph(),
+      events: C.socialEvents || [],
+      opponentClub: payload.fixture.opponentName,
+      opponentPlayers: payload.fixture.opponentPlayers,
+      won,
+      scoreStr,
+      phaseLabel: payload.fixture.stageLabel,
+      weekKey: postMatchWeekKey,
+      isHighStakes: isHighStakesMatch
+    });
+    C.socialGraph = applySocialDecay(h2hRes.graph, postMatchWeekKey);
+    C.socialEvents = h2hRes.events;
+
     // InstaVal: publish post-match reaction card + 1 ambient pro post
     if (C.instaVal) {
-      const ivWeekKey = getInstaValWeekKey(C);
+      const ivWeekKey = postMatchWeekKey;
       const streamedRecently = Boolean(
         C.streaming &&
           (C.streaming.lastStreamWeekKey === `${C.season}-${C.phase}-${C.stepInSeason - 1}` ||
@@ -1782,7 +1882,8 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           isMvp,
           streamedRecently,
           hype: p.hype
-        }
+        },
+        saveId: C.saveId
       });
       C.instaVal = generateAmbientProPost(C, C.instaVal);
     }
@@ -2224,6 +2325,21 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.contractStatusLabel = initRt.statusLabel;
       C.contractNote = initRt.note;
 
+      C.saveId = `leg-${fnv1aHash(`${cleanName}|${country.code}|${Date.now()}`).toString(36)}`;
+      const initWeekKey = getInstaValWeekKey(C);
+      const initSocial = syncSocialGraphRoster(
+        createEmptySocialGraph(),
+        [],
+        C.club.name,
+        C.club.teammates,
+        initWeekKey,
+        false
+      );
+      C.socialGraph = initSocial.graph;
+      C.socialEvents = initSocial.events;
+      C.socialBudget = createEmptySocialBudget(initWeekKey);
+      C.dayOffState = { lastUsedWeekKey: null, lastPlan: null };
+      C.playoffTalkBonus = null;
       C.streaming = createInitialStreamingState(C.player);
       C.instaVal = seedInitialInstaValFeed(C);
 
@@ -3283,6 +3399,18 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.contractStatusLabel = newRt.statusLabel;
       C.contractNote = newRt.note;
 
+      C.playoffTalkBonus = null;
+      const transferSync = syncSocialGraphRoster(
+        C.socialGraph,
+        C.socialEvents,
+        C.club.name,
+        C.club.teammates,
+        getInstaValWeekKey(C),
+        false
+      );
+      C.socialGraph = transferSync.graph;
+      C.socialEvents = transferSync.events;
+
       if (C.instaVal) {
         C.instaVal = pushInstaValPost(C.instaVal, {
           kind: "contract",
@@ -3298,7 +3426,8 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
             salary: offer.annualSalary,
             hype: C.player.hype
           },
-          bypassWeeklyCap: true
+          bypassWeeklyCap: true,
+          saveId: C.saveId
         });
       }
 
@@ -3393,6 +3522,18 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.offers = ensureFallbackOffer(C);
       if (typeof C.offseasonTryoutsLeft !== "number") C.offseasonTryoutsLeft = 3;
 
+      C.playoffTalkBonus = null;
+      const faDeclineSync = syncSocialGraphRoster(
+        C.socialGraph,
+        C.socialEvents,
+        prevClub,
+        [],
+        getInstaValWeekKey(C),
+        true
+      );
+      C.socialGraph = faDeclineSync.graph;
+      C.socialEvents = faDeclineSync.events;
+
       if (C.instaVal) {
         C.instaVal = pushInstaValPost(C.instaVal, {
           kind: "contract",
@@ -3406,7 +3547,8 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
             clubColor: C.club.color,
             hype: C.player.hype
           },
-          bypassWeeklyCap: true
+          bypassWeeklyCap: true,
+          saveId: C.saveId
         });
       }
 
@@ -3542,32 +3684,364 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const cur = get().career;
       if (!cur || !cur.instaVal || cur.retired) return;
       const C = cloneLegendCareer(cur);
-      const res = applyInstaValLike(C.instaVal!, postId, getInstaValWeekKey(C));
+      const weekKey = getInstaValWeekKey(C);
+      const res = applyInstaValLike(C.instaVal!, postId, weekKey);
       C.instaVal = res.nextState;
+
+      let budget = syncSocialBudget(C.socialBudget, weekKey);
       if (res.deltas.hype) {
-        C.player.hype = clamp(C.player.hype + res.deltas.hype, 0, 100);
+        const budgeted = applyBudgetedMoraleHype(budget, 0, res.deltas.hype);
+        budget = budgeted.nextBudget;
+        if (budgeted.hype) C.player.hype = clamp(C.player.hype + budgeted.hype, 0, 100);
       }
+      if (res.socialActor) {
+        const actorRes = applyActorSocialDelta({
+          graph: C.socialGraph || createEmptySocialGraph(),
+          budget,
+          events: C.socialEvents || [],
+          playerId: res.socialActor.playerId,
+          displayName: res.socialActor.displayName,
+          clubName: res.socialActor.clubName,
+          isTeammate: res.socialActor.isTeammate,
+          relationHint: res.socialActor.relationHint,
+          requestedDelta: res.socialActor.delta,
+          weekKey,
+          eventType: "instaval_like",
+          reason: res.socialActor.reason
+        });
+        C.socialGraph = actorRes.graph;
+        budget = actorRes.budget;
+        C.socialEvents = actorRes.events;
+      }
+      C.socialBudget = budget;
       commit(C);
       if (res.rewarded) notify(res.summary, "success");
     },
 
-    replyToInstaValPost: (postId, tone) => {
+    replyToInstaValPost: (postId, tone, variantIndex = 0) => {
       const cur = get().career;
       if (!cur || !cur.instaVal || cur.retired) return;
       const C = cloneLegendCareer(cur);
-      const res = applyInstaValReply(C.instaVal!, postId, tone, getInstaValWeekKey(C));
+      const weekKey = getInstaValWeekKey(C);
+      const res = applyInstaValReply({
+        state: C.instaVal!,
+        postId,
+        tone,
+        variantIndex,
+        weekKey,
+        career: C
+      });
       C.instaVal = res.nextState;
+
       const p = C.player;
-      if (res.deltas.hype) p.hype = clamp(p.hype + res.deltas.hype, 0, 100);
+      let budget = syncSocialBudget(C.socialBudget, weekKey);
+      const budgeted = applyBudgetedMoraleHype(budget, res.deltas.morale, res.deltas.hype);
+      budget = budgeted.nextBudget;
+
+      if (budgeted.hype) p.hype = clamp(p.hype + budgeted.hype, 0, 100);
       if (res.deltas.reputation) p.reputation = clamp(p.reputation + res.deltas.reputation, 0, 100);
-      if (res.deltas.morale) p.morale = clamp(p.morale + res.deltas.morale, 15, 100);
+      if (budgeted.morale) p.morale = clamp(p.morale + budgeted.morale, 15, 100);
       if (res.deltas.coachTrust) p.coachTrust = clamp(p.coachTrust + res.deltas.coachTrust, 0, 100);
       if (res.deltas.conf) {
         const cap = Math.min(99, p.pot + 2);
         p.conf = clamp(p.conf + res.deltas.conf, 40, cap);
       }
+
+      if (res.socialActor) {
+        const actorRes = applyActorSocialDelta({
+          graph: C.socialGraph || createEmptySocialGraph(),
+          budget,
+          events: C.socialEvents || [],
+          playerId: res.socialActor.playerId,
+          displayName: res.socialActor.displayName,
+          clubName: res.socialActor.clubName,
+          isTeammate: res.socialActor.isTeammate,
+          relationHint: res.socialActor.relationHint,
+          requestedDelta: res.socialActor.delta,
+          weekKey,
+          eventType: "instaval_reply",
+          reason: res.socialActor.reason
+        });
+        C.socialGraph = actorRes.graph;
+        budget = actorRes.budget;
+        C.socialEvents = actorRes.events;
+      }
+      C.socialBudget = budget;
       commit(C);
       notify(res.summary, res.rewarded ? "success" : "info");
+    },
+
+    createManualInstaValPost: ({ category, caption, tagged }) => {
+      const cur = get().career;
+      if (!cur || !cur.instaVal || cur.retired) {
+        return { ok: false, error: "Carrera no disponible." };
+      }
+      const C = cloneLegendCareer(cur);
+      const weekKey = getInstaValWeekKey(C);
+      const created = createManualInstaValPost({
+        career: C,
+        state: C.instaVal!,
+        category,
+        caption,
+        tagged
+      });
+      if (!created.ok) {
+        return created;
+      }
+      const res = created.result;
+      C.instaVal = res.nextState;
+
+      const p = C.player;
+      let budget = syncSocialBudget(C.socialBudget, weekKey);
+      const budgeted = applyBudgetedMoraleHype(budget, res.deltas.morale, res.deltas.hype);
+      budget = budgeted.nextBudget;
+      if (budgeted.hype) p.hype = clamp(p.hype + budgeted.hype, 0, 100);
+      if (res.deltas.reputation) p.reputation = clamp(p.reputation + res.deltas.reputation, 0, 100);
+      if (budgeted.morale) p.morale = clamp(p.morale + budgeted.morale, 15, 100);
+      if (res.deltas.conf) {
+        const cap = Math.min(99, p.pot + 2);
+        p.conf = clamp(p.conf + res.deltas.conf, 40, cap);
+      }
+
+      if (res.socialActor) {
+        const actorRes = applyActorSocialDelta({
+          graph: C.socialGraph || createEmptySocialGraph(),
+          budget,
+          events: C.socialEvents || [],
+          playerId: res.socialActor.playerId,
+          displayName: res.socialActor.displayName,
+          clubName: res.socialActor.clubName,
+          isTeammate: res.socialActor.isTeammate,
+          relationHint: res.socialActor.relationHint,
+          requestedDelta: res.socialActor.delta,
+          weekKey,
+          eventType: "instaval_post",
+          reason: res.socialActor.reason
+        });
+        C.socialGraph = actorRes.graph;
+        budget = actorRes.budget;
+        C.socialEvents = actorRes.events;
+      }
+      C.socialBudget = budget;
+      commit(C);
+      notify(res.summary, res.rewarded ? "success" : "info");
+      return { ok: true };
+    },
+
+    executeDayOff: (planId) => {
+      const cur = get().career;
+      if (!cur || cur.retired) return;
+      if (cur.injury && cur.injury.weeksRemaining > 0) {
+        notify(
+          `Día libre en pausa por baja médica (${cur.injury.name}). Avanza tu recuperación médica primero.`,
+          "warn"
+        );
+        return;
+      }
+      const weekKey = getInstaValWeekKey(cur);
+      if (cur.dayOffState?.lastUsedWeekKey === weekKey) {
+        notify("Ya aprovechaste tu actividad de Día Libre esta semana.", "info");
+        return;
+      }
+
+      const C = cloneLegendCareer(cur);
+      const p = C.player;
+      let budget = syncSocialBudget(C.socialBudget, weekKey);
+      let graph = C.socialGraph || createEmptySocialGraph();
+      let events = C.socialEvents || [];
+      let summary = "";
+
+      const cfg = BALANCE_CONFIG.dayOff;
+
+      if (planId === "team_dinner" && !C.isFreeAgent && C.club.teammates.length > 0) {
+        const b = applyBudgetedMoraleHype(budget, cfg.teamDinnerMorale, 1);
+        budget = b.nextBudget;
+        p.morale = clamp(p.morale + b.morale, 15, 100);
+        p.hype = clamp(p.hype + b.hype, 0, 100);
+        p.fatigue = clamp(p.fatigue + cfg.teamDinnerFatigue, 0, 100);
+
+        const seed = fnv1aHash(`${C.saveId || p.username}|dinner|${weekKey}`);
+        const featured = C.club.teammates[seed % C.club.teammates.length];
+        for (const tm of C.club.teammates) {
+          const ar = applyActorSocialDelta({
+            graph,
+            budget,
+            events,
+            playerId: makeStablePlayerId(tm.n),
+            displayName: tm.n,
+            clubName: C.club.name,
+            isTeammate: true,
+            relationHint: "AMIGO",
+            requestedDelta: cfg.teamDinnerAffinity,
+            weekKey,
+            eventType: "day_off",
+            reason: `Cena / salida del roster de ${C.club.name} en el día libre.`,
+            overrideWeeklyCap: cfg.teamDinnerAffinity
+          });
+          graph = ar.graph;
+          budget = ar.budget;
+          events = ar.events;
+        }
+        summary = `Cena con el roster de ${C.club.name}: +${cfg.teamDinnerAffinity} Afinidad grupal, ${b.morale >= 0 ? "+" : ""}${b.morale} Moral, ${cfg.teamDinnerFatigue} Fatiga.`;
+
+        if (C.instaVal) {
+          C.instaVal = pushInstaValPost(C.instaVal, {
+            kind: "social",
+            authorRef: buildUserAuthorRef(C),
+            preferredTemplates: ["social_team_dinner", "social_cafe_squad"],
+            ctx: {
+              season: C.season,
+              phaseLabel: getPhaseMeta(C.phase, C.season, C.club.territory).short,
+              weekKey,
+              clubName: C.club.name,
+              clubColor: C.club.color,
+              companionName: featured.n,
+              companionId: makeStablePlayerId(featured.n),
+              companionClub: C.club.name,
+              activityTag: "Cena del Roster",
+              hype: p.hype
+            },
+            bypassWeeklyCap: true,
+            saveId: C.saveId
+          });
+        }
+      } else if (planId === "rival_duo" || planId === "fa_pro_train") {
+        const pro = pickProForDayOff(C);
+        const b = applyBudgetedMoraleHype(budget, 2, cfg.rivalDuoHype);
+        budget = b.nextBudget;
+        p.morale = clamp(p.morale + b.morale, 15, 100);
+        p.hype = clamp(p.hype + b.hype, 0, 100);
+        p.fatigue = clamp(p.fatigue + cfg.rivalDuoFatigue, 0, 100);
+
+        const ar = applyActorSocialDelta({
+          graph,
+          budget,
+          events,
+          playerId: pro.playerId,
+          displayName: pro.displayName,
+          clubName: pro.clubName,
+          isTeammate: false,
+          relationHint: "AMIGO",
+          requestedDelta: cfg.rivalDuoIntensity,
+          weekKey,
+          eventType: "day_off",
+          reason: `Duo nocturno / café fuera del servidor con ${pro.displayName} (${pro.clubName}).`
+        });
+        graph = ar.graph;
+        budget = ar.budget;
+        events = ar.events;
+        summary = `Juntada y duo con ${pro.displayName} (${pro.clubName}): +${b.hype} Hype, +${ar.appliedDelta} Vínculo pro, ${cfg.rivalDuoFatigue} Fatiga.`;
+
+        if (C.instaVal) {
+          C.instaVal = pushInstaValPost(C.instaVal, {
+            kind: "social",
+            authorRef: buildUserAuthorRef(C),
+            preferredTemplates: ["social_rival_hangout"],
+            ctx: {
+              season: C.season,
+              phaseLabel: getPhaseMeta(C.phase, C.season, C.club.territory).short,
+              weekKey,
+              clubName: C.isFreeAgent ? undefined : C.club.name,
+              clubColor: C.isFreeAgent ? undefined : C.club.color,
+              companionName: pro.displayName,
+              companionId: pro.playerId,
+              companionClub: pro.clubName,
+              activityTag: "Duo con Pro VCT",
+              hype: p.hype
+            },
+            bypassWeeklyCap: true,
+            saveId: C.saveId
+          });
+        }
+      } else if (planId === "coach_coffee" && !C.isFreeAgent) {
+        const b = applyBudgetedMoraleHype(budget, cfg.coachCoffeeMorale, 0);
+        budget = b.nextBudget;
+        p.morale = clamp(p.morale + b.morale, 15, 100);
+        p.coachTrust = clamp(p.coachTrust + cfg.coachCoffeeTrust, 0, 100);
+        p.fatigue = clamp(p.fatigue - 4, 0, 100);
+        events = appendSocialEvent(events, {
+          type: "day_off",
+          actorIds: ["coach"],
+          weekKey,
+          delta: cfg.coachCoffeeTrust,
+          reason: `Café táctico en día libre con ${C.club.coach.n}.`
+        });
+        summary = `Café táctico con ${C.club.coach.n}: +${cfg.coachCoffeeTrust} Confianza Coach, +${b.morale} Moral, -4 Fatiga.`;
+      } else if (planId === "fa_agent_call") {
+        const b = applyBudgetedMoraleHype(budget, 3, 0);
+        budget = b.nextBudget;
+        p.morale = clamp(p.morale + b.morale, 15, 100);
+        p.reputation = clamp(p.reputation + 3, 0, 100);
+        summary = "Reunión estratégica con tu representante: +3 Reputación, +3 Moral.";
+      } else {
+        // personal_rest
+        const b = applyBudgetedMoraleHype(budget, cfg.personalRestMorale, 0);
+        budget = b.nextBudget;
+        p.morale = clamp(p.morale + b.morale, 15, 100);
+        p.fatigue = clamp(p.fatigue + cfg.personalRestFatigue, 0, 100);
+        summary = `Desconexión total: ${cfg.personalRestFatigue} Fatiga, +${b.morale} Moral.`;
+
+        if (C.instaVal) {
+          C.instaVal = pushInstaValPost(C.instaVal, {
+            kind: "social",
+            authorRef: buildUserAuthorRef(C),
+            preferredTemplates: ["social_city_walk"],
+            ctx: {
+              season: C.season,
+              phaseLabel: getPhaseMeta(C.phase, C.season, C.club.territory).short,
+              weekKey,
+              clubName: C.isFreeAgent ? undefined : C.club.name,
+              clubColor: C.isFreeAgent ? undefined : C.club.color,
+              activityTag: "Día Libre",
+              hype: p.hype
+            },
+            bypassWeeklyCap: true,
+            saveId: C.saveId
+          });
+        }
+      }
+
+      C.socialGraph = graph;
+      C.socialBudget = budget;
+      C.socialEvents = events;
+      C.dayOffState = {
+        lastUsedWeekKey: weekKey,
+        lastPlan: planId,
+        lastSummary: summary
+      };
+      commit(C);
+      notify(summary, "success");
+    },
+
+    deliverPlayoffTalk: (approach) => {
+      const cur = get().career;
+      if (!cur || cur.retired || !isPlayoffTalkEligible(cur) || !cur.nextMatch) return;
+      if (cur.playoffTalkBonus && cur.playoffTalkBonus.appliedMatchId === cur.nextMatch.id) {
+        notify("Ya diste la charla de vestuario para esta serie.", "info");
+        return;
+      }
+
+      const C = cloneLegendCareer(cur);
+      const weekKey = getInstaValWeekKey(C);
+      const res = evaluatePlayoffTalk(C, approach);
+      C.playoffTalkBonus = res;
+
+      let budget = syncSocialBudget(C.socialBudget, weekKey);
+      const b = applyBudgetedMoraleHype(budget, res.moraleBoost, res.matchMod > 0 ? 1 : 0);
+      budget = b.nextBudget;
+      C.player.morale = clamp(C.player.morale + b.morale, 15, 100);
+      C.player.hype = clamp(C.player.hype + b.hype, 0, 100);
+      C.socialBudget = budget;
+      C.socialEvents = appendSocialEvent(C.socialEvents || [], {
+        type: "playoff_talk",
+        actorIds: C.club.teammates.map((t) => makeStablePlayerId(t.n)),
+        weekKey,
+        delta: Math.round(res.matchMod * 1000),
+        reason: `${res.label} antes de vs ${C.nextMatch!.opponentName}: ${res.outcomeText}`
+      });
+
+      commit(C);
+      notify(`${res.label}: ${res.outcomeText}`, res.matchMod >= 0 ? "success" : "warn");
     },
 
     closeViewer: () => {

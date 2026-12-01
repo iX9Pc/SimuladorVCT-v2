@@ -375,6 +375,15 @@ export interface PendingDilemma {
   choices: DilemmaChoice[];
 }
 
+export interface ClubRivalryMatchEntry {
+  season: number;
+  stage: string;
+  score: string;
+  won: boolean;
+}
+
+export type RivalryPreMatchStance = "respect" | "hype";
+
 export interface ClubRivalryRecord {
   opponent: string;
   heat: number; // 0-100 (>= 60 = CLÁSICO VCT)
@@ -383,6 +392,39 @@ export interface ClubRivalryRecord {
   lastSeason: number;
   lastWeek: number;
   reason: string;
+  /** Last 5 series vs this club */
+  history?: ClubRivalryMatchEntry[];
+  /** Positive = user win streak, negative = user loss streak */
+  streak?: number;
+  /** Active pre-match press stance, cleared after resolving the match */
+  preMatchStance?: RivalryPreMatchStance | null;
+}
+
+export type ManagerTalkTopic = "contract" | "minutes" | "morale" | "fatigue" | "praise";
+
+export type ManagerPromiseType = "minutes" | "renewal" | "rest";
+
+export interface ManagerPlayerPromise {
+  id: string;
+  playerId: string;
+  playerName: string;
+  type: ManagerPromiseType;
+  createdSeason: number;
+  createdWeek: number;
+  dueSeason: number;
+  dueWeek: number;
+  /** null = pending, true = fulfilled, false = breached */
+  fulfilled: boolean | null;
+  summary: string;
+}
+
+export interface ManagerTalkState {
+  weekKey: string;
+  weeklyUsed: number;
+  /** Maps stable playerId -> absolute week when player was last talked to */
+  cooldowns: Record<string, number>;
+  promises: ManagerPlayerPromise[];
+  recentNotes: string[];
 }
 
 /* ── FASE 3: Red de Ojeo con Niebla de Guerra & Rookie Draft ── */
@@ -567,6 +609,8 @@ export interface ManagerCareerState {
   liveCoachingCalls: number;
   clasicoWins: number;
   activeChallenge: ActiveChallengeState | null;
+  schemaVersion?: number;
+  talks?: ManagerTalkState;
   budgetHistory?: BoardHistoryPoint[];
   managerProfile?: ManagerProfile;
   pendingSeasonRecap?: SeasonRecapData | null;

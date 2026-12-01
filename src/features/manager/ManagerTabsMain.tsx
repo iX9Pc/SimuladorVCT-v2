@@ -1,3 +1,5 @@
+import { Flame, MessageSquare, X } from "lucide-react";
+import { useState } from "react";
 import {
   AGENTS,
   ALL_MAPS,
@@ -11,6 +13,7 @@ import {
   resolveHeroOpponentAccent
 } from "../../core/index.ts";
 import type { CoreRole, MapName, RoleName } from "../../core/index.ts";
+import { BALANCE_CONFIG } from "../../core/balanceConfig.ts";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { Meter } from "../../components/Meter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
@@ -28,7 +31,11 @@ import {
   calcWeeklyLuxuryTax,
   getRosterChemistrySummary
 } from "./economyRules.ts";
-import { getRivalryRecord, isClasicoHeat } from "./dilemmasAndRivalries.ts";
+import {
+  getRivalryRecord,
+  getRivalryTierLabel,
+  isClasicoHeat
+} from "./dilemmasAndRivalries.ts";
 import {
   calcLearningWeeks,
   calcManagerReputation,
@@ -45,6 +52,14 @@ import {
   isTravelWeek
 } from "./managerHelpers.ts";
 import { formatPlayerPotDisplay, isPlayerPotHidden } from "./managerProfile.ts";
+import {
+  canTalkToPlayer,
+  detectPlayerTalkTopic,
+  getActivePromiseForPlayer,
+  getTalkConcernMeta,
+  getTalkOptionsForTopic,
+  syncManagerTalkWindow
+} from "./managerTalks.ts";
 import type { PlayerPlanId } from "./types.ts";
 
 export function HubTab() {
@@ -62,6 +77,7 @@ export function HubTab() {
   const openSellNeg = useManagerStore((s) => s.openSellNeg);
   const openLastBoxscore = useManagerStore((s) => s.openLastBoxscore);
   const resolveDilemma = useManagerStore((s) => s.resolveDilemma);
+  const setRivalryPreMatchStance = useManagerStore((s) => s.setRivalryPreMatchStance);
   const theme = useUiStore((s) => s.theme);
 
   if (!M) return null;
@@ -378,14 +394,86 @@ export function HubTab() {
                 </div>
               </div>
 
-              {isNextMatchClasico && oppRivalry && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-vct/60 bg-vct/10 px-3 py-1.5 font-mono text-[11px] text-vct">
-                  <b>CLÁSICO VCT · CALOR {oppRivalry.heat}/100</b>
-                  <span>
-                    H2H {oppRivalry.wins}G-{oppRivalry.losses}P · Bono Moral y Directiva
-                  </span>
+              {/* H2H & Rivalry Pulse + Pre-Match Press Stance */}
+              <div
+                className={`mt-3 rounded-lg border px-3.5 py-2.5 space-y-2 ${
+                  isNextMatchClasico
+                    ? "border-vct/60 bg-vct/10"
+                    : "border-line bg-canvas/70"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Flame
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isNextMatchClasico ? "text-vct" : "text-warn"
+                      }`}
+                    />
+                    {oppRivalry && (oppRivalry.wins > 0 || oppRivalry.losses > 0) ? (
+                      <span className="text-ink truncate">
+                        <b className={isNextMatchClasico ? "text-vct" : "text-warn"}>
+                          {getRivalryTierLabel(oppRivalry.heat)} ({oppRivalry.heat}/100)
+                        </b>{" "}
+                        · H2H <b>{oppRivalry.wins}G-{oppRivalry.losses}P</b>
+                        {oppRivalry.streak ? (
+                          <span
+                            className={
+                              oppRivalry.streak > 0 ? "text-win ml-1.5" : "text-loss ml-1.5"
+                            }
+                          >
+                            {oppRivalry.streak > 0
+                              ? `+${oppRivalry.streak}W`
+                              : `${oppRivalry.streak}L`}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className="text-ink-secondary">
+                        <b className="text-ink">Primer cruce oficial</b> contra {oppName}
+                      </span>
+                    )}
+                  </div>
+                  {oppRivalry?.history?.[0] && (
+                    <span className="text-[10.5px] text-ink-secondary whitespace-nowrap">
+                      Último: {oppRivalry.history[0].won ? "W" : "L"}{" "}
+                      {oppRivalry.history[0].score} ({oppRivalry.history[0].stage} T
+                      {oppRivalry.history[0].season})
+                    </span>
+                  )}
                 </div>
-              )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-line/70">
+                  <span className="font-mono text-[10.5px] text-ink-secondary">
+                    Postura previa de prensa:
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRivalryPreMatchStance(oppName, "respect")}
+                      className={`rounded border px-2.5 py-1 font-mono text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        oppRivalry?.preMatchStance === "respect"
+                          ? "border-cyan-tac bg-cyan-tac/15 text-ink"
+                          : "border-line-strong bg-surface text-ink-secondary hover:text-ink"
+                      }`}
+                      title="Bajo riesgo mediático: +2 Moral/+2 Química si ganas, -2 Moral si pierdes."
+                    >
+                      Respeto táctico
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRivalryPreMatchStance(oppName, "hype")}
+                      className={`rounded border px-2.5 py-1 font-mono text-[10.5px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        oppRivalry?.preMatchStance === "hype"
+                          ? "border-warn bg-warn/20 text-warn"
+                          : "border-line-strong bg-surface text-ink-secondary hover:text-warn"
+                      }`}
+                      title="Apuesta alta (+1.2% empuje): +8 Moral/+5 Directiva si ganas, -9 Moral/-6 Directiva si pierdes."
+                    >
+                      Calentar el Clásico (+Riesgo)
+                    </button>
+                  </div>
+                </div>
+              </div>
 
               <div className="my-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-5">
                 <div className="flex flex-col sm:flex-row items-center gap-3 min-w-0">
@@ -796,6 +884,8 @@ export function SquadTab() {
   const buyCoachCourse = useManagerStore((s) => s.buyCoachCourse);
   const startLearning = useManagerStore((s) => s.startLearning);
   const cancelLearning = useManagerStore((s) => s.cancelLearning);
+  const runPlayerTalk = useManagerStore((s) => s.runPlayerTalk);
+  const [talkPlayerIdx, setTalkPlayerIdx] = useState<number | null>(null);
 
   if (!M) return null;
 
@@ -809,6 +899,14 @@ export function SquadTab() {
   const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
+  const syncedTalks = syncManagerTalkWindow(M.talks, M.season, M.week);
+  const talksLeft = Math.max(0, BALANCE_CONFIG.managerTalks.maxTalksPerWeek - syncedTalks.weeklyUsed);
+  const pendingPromisesCount = syncedTalks.promises.filter((pr) => pr.fulfilled === null).length;
+  const talkPlayer =
+    talkPlayerIdx !== null && club.players[talkPlayerIdx] ? club.players[talkPlayerIdx] : null;
+  const talkTopic = talkPlayer ? detectPlayerTalkTopic(talkPlayer) : null;
+  const talkMeta = talkPlayer && talkTopic ? getTalkConcernMeta(talkPlayer, talkTopic) : null;
+  const talkChoices = talkPlayer && talkTopic ? getTalkOptionsForTopic(talkTopic, talkPlayer) : [];
 
   const agentsByRole: Record<CoreRole, string[]> = {
     Duelista: [],
@@ -859,7 +957,17 @@ export function SquadTab() {
           · NÓMINA:{" "}
           <b className={payroll > salaryCap ? "kd-neg" : "kd-pos"}>
             {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
+          </b>{" "}
+          · CHARLAS 1-A-1:{" "}
+          <b className={talksLeft > 0 ? "kd-pos" : "text-ink-muted"}>
+            {talksLeft}/{BALANCE_CONFIG.managerTalks.maxTalksPerWeek}
           </b>
+          {pendingPromisesCount > 0 && (
+            <>
+              {" "}
+              · <b className="stat-elite">PROMESAS: {pendingPromisesCount}</b>
+            </>
+          )}
         </span>
         <div className="btn-group">
           <button type="button" className="t-btn-sm mono" onClick={autoFillLineup}>
@@ -908,6 +1016,10 @@ export function SquadTab() {
               const morCol =
                 p.morale >= 75 ? "var(--ok)" : p.morale <= 45 ? "var(--vct-red)" : "var(--gold)";
 
+              const talkCheck = canTalkToPlayer(syncedTalks, p.n, M.season, M.week);
+              const concern = getTalkConcernMeta(p);
+              const activePromise = getActivePromiseForPlayer(syncedTalks, p.n);
+
               return (
                 <tr key={`${p.n}-${idx}`}>
                   <td style={{ textAlign: "left" }}>
@@ -925,6 +1037,19 @@ export function SquadTab() {
                       ) : p.hushProgress > 0 ? (
                         <span className="igl-tag">HUSH {p.hushProgress}%</span>
                       ) : null}
+                      {concern.badge && (
+                        <span
+                          className="igl-tag"
+                          style={{
+                            color: concern.severity === "loss" ? "var(--vct-red)" : "var(--gold)",
+                            borderColor:
+                              concern.severity === "loss" ? "var(--vct-red)" : "var(--gold)"
+                          }}
+                          title={concern.prompt}
+                        >
+                          {concern.badge}
+                        </span>
+                      )}
                     </div>
                     <small style={{ color: "var(--mut)" }}>
                       <RoleIcon roleStr={p.r} /> {p.r}
@@ -932,6 +1057,12 @@ export function SquadTab() {
                         <>
                           {" "}
                           · <span className="kd-neg">{p.injuryType}</span>
+                        </>
+                      )}
+                      {activePromise && (
+                        <>
+                          {" "}
+                          · <span className="stat-elite">Promesa: {activePromise.summary}</span>
                         </>
                       )}
                     </small>
@@ -1060,6 +1191,22 @@ export function SquadTab() {
                           Fisio $15k
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="t-btn-sm mono"
+                        disabled={!talkCheck.allowed}
+                        title={
+                          talkCheck.allowed
+                            ? `Abrir charla 1-a-1 (${concern.badge || "Refuerzo"})`
+                            : talkCheck.reason
+                        }
+                        onClick={() => setTalkPlayerIdx(idx)}
+                      >
+                        <MessageSquare className="inline h-3 w-3 mr-1" />
+                        {talkCheck.cooldownWeeksLeft > 0
+                          ? `Charla (${talkCheck.cooldownWeeksLeft}s)`
+                          : "Charla"}
+                      </button>
                       <button type="button" className="t-btn-sm mono" onClick={() => openRenew(idx)}>
                         Renovar
                       </button>
@@ -1079,6 +1226,70 @@ export function SquadTab() {
           </tbody>
         </table>
       </div>
+
+      {/* 1-on-1 Player Talk Modal */}
+      {talkPlayer && talkMeta && talkPlayerIdx !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mgr-talk-dialog-title"
+          onClick={() => setTalkPlayerIdx(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-xl border border-line-strong bg-surface p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+              <div>
+                <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-cyan-tac">
+                  Charla 1-a-1 · Vestuario ({talksLeft}/{BALANCE_CONFIG.managerTalks.maxTalksPerWeek} sem.)
+                </div>
+                <h3
+                  id="mgr-talk-dialog-title"
+                  className="font-display-vct text-2xl font-bold text-ink mt-0.5"
+                >
+                  {talkMeta.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar charla"
+                onClick={() => setTalkPlayerIdx(null)}
+                className="rounded-md border border-line bg-canvas p-1.5 text-ink-secondary hover:text-ink cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-lg border border-line bg-canvas p-3.5 text-xs leading-relaxed text-ink-secondary space-y-1.5">
+              <p className="text-ink">{talkMeta.prompt}</p>
+              <div className="font-mono text-[11px] text-ink-muted tabular-nums">
+                OVR {calcPlayerOvr(talkPlayer)} · Moral {talkPlayer.morale}/100 · Fatiga{" "}
+                {talkPlayer.fatigue}% · Contrato {talkPlayer.contractYears}T
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {talkChoices.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => {
+                    runPlayerTalk(talkPlayerIdx, ch.id);
+                    setTalkPlayerIdx(null);
+                  }}
+                  className="w-full flex flex-col gap-1 rounded-lg border border-line-strong bg-canvas px-4 py-3 text-left hover:border-cyan-tac hover:bg-elevated transition-colors cursor-pointer"
+                >
+                  <span className="text-xs font-semibold text-ink">{ch.label}</span>
+                  <span className="text-[11px] text-ink-secondary">{ch.description}</span>
+                  <span className="font-mono text-[10.5px] text-cyan-tac mt-0.5">{ch.preview}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="mgr-panel mgr-learn-box">
         <div className="t-group-head" style={{ flexWrap: "wrap", gap: "8px" }}>
