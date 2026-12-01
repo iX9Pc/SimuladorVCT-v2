@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { OPEN_CIRCUIT_CLUBS } from "../features/legend/constants.ts";
 import { useDbStore } from "../stores/useDbStore.ts";
+import { useManagerStore } from "../stores/useManagerStore.ts";
 
 const OPEN_CLUB_META: Record<
   string,
@@ -26,15 +27,21 @@ interface TeamLogoProps {
 
 export function TeamLogo({ teamName, className = "h-7 w-7", size }: TeamLogoProps) {
   const dbMeta = useDbStore((s) => s.teamMeta[teamName]);
+  const mgrCustomLogo = useManagerStore((s) =>
+    s.career && s.career.userTeam === teamName && s.career.customClub?.isCustomClub
+      ? s.career.customClub.logoDataUrl || ""
+      : ""
+  );
+  const mgrClub = useManagerStore((s) => s.career?.clubs?.[teamName]);
   const openMeta = OPEN_CLUB_META[teamName];
 
-  const logoFile = dbMeta?.logo || openMeta?.logo || "";
+  const logoFile = mgrCustomLogo || mgrClub?.logoFile || dbMeta?.logo || openMeta?.logo || "";
   const fallbackFile = openMeta?.logoFallback || "";
-  const color = dbMeta?.color || openMeta?.color || "#EF231A";
-  const code = (dbMeta?.code || openMeta?.code || teamName.slice(0, 3) || "VCT")
+  const color = mgrClub?.color || dbMeta?.color || openMeta?.color || "#EF231A";
+  const code = (mgrClub?.code || dbMeta?.code || openMeta?.code || teamName.slice(0, 3) || "VCT")
     .toUpperCase()
     .slice(0, 4);
-  const logoCls = dbMeta?.logoCls || openMeta?.logoCls || "";
+  const logoCls = mgrCustomLogo ? "" : dbMeta?.logoCls || openMeta?.logoCls || "";
   const isCustomBadge = !logoFile || logoFile.startsWith("__custom__");
 
   const toCandidates = (file: string): string[] => {

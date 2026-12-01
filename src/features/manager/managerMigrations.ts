@@ -1,20 +1,79 @@
 import { BALANCE_CONFIG, makeStablePlayerId } from "../../core/balanceConfig.ts";
 import type {
+  ClubDivision,
   ClubRivalryMatchEntry,
   ClubRivalryRecord,
+  CustomClubState,
   ManagerCareerState,
   ManagerPlayerPromise,
   ManagerTalkState
 } from "./types.ts";
 
 /**
- * Pure, exception-safe migration & hydration pipeline for Manager Mode saves (Plan v2 — Phase 0).
+ * Pure, exception-safe migration & hydration pipeline for Manager Mode saves.
  *
  * Versions:
  * - v1 (legacy saves without schemaVersion)
  * - v2 (explicit schemaVersion, 1-on-1 talks + promises, enriched H2H rivalry history/streak/stance)
+ * - v3 (custom club identity/logoDataUrl, Challengers -> Ascension -> VCT division progression)
  */
-export const CURRENT_MANAGER_SCHEMA_VERSION = 2;
+export const CURRENT_MANAGER_SCHEMA_VERSION = 3;
+
+export function createDefaultCustomClubState(season = 2027): CustomClubState {
+  return {
+    isCustomClub: false,
+    division: "vct_partner",
+    foundedSeason: season,
+    ascendedSeason: null,
+    ascensionSeasonsInVct: 0,
+    challengersClubs: [],
+    relegatedVctClub: null,
+    pendingPromotion: false
+  };
+}
+
+function sanitizeCustomClubState(raw: unknown, season: number): CustomClubState {
+  const fallback = createDefaultCustomClubState(season);
+  if (!raw || typeof raw !== "object") return fallback;
+
+  const obj = raw as Partial<CustomClubState>;
+  const division: ClubDivision =
+    obj.division === "challengers" ||
+    obj.division === "vct_ascension" ||
+    obj.division === "vct_partner"
+      ? obj.division
+      : obj.isCustomClub
+        ? "challengers"
+        : "vct_partner";
+
+  const logoDataUrl =
+    typeof obj.logoDataUrl === "string" && obj.logoDataUrl.startsWith("data:image/")
+      ? obj.logoDataUrl
+      : undefined;
+
+  return {
+    isCustomClub: Boolean(obj.isCustomClub),
+    logoDataUrl,
+    division,
+    foundedSeason:
+      typeof obj.foundedSeason === "number" && Number.isFinite(obj.foundedSeason)
+        ? obj.foundedSeason
+        : season,
+    ascendedSeason:
+      typeof obj.ascendedSeason === "number" && Number.isFinite(obj.ascendedSeason)
+        ? obj.ascendedSeason
+        : null,
+    ascensionSeasonsInVct:
+      typeof obj.ascensionSeasonsInVct === "number" && Number.isFinite(obj.ascensionSeasonsInVct)
+        ? Math.max(0, Math.round(obj.ascensionSeasonsInVct))
+        : 0,
+    challengersClubs: Array.isArray(obj.challengersClubs)
+      ? obj.challengersClubs.filter((x): x is string => typeof x === "string")
+      : [],
+    relegatedVctClub: typeof obj.relegatedVctClub === "string" ? obj.relegatedVctClub : null,
+    pendingPromotion: Boolean(obj.pendingPromotion)
+  };
+}
 
 export function makeManagerWeekKey(season: number, week: number): string {
   return `${season}-${week}`;
@@ -137,6 +196,7 @@ export function hydrateManagerCareer(raw: ManagerCareerState): ManagerCareerStat
 
     state.rivalries = sanitizeRivalries(state.rivalries);
     state.talks = sanitizeTalkState(state.talks, season, week);
+    state.customClub = sanitizeCustomClubState(state.customClub, season);
     state.rosterChemistry =
       typeof state.rosterChemistry === "number" && Number.isFinite(state.rosterChemistry)
         ? Math.max(45, Math.min(100, state.rosterChemistry))
@@ -149,6 +209,7 @@ export function hydrateManagerCareer(raw: ManagerCareerState): ManagerCareerStat
       ...raw,
       rivalries: sanitizeRivalries((raw as Partial<ManagerCareerState>)?.rivalries),
       talks: createEmptyManagerTalkState(raw?.season ?? 2027, raw?.week ?? 1),
+      customClub: sanitizeCustomClubState((raw as Partial<ManagerCareerState>)?.customClub, raw?.season ?? 2027),
       schemaVersion: CURRENT_MANAGER_SCHEMA_VERSION
     };
   }

@@ -15,6 +15,7 @@ import {
   getClubAcademyInfo,
   getDiffCfg
 } from "./managerHelpers.ts";
+import { CustomClubWizardModal } from "./CustomClubModals.tsx";
 import { ManagerProfileModal, ShareCareerCardModal } from "./ManagerModals.tsx";
 import { formatManagerDisplay } from "./managerProfile.ts";
 import type { BoardHistoryPoint, PromisedRole } from "./types.ts";
@@ -38,6 +39,7 @@ export function ClubSelectScreen({
   const startCareer = useManagerStore((s) => s.startCareer);
 
   const [pendingClub, setPendingClub] = useState<string | null>(null);
+  const [customWizardOpen, setCustomWizardOpen] = useState(false);
 
   const diffCfg = DIFFICULTY_CFG[setupSettings.difficulty] || DIFFICULTY_CFG.normal;
   const mktCfg = MARKET_PACE_CFG[setupSettings.marketPace] || MARKET_PACE_CFG.normal;
@@ -101,6 +103,30 @@ export function ClubSelectScreen({
             ))}
           </div>
           <small style={{ color: "var(--mut)" }}>{mktCfg.desc}</small>
+        </div>
+      </div>
+
+      {/* Custom Club Entry Banner (Challengers -> VCT Ascension) */}
+      <div className="mb-3 rounded-lg border border-cyan-tac/45 bg-surface px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="font-mono text-[10.5px] font-bold uppercase tracking-[0.14em] text-cyan-tac">
+            NUEVO MODO · CAMINO DESDE CHALLENGERS A VCT
+          </div>
+          <h3 className="font-display-vct text-lg font-bold uppercase tracking-wide text-ink">
+            Fundar tu Propio Club Personalizado
+          </h3>
+          <p className="text-xs text-ink-muted max-w-2xl">
+            Elige región (AMERICAS, EMEA, PACIFIC o CHINA), sube tu logo PNG propio, draftea descartes de academias VCT rivales y agentes libres con presupuesto modesto e instalaciones Nv.1, enfréntate a los equipos de Open Qualifiers y gana VCT Ascension para subir a la liga VCT.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCustomWizardOpen(true)}
+            className="rounded-md bg-cyan-tac px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider text-black hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+          >
+            + Crear Club Propio
+          </button>
         </div>
       </div>
 
@@ -179,6 +205,9 @@ export function ClubSelectScreen({
           }}
           onClose={() => setPendingClub(null)}
         />
+      )}
+      {customWizardOpen && (
+        <CustomClubWizardModal onClose={() => setCustomWizardOpen(false)} />
       )}
     </>
   );

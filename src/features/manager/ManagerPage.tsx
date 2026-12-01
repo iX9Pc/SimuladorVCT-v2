@@ -1,4 +1,4 @@
-import { ArrowLeft, FileJson, MessageSquare, Moon, Share2, Sun, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, FileJson, MessageSquare, Moon, Pencil, Share2, Sun, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, CSSProperties } from "react";
 import { BgmControls } from "../../components/BgmControls.tsx";
@@ -17,6 +17,7 @@ import {
   fmtMoney,
   getWeekPhaseName
 } from "./managerHelpers.ts";
+import { EditClubIdentityModal } from "./CustomClubModals.tsx";
 import {
   ManagerProfileModal,
   SaveJsonModal,
@@ -48,6 +49,7 @@ export function ManagerPage() {
   const viewerRef = useRef<HTMLDivElement | null>(null);
 
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [editClubModalOpen, setEditClubModalOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
 
@@ -305,14 +307,37 @@ export function ManagerPage() {
                       <div>
                         <div className="mgr-eyebrow">
                           <span>
-                            VCT Manager · T{M.season} · Sem {String(M.week).padStart(2, "0")}/33 ·{" "}
-                            {getWeekPhaseName(M.week, M.season, club.reg)}
+                            {M.customClub?.isCustomClub
+                              ? M.customClub.division === "challengers"
+                                ? `CHALLENGERS ${club.reg}`
+                                : M.customClub.division === "vct_ascension"
+                                  ? `VCT ASCENSION ${club.reg}`
+                                  : `VCT PARTNER ${club.reg}`
+                              : "VCT Manager"}{" "}
+                            · T{M.season} · Sem {String(M.week).padStart(2, "0")}/33 ·{" "}
+                            {getWeekPhaseName(
+                              M.week,
+                              M.season,
+                              club.reg,
+                              Boolean(M.customClub?.isCustomClub && M.customClub.division === "challengers")
+                            )}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">
                           <h2 className="mgr-club-headline" style={{ color: clubAccent.accent }}>
                             {M.userTeam}
                           </h2>
+                          {M.customClub?.isCustomClub && (
+                            <button
+                              type="button"
+                              onClick={() => setEditClubModalOpen(true)}
+                              title="Editar Nombre, Tag, Color y Logo PNG del Club"
+                              className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-elevated/80 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink hover:border-vct/60 transition-colors cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3 text-cyan-tac" />
+                              <span>Editar Club</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setProfileModalOpen(true)}
@@ -434,6 +459,10 @@ export function ManagerPage() {
           }}
           onClose={() => setProfileModalOpen(false)}
         />
+      )}
+
+      {editClubModalOpen && M && (
+        <EditClubIdentityModal onClose={() => setEditClubModalOpen(false)} />
       )}
 
       {saveModalOpen && (

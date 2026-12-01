@@ -67,9 +67,19 @@ import {
 } from "../features/manager/dilemmasAndRivalries.ts";
 import {
   CURRENT_MANAGER_SCHEMA_VERSION,
+  createDefaultCustomClubState,
   createEmptyManagerTalkState,
   hydrateManagerCareer
 } from "../features/manager/managerMigrations.ts";
+import {
+  buildChallengersRivalClubs,
+  buildChallengersSchedule,
+  computeChallengersStandings,
+  evaluateMarketOpportunity,
+  getCustomClubStartingBudget,
+  renameUserClubInCareer,
+  type ClubIdentityUpdateInput
+} from "../features/manager/customClubEngine.ts";
 import {
   evaluateDuePromises,
   resolvePlayerTalk
@@ -148,6 +158,7 @@ import type {
   ActiveNegotiation,
   ActiveRenewal,
   ChallengeMedal,
+  CustomClubCreateInput,
   DeltaStatKey,
   DifficultyId,
   HallOfFameEntry,
@@ -1777,9 +1788,15 @@ function processStageTransitions(
       );
     }
 
+    const isUserChallengers = Boolean(
+      M.customClub?.isCustomClub && M.customClub.division === "challengers"
+    );
+    const isVctEligible = (t: string) =>
+      !M.clubs[t]?.isChallengersClub && !(isUserChallengers && t === M.userTeam);
+
     const pool = [stageObj.regChamp, runnerUp];
     const others = Object.keys(M.clubs)
-      .filter((t) => !pool.includes(t) && !stageObj.leagueTeams.includes(t))
+      .filter((t) => isVctEligible(t) && !pool.includes(t) && !stageObj.leagueTeams.includes(t))
       .sort(
         (a, b) =>
           calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) +
@@ -1790,7 +1807,7 @@ function processStageTransitions(
       if (pool.length < 8) pool.push(t);
     });
     Object.keys(M.clubs)
-      .filter((t) => !pool.includes(t))
+      .filter((t) => isVctEligible(t) && !pool.includes(t))
       .forEach((t) => {
         if (pool.length < 8) pool.push(t);
       });
@@ -1815,8 +1832,15 @@ function processStageTransitions(
       (M.schedule.vctPoints[stageObj.mastersChamp] || 0) + 7;
     M.schedule.vctPoints[runnerUp] = (M.schedule.vctPoints[runnerUp] || 0) + 4;
 
+    const isUserChal = Boolean(
+      M.customClub?.isCustomClub && M.customClub.division === "challengers"
+    );
     Object.keys(M.clubs).forEach((c) => {
-      if (!stageObj.leagueTeams.includes(c)) {
+      if (
+        !M.clubs[c].isChallengersClub &&
+        !(isUserChal && c === M.userTeam) &&
+        !stageObj.leagueTeams.includes(c)
+      ) {
         const ovr = calcRosterOvr(M.clubs[c].players, M.clubs[c].coach);
         M.schedule.vctPoints[c] =
           (M.schedule.vctPoints[c] || 0) + Math.max(1, Math.round((ovr - 80) * 0.55 + Math.random() * 3));
@@ -1864,14 +1888,19 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
     )
   );
 
-  const ranked = Object.keys(M.clubs).sort((a, b) => {
-    const ptsDiff = (sc.vctPoints[b] || 0) - (sc.vctPoints[a] || 0);
-    if (ptsDiff !== 0) return ptsDiff;
-    return (
-      calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) -
-      calcRosterOvr(M.clubs[a].players, M.clubs[a].coach)
-    );
-  });
+  const isUserChallengers = Boolean(
+    M.customClub?.isCustomClub && M.customClub.division === "challengers"
+  );
+  const ranked = Object.keys(M.clubs)
+    .filter((c) => !M.clubs[c].isChallengersClub && !(isUserChallengers && c === M.userTeam))
+    .sort((a, b) => {
+      const ptsDiff = (sc.vctPoints[b] || 0) - (sc.vctPoints[a] || 0);
+      if (ptsDiff !== 0) return ptsDiff;
+      return (
+        calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) -
+        calcRosterOvr(M.clubs[a].players, M.clubs[a].coach)
+      );
+    });
 
   const top16 = [...guaranteed];
   ranked.forEach((c) => {
@@ -1894,6 +1923,8 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
   });
   sc.championsSeeded = true;
 
+  if (isUserChallengers) return;
+
   const chVenue = getSeasonVenues(M.season).champions;
   if (top16.includes(M.userTeam)) {
     M.boardConfidence = clamp(M.boardConfidence + 10, -100, 100);
@@ -1911,6 +1942,176 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
       `Fuera de VALORANT Champions ${chVenue.city} ${M.season}`,
       `${M.userTeam} no alcanzó los Puntos VCT para el Top 16 global en ${chVenue.city}.`
     );
+  }
+}
+
+function processChallengersTransitions(
+  M: ManagerCareerState,
+  seriesByMatchId?: Map<string, SeriesResult>
+): void {
+  const ch = M.schedule.challengers;
+  if (!ch) return;
+
+  const processSplit = (splitNum: 1 | 2) => {
+    const split = splitNum === 1 ? ch.split1 : ch.split2;
+    if (!split.poSeeded && split.matches.every((m) => m.played)) {
+      const st = computeChallengersStandings(split, M.clubs);
+      if (st.length >= 4) {
+        split.playoffs[0].teamA = st[0].team;
+        split.playoffs[0].teamB = st[3].team;
+        split.playoffs[1].teamA = st[1].team;
+        split.playoffs[1].teamB = st[2].team;
+        split.poSeeded = true;
+
+        // Regular season Ascension points
+        st.forEach((row, idx) => {
+          const pts = idx === 0 ? 4 : idx === 1 ? 3 : idx <= 3 ? 2 : idx <= 5 ? 1 : 0;
+          ch.ascensionPoints[row.team] = (ch.ascensionPoints[row.team] || 0) + pts;
+        });
+
+        const myPos = st.findIndex((x) => x.team === M.userTeam) + 1;
+        if (myPos > 0 && myPos <= 4) {
+          M.boardConfidence = clamp(M.boardConfidence + 7, -100, 100);
+          addInbox(
+            M,
+            "CHALLENGERS",
+            `Challengers Split ${splitNum}: Clasificados a Playoffs (#${myPos})`,
+            `${M.userTeam} aseguró Top 4 en Challengers ${ch.region} y disputa las Semifinales Bo3.`
+          );
+        } else if (myPos > 4) {
+          adjustBoard(M, -8, `Challengers Split ${splitNum}: Fuera de Playoffs (#${myPos})`);
+          addInbox(
+            M,
+            "CHALLENGERS",
+            `Challengers Split ${splitNum}: Fuera de Playoffs (#${myPos})`,
+            `No se alcanzó el Top 4 del Split ${splitNum}. Aprovecha la ventana para reforzar el roster con descartes de academia.`
+          );
+        }
+      }
+    }
+
+    const gf = split.playoffs[2];
+    if (!split.splitChamp && gf.played && gf.winner && gf.teamA && gf.teamB) {
+      split.splitChamp = gf.winner;
+      const runnerUp = gf.winner === gf.teamA ? gf.teamB : gf.teamA;
+      ch.ascensionPoints[split.splitChamp] = (ch.ascensionPoints[split.splitChamp] || 0) + 6;
+      ch.ascensionPoints[runnerUp] = (ch.ascensionPoints[runnerUp] || 0) + 3;
+
+      if (split.splitChamp === M.userTeam) {
+        rewardUserTitle(M, "regional", `Challengers ${ch.region} Split ${splitNum}`, 42000, 14, {
+          match: gf,
+          series: seriesByMatchId?.get(gf.id)
+        });
+      } else if (runnerUp === M.userTeam) {
+        M.clubs[M.userTeam].budget += 22000;
+        M.boardConfidence = clamp(M.boardConfidence + 8, -100, 100);
+        M.financeLog.unshift({
+          s: M.season,
+          w: M.week,
+          concept: `Subcampeón Challengers ${ch.region} Split ${splitNum}`,
+          amount: 22000
+        });
+        addInbox(
+          M,
+          "CHALLENGERS",
+          `Subcampeones de Challengers Split ${splitNum}`,
+          `+$22,000 en caja y +3 puntos clave rumbo a VCT Ascension ${ch.region}.`
+        );
+      }
+    }
+  };
+
+  processSplit(1);
+  processSplit(2);
+
+  // Seed VCT Ascension (Top 4 regional Challengers) once Split 2 concludes
+  if (!ch.ascensionSeeded && ch.split2.splitChamp) {
+    const guaranteed = Array.from(
+      new Set([ch.split1.splitChamp, ch.split2.splitChamp].filter((x): x is string => Boolean(x)))
+    );
+    const ranked = ch.split2.leagueTeams.slice().sort((a, b) => {
+      const diff = (ch.ascensionPoints[b] || 0) - (ch.ascensionPoints[a] || 0);
+      if (diff !== 0) return diff;
+      const ovrB = M.clubs[b] ? calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) : 75;
+      const ovrA = M.clubs[a] ? calcRosterOvr(M.clubs[a].players, M.clubs[a].coach) : 75;
+      return ovrB - ovrA;
+    });
+    const top4 = [...guaranteed];
+    ranked.forEach((t) => {
+      if (top4.length < 4 && !top4.includes(t)) top4.push(t);
+    });
+
+    if (top4.length === 4) {
+      ch.ascension[0].teamA = top4[0];
+      ch.ascension[0].teamB = top4[3];
+      ch.ascension[1].teamA = top4[1];
+      ch.ascension[1].teamB = top4[2];
+      ch.ascensionSeeded = true;
+
+      if (top4.includes(M.userTeam)) {
+        M.boardConfidence = clamp(M.boardConfidence + 12, -100, 100);
+        addInbox(
+          M,
+          "ASCENSION",
+          `CLASIFICADOS A VCT ASCENSION ${ch.region} ${M.season}`,
+          `${M.userTeam} está entre los 4 finalistas de ${ch.region}. ¡Gana el torneo en Semanas 28–30 para ascender oficialmente a la liga VCT!`
+        );
+      } else {
+        addInbox(
+          M,
+          "ASCENSION",
+          `Fuera de VCT Ascension ${ch.region}`,
+          `Los 4 clasificados a Ascension son: ${top4.join(", ")}. Prepara el proyecto para atacar el ascenso la próxima temporada.`
+        );
+      }
+    }
+  }
+
+  // Resolve Ascension Champion -> Promote to VCT next season!
+  const ascGf = ch.ascension[2];
+  if (!ch.ascensionChamp && ascGf.played && ascGf.winner && ascGf.teamA && ascGf.teamB) {
+    ch.ascensionChamp = ascGf.winner;
+    const runnerUp = ascGf.winner === ascGf.teamA ? ascGf.teamB : ascGf.teamA;
+
+    if (ch.ascensionChamp === M.userTeam) {
+      rewardUserTitle(M, "regional", `VCT Ascension ${ch.region}`, 160000, 32, {
+        match: ascGf,
+        series: seriesByMatchId?.get(ascGf.id)
+      });
+      if (M.customClub) {
+        M.customClub.pendingPromotion = true;
+      }
+      pushNewsDraft(M, {
+        cat: "OFICIAL",
+        source: `VCT ASCENSION ${ch.region}`,
+        headline: `¡HISTORIA PURA! ${M.userTeam} conquista VCT Ascension ${ch.region} y asciende a VCT`,
+        body: `Nacido desde cero en Challengers con talentos de academias rivales, ${M.userTeam} derrotó a ${runnerUp} (${ascGf.scoreA}-${ascGf.scoreB}) en la Gran Final y jugará la liga oficial VCT ${ch.region} la próxima temporada.`,
+        quote: `"Nos cerraron las puertas en Tier-1; abrimos nuestra propia puerta ganando Ascension." — ${M.userTeam}`,
+        teams: [M.userTeam, runnerUp],
+        hot: true
+      });
+      addInbox(
+        M,
+        "ASCENSO VCT",
+        `¡ASCENSO OFICIAL A VCT ${ch.region}!`,
+        `Conquistaste VCT Ascension ${ch.region} (+$160,000). Al iniciar la próxima temporada entrarás a la liga oficial VCT con ingresos de franquicia, sponsors Tier-1 y acceso al mercado élite.`
+      );
+    } else if (runnerUp === M.userTeam) {
+      M.clubs[M.userTeam].budget += 65000;
+      M.boardConfidence = clamp(M.boardConfidence + 12, -100, 100);
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Subcampeón VCT Ascension ${ch.region}`,
+        amount: 65000
+      });
+      addInbox(
+        M,
+        "ASCENSION",
+        `A un paso de VCT: Subcampeón de Ascension ${ch.region}`,
+        `${ch.ascensionChamp} se llevó el boleto a VCT, pero tu campaña suma +$65,000 y gran reputación para volver más fuerte el próximo año.`
+      );
+    }
   }
 }
 
@@ -2348,6 +2549,9 @@ function findBracketListForMatch(M: ManagerCareerState, m: ManagerMatch): Manage
   if (m.stage === "stage2_po") return M.schedule.stage2.playoffs;
   if (m.stage === "masters2") return M.schedule.stage2.masters;
   if (m.stage === "champions") return M.schedule.champions;
+  if (m.stage === "challengers1_po") return M.schedule.challengers?.split1.playoffs ?? null;
+  if (m.stage === "challengers2_po") return M.schedule.challengers?.split2.playoffs ?? null;
+  if (m.stage === "ascension") return M.schedule.challengers?.ascension ?? null;
   return null;
 }
 
@@ -2437,7 +2641,12 @@ interface ManagerStoreState {
   tacticsMap: MapName;
   showMapPoolEditor: boolean;
   newsFilter: "ALL" | NewsCategory;
-  marketFilter: { source: "ALL" | "FREE" | "CLUBS"; role: string; query: string; view: "players" | "coaches" };
+  marketFilter: {
+    source: "ALL" | "FREE" | "OPPORTUNITIES" | "CLUBS";
+    role: string;
+    query: string;
+    view: "players" | "coaches";
+  };
   clubsFilter: { reg: string; selectedClub: string | null };
   activeNeg: ActiveNegotiation | null;
   activeRenew: ActiveRenewal | null;
@@ -2461,6 +2670,8 @@ interface ManagerStoreState {
   setSetupProfile: (profile: Partial<ManagerProfile>) => void;
   updateManagerProfile: (profile: Partial<ManagerProfile>) => void;
   startCareer: (teamName: string, profileOverride?: Partial<ManagerProfile>) => void;
+  startCustomClubCareer: (input: CustomClubCreateInput) => { ok: true } | { ok: false; err: string };
+  updateCustomClubIdentity: (patch: ClubIdentityUpdateInput) => { ok: true } | { ok: false; err: string };
   endCareer: () => void;
   resetToClubSelect: () => void;
   dismissSeasonRecap: () => void;
@@ -2903,7 +3114,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         pendingSeasonRecap: null,
         retiredLegends: [],
         schemaVersion: CURRENT_MANAGER_SCHEMA_VERSION,
-        talks: createEmptyManagerTalkState(2027, 1)
+        talks: createEmptyManagerTalkState(2027, 1),
+        customClub: createDefaultCustomClubState(2027)
       };
 
       M.academy = generateAcademyBatch(12, teamName, M, db.teams, db.academies, db.teamMeta);
@@ -2938,6 +3150,275 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         viewerOpen: false,
         viewerPayload: null
       });
+    },
+
+    startCustomClubCareer: (input) => {
+      const db = useDbStore.getState();
+      const { setupSettings, setupProfile } = get();
+      const cleanName = input.name.trim().replace(/\s+/g, " ").slice(0, 28);
+      const cleanCode = input.code
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 4);
+      const cleanColor = /^#[0-9A-Fa-f]{6}$/.test(input.color.trim())
+        ? input.color.trim().toUpperCase()
+        : "#10B981";
+
+      if (cleanName.length < 2) {
+        return { ok: false, err: "El nombre del club debe tener al menos 2 caracteres." };
+      }
+      if (cleanCode.length < 2) {
+        return { ok: false, err: "El tag del club debe tener entre 2 y 4 caracteres." };
+      }
+      if (input.players.length < 5) {
+        return { ok: false, err: "Debes draftear al menos 5 jugadores titulares para fundar el club." };
+      }
+
+      const managerProfile = normalizeManagerProfile(
+        input.profileOverride ? { ...setupProfile, ...input.profileOverride } : setupProfile
+      );
+      set({ setupProfile: managerProfile });
+      const diffCfg = DIFFICULTY_CFG[setupSettings.difficulty] || DIFFICULTY_CFG.normal;
+      const mktCfg = MARKET_PACE_CFG[setupSettings.marketPace] || MARKET_PACE_CFG.normal;
+
+      // 1. Seed all VCT Tier-1 clubs in the world (they compete in VCT in parallel and supply castoff talent)
+      const clubs: Record<string, ManagerClub> = {};
+      const usedNames = new Set<string>();
+      for (const t of Object.keys(db.teams)) {
+        if (t.toLowerCase() === cleanName.toLowerCase()) {
+          return { ok: false, err: `Ya existe un club VCT llamado "${t}". Elige un nombre distinto.` };
+        }
+        const meta = db.teamMeta[t] || {
+          reg: "AMERICAS" as const,
+          color: "#EF231A",
+          code: t.slice(0, 3).toUpperCase(),
+          logo: "vct.png",
+          logoCls: ""
+        };
+        const players = db.teams[t].map((p) => {
+          usedNames.add(p.n.toLowerCase());
+          return enrichPlayer(p, false);
+        });
+        const baseC = db.coaches[t] || { n: "Coach", macro: 82, micro: 82, adapt: 82, dev: 82, disc: 82 };
+        const cAvg = Math.round((baseC.macro + baseC.micro + baseC.adapt + baseC.dev + baseC.disc) / 5);
+        const coach = { ...baseC, pot: clamp(cAvg + 4, 84, 96), exp: 5, tier: "established" as const };
+        const ovr = calcRosterOvr(players, coach);
+        const startBudget =
+          Math.round((360000 + Math.max(0, ovr - 80) * 40000) / 5000) * 5000;
+        const sponsorWeekly = Math.round((24000 + Math.max(0, ovr - 78) * 1500) / 500) * 500;
+        clubs[t] = {
+          name: t,
+          reg: meta.reg,
+          color: meta.color,
+          code: meta.code,
+          players,
+          coach,
+          budget: startBudget,
+          sponsorWeekly,
+          activeSponsors: [],
+          facilities: { ...DEFAULT_CLUB_FACILITIES },
+          isChallengersClub: false
+        };
+      }
+
+      // Reserve drafted player names before building Challengers rival rosters
+      const draftedPlayers = input.players.map((p, idx) => {
+        const cloned = structuredClone(p);
+        cloned.sub = idx < 5 ? 0 : 1;
+        cloned.morale = 84;
+        usedNames.add(cloned.n.toLowerCase());
+        return cloned;
+      });
+
+      // 2. Build regional Challengers rivals (reusing Legend Mode Open Qualifiers clubs)
+      const rivalChallengers = buildChallengersRivalClubs(input.reg, usedNames);
+      for (const rName of Object.keys(rivalChallengers)) {
+        if (rName.toLowerCase() === cleanName.toLowerCase()) {
+          return {
+            ok: false,
+            err: `El nombre "${cleanName}" coincide con un rival de Challengers ${input.reg}. Elige otro.`
+          };
+        }
+        clubs[rName] = rivalChallengers[rName];
+      }
+      const challengersClubNames = Object.keys(rivalChallengers);
+
+      // 3. Create the user's Custom Club with modest Challengers budget, Lv.1 facilities & basic sponsor
+      const totalStartBudget = getCustomClubStartingBudget(diffCfg.id);
+      const remainingBudget = Math.max(25000, totalStartBudget - Math.max(0, Math.round(input.signingSpend)));
+      const starterSponsorWeekly = 10500;
+      const customCoach = structuredClone(input.coach);
+
+      clubs[cleanName] = {
+        name: cleanName,
+        reg: input.reg,
+        color: cleanColor,
+        code: cleanCode,
+        players: draftedPlayers,
+        coach: customCoach,
+        budget: remainingBudget,
+        sponsorWeekly: starterSponsorWeekly,
+        activeSponsors: [
+          createSponsorContractMeta("Peripherals Local Cup", "regional", 3500, 2027)
+        ],
+        facilities: { ...DEFAULT_CLUB_FACILITIES },
+        isChallengersClub: false
+      };
+
+      const activePool: MapName[] = [...DEFAULT_ACTIVE_MAPS];
+      const challengersSchedule = buildChallengersSchedule(
+        input.reg,
+        cleanName,
+        challengersClubNames,
+        2027
+      );
+      const schedule = buildFullYearSchedule(clubs, cleanName, 2027, {
+        isChallengers: true,
+        challengersSchedule
+      });
+
+      const M: ManagerCareerState = {
+        userTeam: cleanName,
+        season: 2027,
+        week: 1,
+        settings: { difficulty: diffCfg.id, marketPace: mktCfg.id },
+        boardConfidence: Math.max(55, diffCfg.startConf),
+        graceWeeks: Math.max(10, diffCfg.graceWeeks),
+        boardHistory: [{ s: 2027, w: 1, val: Math.max(55, diffCfg.startConf) }],
+        fired: false,
+        ended: false,
+        winStreak: 0,
+        lossStreak: 0,
+        bestStreak: 0,
+        startBudget: remainingBudget,
+        training: "balanced",
+        prepMapTarget: activePool[0],
+        nextMatchPrepBonus: 0,
+        mapPrep: {},
+        customComps: {},
+        activeMapPool: activePool,
+        news: [],
+        coachCourse: null,
+        careerPlayerStats: {},
+        negCooldown: {},
+        career: {
+          wins: 0,
+          losses: 0,
+          regionalTitles: 0,
+          mastersTitles: 0,
+          championsTitles: 0,
+          clubsManaged: [cleanName],
+          applyCooldown: {},
+          objectiveRepBonus: 0
+        },
+        clubs,
+        freeAgents: FREE_AGENTS_SEED.map((p) => enrichPlayer(p, true)),
+        freeCoaches: FREE_COACHES_SEED.map((c) => ({ ...c })),
+        academy: [],
+        inbox: [],
+        transferLog: draftedPlayers.map((p) => ({
+          s: 2027,
+          w: 1,
+          type: "DRAFT" as const,
+          player: p.n,
+          from: p.originClub || "Draft Challengers",
+          to: cleanName,
+          fee: 0
+        })),
+        financeLog: [
+          {
+            s: 2027,
+            w: 1,
+            concept: `Fundación ${cleanName} · Draft inicial y cuerpo técnico`,
+            amount: -Math.max(0, Math.round(input.signingSpend))
+          }
+        ],
+        trophies: [],
+        seasonHistory: [],
+        schedule,
+        lastPlayedMatch: null,
+        pendingOffer: null,
+        pendingSponsorOffer: null,
+        pendingJobOffers: [],
+        pendingBoardMeeting: null,
+        rosterChemistry: 76,
+        adaptationWeeks: 1,
+        pendingDilemma: null,
+        lastDilemmaWeek: 0,
+        rivalries: {},
+        scoutMissions: [],
+        scoutedPool: [],
+        rookieDraft: null,
+        seasonAwards: [],
+        hallOfFame: [],
+        achievements: [],
+        liveCoachingCalls: 0,
+        clasicoWins: 0,
+        activeChallenge: null,
+        budgetHistory: [{ s: 2027, w: 1, val: remainingBudget }],
+        managerProfile,
+        pendingSeasonRecap: null,
+        retiredLegends: [],
+        schemaVersion: CURRENT_MANAGER_SCHEMA_VERSION,
+        talks: createEmptyManagerTalkState(2027, 1),
+        customClub: {
+          isCustomClub: true,
+          logoDataUrl: input.logoDataUrl,
+          division: "challengers",
+          foundedSeason: 2027,
+          ascendedSeason: null,
+          ascensionSeasonsInVct: 0,
+          challengersClubs: challengersClubNames,
+          relegatedVctClub: null,
+          pendingPromotion: false
+        }
+      };
+
+      M.academy = generateAcademyBatch(10, cleanName, M, db.teams, db.academies, db.teamMeta);
+      M.rookieDraft = generateAnnualRookieDraft(M, db.teams, db.academies, db.teamMeta);
+
+      const startOvr = calcRosterOvr(draftedPlayers, customCoach);
+      pushNewsDraft(M, {
+        cat: "OFICIAL",
+        source: `CHALLENGERS ${input.reg}`,
+        headline: `Nace ${cleanName} [${cleanCode}]: nuevo proyecto desde Challengers ${input.reg}`,
+        body: `Dirigido por ${managerProfile.flag} ${managerProfile.name} junto al coach ${customCoach.n}, ${cleanName} (OVR ${startOvr}) debuta en Challengers ${input.reg} apostando por jóvenes descartes de academias rivales y talento hambriento de minutos.`,
+        quote: `"Venimos desde abajo, sin excusas. Nuestra meta es conquistar VCT Ascension ${input.reg}." — ${cleanName}`,
+        teams: [cleanName],
+        hot: true
+      });
+      addInbox(
+        M,
+        "FUNDACIÓN",
+        `¡Bienvenido a ${cleanName} · Challengers ${input.reg}!`,
+        `Arrancas con ${fmtMoney(remainingBudget)} en caja tras el Draft, instalaciones Nv.1 y 7 rivales reales del circuito Open Qualifiers (${challengersClubNames.slice(0, 4).join(", ")}...). Usa la sección "Sin Minutos / Academias" en Fichajes para cazar talento bloqueado y gana VCT Ascension para subir a VCT.`
+      );
+
+      commit(M, {
+        activeTab: "hub",
+        tacticsMap: activePool[0],
+        activeNeg: null,
+        activeRenew: null,
+        lastSeriesRef: null,
+        viewerOpen: false,
+        viewerPayload: null
+      });
+      return { ok: true };
+    },
+
+    updateCustomClubIdentity: (patch) => {
+      const cur = get().career;
+      if (!cur) return { ok: false, err: "No hay carrera activa." };
+      const M = cloneCareer(cur);
+      if (!M.customClub) {
+        M.customClub = createDefaultCustomClubState(M.season);
+      }
+      const res = renameUserClubInCareer(M, patch);
+      if (!res.ok) return res;
+      commit(M);
+      notify(`Identidad del club actualizada: ${M.userTeam} [${M.clubs[M.userTeam].code}].`, "success");
+      return { ok: true };
     },
 
     endCareer: () => {
@@ -3019,7 +3500,71 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           `Comienza ${M.season} · Nuevo Map Pool`,
           `Salen ${rot.outMaps.join(" y ")} · Entran ${rot.inMaps.join(" y ")}. Calendario de 33 semanas listo.`
         );
-        M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
+
+        // Handle Challengers -> VCT Ascension promotion & VCT Partner consolidation
+        if (M.customClub?.isCustomClub) {
+          const userClub = M.clubs[M.userTeam];
+          if (M.customClub.division === "challengers" && M.customClub.pendingPromotion) {
+            M.customClub.division = "vct_ascension";
+            M.customClub.pendingPromotion = false;
+            M.customClub.ascendedSeason = M.season;
+            M.customClub.ascensionSeasonsInVct = 0;
+
+            // Relegate lowest-ranked VCT club from the user's region to maintain regional balance
+            const regionalVct = Object.keys(M.clubs)
+              .filter((c) => c !== M.userTeam && !M.clubs[c].isChallengersClub && M.clubs[c].reg === userClub.reg)
+              .sort((a, b) => (M.schedule.vctPoints[a] || 0) - (M.schedule.vctPoints[b] || 0));
+            if (regionalVct.length > 0) {
+              const relegated = regionalVct[0];
+              M.clubs[relegated].isChallengersClub = true;
+              M.customClub.relegatedVctClub = relegated;
+            }
+
+            // Upgrade financial profile to Tier-1 VCT baseline
+            userClub.sponsorWeekly = Math.max(userClub.sponsorWeekly, 24000);
+            userClub.budget += 90000;
+            M.financeLog.unshift({
+              s: M.season,
+              w: 1,
+              concept: `Bono de Derechos de Liga VCT ${userClub.reg} (Ascenso)`,
+              amount: 90000
+            });
+            addInbox(
+              M,
+              "VCT TIER-1",
+              `¡DEBUT EN VCT ${userClub.reg} ${M.season}!`,
+              `${M.userTeam} ocupa oficialmente su plaza en VCT ${userClub.reg} (+$90,000 derechos de liga, sponsor base ${fmtMoney(userClub.sponsorWeekly)}/sem). Sostén tu lugar 2 temporadas en VCT para consolidarte como VCT Partner.`
+            );
+            M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
+          } else if (M.customClub.division === "challengers") {
+            const chalSched = buildChallengersSchedule(
+              userClub.reg,
+              M.userTeam,
+              M.customClub.challengersClubs,
+              M.season
+            );
+            M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season, {
+              isChallengers: true,
+              challengersSchedule: chalSched
+            });
+          } else {
+            if (M.customClub.division === "vct_ascension") {
+              M.customClub.ascensionSeasonsInVct = (M.customClub.ascensionSeasonsInVct || 0) + 1;
+              if (M.customClub.ascensionSeasonsInVct >= 2) {
+                M.customClub.division = "vct_partner";
+                addInbox(
+                  M,
+                  "VCT PARTNER",
+                  `${M.userTeam} consolidado como Franquicia VCT Partner`,
+                  `Tras 2 temporadas compitiendo en la élite VCT ${userClub.reg}, Riot otorga a ${M.userTeam} el estatus permanente de VCT Partner.`
+                );
+              }
+            }
+            M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
+          }
+        } else {
+          M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
+        }
         commit(M, { tacticsMap: rot.activePool[0] });
         return;
       }
@@ -3136,9 +3681,16 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             mapsLine: m.mapsLine,
             fmt: m.fmt
           };
-          const stageLeagueName = m.stage.startsWith("stage2")
-            ? M.schedule.stage2.leagueName
-            : M.schedule.stage1.leagueName;
+          const stageLeagueName =
+            m.stage === "ascension"
+              ? `VCT Ascension ${M.clubs[M.userTeam]?.reg || ""}`.trim()
+              : m.stage.startsWith("challengers2")
+                ? M.schedule.challengers?.split2.leagueName || M.schedule.stage2.leagueName
+                : m.stage.startsWith("challengers1")
+                  ? M.schedule.challengers?.split1.leagueName || M.schedule.stage1.leagueName
+                  : m.stage.startsWith("stage2")
+                    ? M.schedule.stage2.leagueName
+                    : M.schedule.stage1.leagueName;
           const matchMeta = buildManagerMatchMeta({
             stage: m.stage,
             roundKey: m.roundKey,
@@ -3167,6 +3719,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       processStageTransitions(M, 1, weekSeriesMap);
       processStageTransitions(M, 2, weekSeriesMap);
+      processChallengersTransitions(M, weekSeriesMap);
       seedChampionsIfReady(M);
       evaluateObjectiveProgressAndMeetings(M, false);
       maybeGenerateIncomingOffer(M);
@@ -3200,7 +3753,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       if (M.week === 14) {
         const db = useDbStore.getState();
         M.academy = generateAcademyBatch(12, M.userTeam, M, db.teams, db.academies, db.teamMeta);
-        if (!M.schedule.stage2.leagueTeams.includes(M.userTeam)) {
+        const isUserChalMid = Boolean(
+          M.customClub?.isCustomClub && M.customClub.division === "challengers"
+        );
+        if (!isUserChalMid && !M.schedule.stage2.leagueTeams.includes(M.userTeam)) {
           M.schedule.stage2 = buildRegionalLeagueForStage(M.clubs, M.userTeam, M.season, 2, 15);
         }
         addInbox(
@@ -3810,6 +4366,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const fa = M.freeAgents[faIdx];
       const reqRep = calcFreeAgentRequiredRep(fa);
       const myRep = calcManagerReputation(M);
+      const oppInfo = evaluateMarketOpportunity(M, null, fa, myRep);
+      if (oppInfo.blockedByChallengersPrestige && oppInfo.blockReason) {
+        notify(`${fa.n} rechaza la oferta: ${oppInfo.blockReason}`, "error");
+        return;
+      }
       if (reqRep > 0 && myRep < reqRep) {
         notify(
           `${fa.n} (OVR ${calcPlayerOvr(fa)}) exige Reputación de Manager ≥ ${reqRep} (tu Rep actual: ${myRep}).`,
@@ -4053,8 +4614,16 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const target = seller?.players.find((p) => p.n === playerName);
       if (!target) return;
 
-      const val = calcPlayerValue(target) || 50000;
-      const targetClause = target.releaseClause || Math.round((val * 1.35) / 1000) * 1000;
+      const myRep = calcManagerReputation(cur);
+      const oppInfo = evaluateMarketOpportunity(cur, sellerName, target, myRep);
+      if (oppInfo.blockedByChallengersPrestige && oppInfo.blockReason) {
+        notify(`${target.n} (${sellerName}): ${oppInfo.blockReason}`, "warn");
+        return;
+      }
+
+      const rawVal = calcPlayerValue(target) || 50000;
+      const val = Math.round((rawVal * oppInfo.discountMult) / 1000) * 1000;
+      const targetClause = target.releaseClause || Math.round((rawVal * 1.35) / 1000) * 1000;
       const baseSal = target.salary || calcPlayerSalary(target);
 
       set({
@@ -4069,13 +4638,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           sellOnPct: 0,
           years: 2,
           salary: Math.round((Math.max(baseSal, calcPlayerSalary(target)) * 1.05) / 100) * 100,
-          promisedRole: calcPlayerOvr(target) >= 85 ? "starter" : "rotation",
+          promisedRole: oppInfo.isOpportunity || calcPlayerOvr(target) >= 85 ? "starter" : "rotation",
           releaseClause: Math.round((val * 1.45) / 1000) * 1000,
           winBonus: target.winBonus || 2500,
           counter: null,
           status: "open",
           log: [
-            `Negociación abierta con ${sellerName} (${getClubPersonality(seller).label}) por ${target.n} (Valor est. ${fmtMoney(val)} · Cláusula ${fmtMoney(targetClause)}).`
+            `Negociación abierta con ${sellerName} (${getClubPersonality(seller).label}) por ${target.n} (Valor est. ${fmtMoney(val)} · Cláusula ${fmtMoney(targetClause)})${
+              oppInfo.opportunityTag ? ` · Oportunidad: ${oppInfo.opportunityTag}` : ""
+            }.`
           ]
         }
       });
@@ -4172,8 +4743,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         const needMult =
           (isKeyStar ? 1.14 : 1.0) * (sameRoleCnt <= 1 ? 1.09 : 0.96) * (contractYrs <= 1 ? 0.85 : 1.0);
 
+        const oppInfo = evaluateMarketOpportunity(M, neg.clubName, target, calcManagerReputation(M));
         const clauseCap = Math.round((targetClause * diffMult) / 1000) * 1000;
-        const valuationReq = Math.round((baseVal * pers.sellMult * needMult * diffMult) / 1000) * 1000;
+        const starterOppBonus = oppInfo.isOpportunity && neg.promisedRole === "starter" ? 0.9 : 1.0;
+        const valuationReq =
+          Math.round((baseVal * pers.sellMult * needMult * diffMult * oppInfo.discountMult * starterOppBonus) / 1000) * 1000;
         const requiredClubVal = Math.min(clauseCap, valuationReq);
 
         let swapVal = 0;
@@ -4189,8 +4763,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           (offerSellOn / 100) * baseVal * 0.55 * pers.sellOnPref * ((target.age || 22) <= 22 ? 1.25 : 0.85);
         const offeredTotal = offerCash + swapVal + sellOnVal;
 
-        const minSal = Math.round((Math.max(targetSal, calcPlayerSalary(target)) * 0.96 * diffMult) / 100) * 100;
-        const wantsStarter = calcPlayerOvr(target) >= 86;
+        const minSal =
+          Math.round((Math.max(targetSal, calcPlayerSalary(target)) * (oppInfo.isOpportunity ? 0.85 : 0.96) * diffMult) / 100) * 100;
+        const wantsStarter = calcPlayerOvr(target) >= 86 || oppInfo.isOpportunity;
         const contractBad =
           offerSal < minSal || (wantsStarter && neg.promisedRole !== "starter" && offerSal < minSal * 1.2);
         const clauseTriggered = offerCash >= targetClause;

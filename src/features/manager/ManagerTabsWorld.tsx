@@ -40,7 +40,17 @@ import {
   isPlayerPotHidden,
   normalizeManagerProfile
 } from "./managerProfile.ts";
-import type { ManagerMatch, NewsCategory, StageSchedule } from "./types.ts";
+import {
+  computeChallengersStandings,
+  evaluateMarketOpportunity,
+  type MarketOpportunityInfo
+} from "./customClubEngine.ts";
+import type {
+  ChallengersSplitSchedule,
+  ManagerMatch,
+  NewsCategory,
+  StageSchedule
+} from "./types.ts";
 
 export function AcademyTab() {
   const M = useManagerStore((s) => s.career);
@@ -371,6 +381,7 @@ export function MarketTab() {
     fee: number;
     demandSalary: number;
     reqRep: number;
+    opp: MarketOpportunityInfo;
   }> = [];
 
   if (marketFilter.source === "ALL" || marketFilter.source === "FREE") {
@@ -382,23 +393,31 @@ export function MarketTab() {
         faIdx: idx,
         fee: calcFreeAgentSigningBonus(p, costMult),
         demandSalary: calcFreeAgentDemandSalary(p),
-        reqRep: calcFreeAgentRequiredRep(p)
+        reqRep: calcFreeAgentRequiredRep(p),
+        opp: evaluateMarketOpportunity(M, null, p, myRep)
       })
     );
   }
-  if (marketFilter.source === "ALL" || marketFilter.source === "CLUBS") {
+  if (
+    marketFilter.source === "ALL" ||
+    marketFilter.source === "CLUBS" ||
+    marketFilter.source === "OPPORTUNITIES"
+  ) {
     for (const cName of Object.keys(M.clubs)) {
       if (cName === M.userTeam) continue;
-      M.clubs[cName].players.forEach((p) =>
+      M.clubs[cName].players.forEach((p) => {
+        const opp = evaluateMarketOpportunity(M, cName, p, myRep);
+        if (marketFilter.source === "OPPORTUNITIES" && !opp.isOpportunity) return;
         list.push({
           p,
           source: cName,
           isFree: false,
-          fee: Math.round((calcPlayerValue(p) * 1.15) / 1000) * 1000,
+          fee: Math.round((calcPlayerValue(p) * 1.15 * opp.discountMult) / 1000) * 1000,
           demandSalary: p.salary,
-          reqRep: 0
-        })
-      );
+          reqRep: 0,
+          opp
+        });
+      });
     }
   }
 
@@ -420,14 +439,17 @@ export function MarketTab() {
       }
       return true;
     })
-    .sort((a, b) =>
-      a.isFree !== b.isFree && marketFilter.source === "ALL"
+    .sort((a, b) => {
+      if (marketFilter.source === "OPPORTUNITIES") {
+        return Math.max(b.p.pot, calcPlayerOvr(b.p)) - Math.max(a.p.pot, calcPlayerOvr(a.p));
+      }
+      return a.isFree !== b.isFree && marketFilter.source === "ALL"
         ? a.isFree
           ? -1
           : 1
-        : calcPlayerOvr(b.p) - calcPlayerOvr(a.p)
-    )
-    .slice(0, 45);
+        : calcPlayerOvr(b.p) - calcPlayerOvr(a.p);
+    })
+    .slice(0, 48);
 
   return (
     <>
@@ -452,10 +474,14 @@ export function MarketTab() {
             className="cb-mini-sel mono"
             value={marketFilter.source}
             onChange={(e) =>
-              setMarketFilter("source", e.target.value as "ALL" | "FREE" | "CLUBS")
+              setMarketFilter(
+                "source",
+                e.target.value as "ALL" | "FREE" | "OPPORTUNITIES" | "CLUBS"
+              )
             }
           >
             <option value="ALL">Origen: Todos</option>
+            <option value="OPPORTUNITIES">Sin Minutos / Academias</option>
             <option value="FREE">Agentes Libres ({M.freeAgents.length})</option>
             <option value="CLUBS">Clubes Rivales</option>
           </select>
@@ -541,6 +567,7 @@ export function MarketTab() {
               const ovr = calcPlayerOvr(p);
               const canAfford = club.budget >= item.fee;
               const repLocked = item.isFree && item.reqRep > 0 && myRep < item.reqRep;
+              const chalBlocked = item.opp.blockedByChallengersPrestige;
               return (
                 <tr key={`${item.source}-${p.n}-${idx}`}>
                   <td style={{ textAlign: "left" }}>
@@ -548,6 +575,25 @@ export function MarketTab() {
                     <small style={{ color: "var(--mut)" }}>
                       <RoleIcon roleStr={p.r} /> {p.r}
                     </small>
+                    {item.opp.opportunityTag && (
+                      <small
+                        className="mono"
+                        style={{ display: "block", fontSize: "9.5px", color: "var(--ok)" }}
+                      >
+                        {item.opp.opportunityTag}
+                        {item.opp.discountMult < 1
+                          ? ` · -${Math.round((1 - item.opp.discountMult) * 100)}% dto`
+                          : ""}
+                      </small>
+                    )}
+                    {chalBlocked && item.opp.blockReason && (
+                      <small
+                        className="mono"
+                        style={{ display: "block", fontSize: "9.5px", color: "var(--vct-red)" }}
+                      >
+                        {item.opp.blockReason}
+                      </small>
+                    )}
                   </td>
                   <td
                     style={{
@@ -594,24 +640,31 @@ export function MarketTab() {
                       <button
                         type="button"
                         className="t-btn-sm mono t-btn-live"
-                        disabled={!canAfford || repLocked}
+                        disabled={!canAfford || repLocked || chalBlocked}
                         title={
-                          repLocked
-                            ? `Exige Reputación de Manager ≥ ${item.reqRep} (actual: ${myRep})`
-                            : undefined
+                          chalBlocked
+                            ? item.opp.blockReason || undefined
+                            : repLocked
+                              ? `Exige Reputación de Manager ≥ ${item.reqRep} (actual: ${myRep})`
+                              : undefined
                         }
                         onClick={() => signFreeAgent(item.faIdx!)}
                       >
-                        {repLocked ? `Rep ${item.reqRep}+` : "Fichar"}
+                        {chalBlocked ? "Solo VCT" : repLocked ? `Rep ${item.reqRep}+` : "Fichar"}
                       </button>
                     ) : (
                       <button
                         type="button"
                         className="t-btn-sm mono"
-                        style={{ borderColor: "var(--vct-cyan)", color: "var(--vct-cyan)" }}
+                        disabled={chalBlocked}
+                        title={chalBlocked ? item.opp.blockReason || undefined : undefined}
+                        style={{
+                          borderColor: chalBlocked ? "var(--bd)" : "var(--vct-cyan)",
+                          color: chalBlocked ? "var(--mut)" : "var(--vct-cyan)"
+                        }}
                         onClick={() => openBuyNeg(item.source, p.n)}
                       >
-                        Negociar
+                        {chalBlocked ? "Rechaza T2" : "Negociar"}
                       </button>
                     )}
                   </td>
@@ -627,9 +680,72 @@ export function MarketTab() {
 
 export function CalendarTab() {
   const M = useManagerStore((s) => s.career);
+  const [calView, setCalView] = useState<"challengers" | "vct">("challengers");
   if (!M) return null;
 
   const sc = M.schedule;
+  const isChallengers = Boolean(
+    M.customClub?.isCustomClub && M.customClub.division === "challengers" && sc.challengers
+  );
+  const ch = sc.challengers;
+
+  const renderChallengersTable = (split: ChallengersSplitSchedule, title: string) => {
+    const st = computeChallengersStandings(split, M.clubs);
+    return (
+      <div className="t-group-card">
+        <div className="t-group-head">
+          <b className="mono">{title}</b>
+          <span className="mono" style={{ color: "var(--mut)" }}>
+            TOP 4 PLAYOFFS
+          </span>
+        </div>
+        <div className="sc">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th style={{ textAlign: "left" }}>Club</th>
+                <th>PJ</th>
+                <th>G-P</th>
+                <th>MAP</th>
+                <th>PTS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {st.map((r, i) => (
+                <tr key={r.team} className={r.team === M.userTeam ? "t-friend-row" : ""}>
+                  <td
+                    className={`mono ${i < 4 ? "kd-pos" : ""}`}
+                    style={i >= 4 ? { color: "var(--mut)" } : undefined}
+                  >
+                    <b>{i + 1}</b>
+                  </td>
+                  <td style={{ textAlign: "left" }}>
+                    <span className="t-team-cell">
+                      <TeamLogo teamName={r.team} className="mini-team-logo" />
+                      <b>{r.team}</b>
+                    </span>
+                  </td>
+                  <td className="mono">{r.pj}</td>
+                  <td className="mono">
+                    <b>
+                      {r.g}-{r.p}
+                    </b>
+                  </td>
+                  <td className="mono" style={{ color: "var(--mut)" }}>
+                    {r.mw}-{r.ml}
+                  </td>
+                  <td className="mono">
+                    <b>{r.pts}</b>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
 
   const renderStageTable = (stageObj: StageSchedule, title: string) => {
     const st = computeStageStandings(stageObj, M.clubs);
@@ -722,6 +838,7 @@ export function CalendarTab() {
   );
 
   const vctRanking = Object.keys(M.clubs)
+    .filter((c) => !M.clubs[c].isChallengersClub && !(isChallengers && c === M.userTeam))
     .map((c) => ({
       team: c,
       pts: sc.vctPoints[c] || 0,
@@ -734,8 +851,116 @@ export function CalendarTab() {
   const clubReg = M.clubs[M.userTeam]?.reg || "AMERICAS";
   const regVenue = getRegionalVenue(clubReg);
 
+  if (isChallengers && ch && calView === "challengers") {
+    const ascRanking = ch.split1.leagueTeams
+      .map((t) => ({
+        team: t,
+        pts: ch.ascensionPoints[t] || 0,
+        ovr: M.clubs[t] ? calcRosterOvr(M.clubs[t].players, M.clubs[t].coach) : 75
+      }))
+      .sort((a, b) => b.pts - a.pts || b.ovr - a.ovr);
+
+    return (
+      <>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-tac/40 bg-surface px-4 py-2.5">
+          <div>
+            <div className="font-mono text-[10px] uppercase tracking-wider text-cyan-tac">
+              CIRCUITO CHALLENGERS {ch.region} · T{M.season}
+            </div>
+            <div className="font-display-vct text-base font-bold uppercase text-ink">
+              Split 1 (S2–10) · Split 2 (S15–23) · VCT Ascension (S28–30)
+            </div>
+          </div>
+          <div className="region-tabs">
+            <button
+              type="button"
+              className="tab-btn mono active"
+              onClick={() => setCalView("challengers")}
+            >
+              MI LIGA CHALLENGERS
+            </button>
+            <button
+              type="button"
+              className="tab-btn mono"
+              onClick={() => setCalView("vct")}
+            >
+              ESPIAR LIGA VCT TIER-1
+            </button>
+          </div>
+        </div>
+
+        <div className="t-groups-grid">
+          {renderChallengersTable(ch.split1, `CHALLENGERS ${ch.region} · SPLIT 1 (S2–8)`)}
+          {renderListCard(`SPLIT 1 PLAYOFFS (S9–10) · TOP 4`, ch.split1.playoffs)}
+        </div>
+
+        <div className="t-groups-grid" style={{ marginTop: "10px" }}>
+          {renderChallengersTable(ch.split2, `CHALLENGERS ${ch.region} · SPLIT 2 (S15–21)`)}
+          {renderListCard(`SPLIT 2 PLAYOFFS (S22–23) · TOP 4`, ch.split2.playoffs)}
+        </div>
+
+        <div className="t-groups-grid" style={{ marginTop: "10px" }}>
+          {renderListCard(
+            `VCT ASCENSION ${ch.region} ${M.season} (S28–30 · CAMPEÓN ASCIENDE A VCT)`,
+            ch.ascension
+          )}
+          <div className="t-group-card">
+            <div className="t-group-head">
+              <b className="mono">PUNTOS ASCENSION {ch.region} (TOP 4 AL BRACKET FINAL)</b>
+            </div>
+            <div className="sc">
+              <table>
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th style={{ textAlign: "left" }}>Club</th>
+                    <th>OVR</th>
+                    <th>PTS ASC</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ascRanking.map((r, i) => (
+                    <tr key={r.team} className={r.team === M.userTeam ? "t-friend-row" : ""}>
+                      <td className={`mono ${i < 4 ? "kd-pos" : ""}`}>
+                        <b>{i + 1}</b>
+                      </td>
+                      <td style={{ textAlign: "left" }}>
+                        <span className="t-team-cell">
+                          <TeamLogo teamName={r.team} className="mini-team-logo" />
+                          <b>{r.team}</b>
+                        </span>
+                      </td>
+                      <td className="mono">{r.ovr}</td>
+                      <td className="mono">
+                        <b>{r.pts}</b>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
+      {isChallengers && ch && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5">
+          <span className="font-mono text-xs text-ink-muted">
+            Viendo en paralelo la liga <b className="text-ink">VCT Tier-1 {clubReg}</b> y torneos internacionales.
+          </span>
+          <button
+            type="button"
+            className="tab-btn mono active"
+            onClick={() => setCalView("challengers")}
+          >
+            ← Volver a mi Liga Challengers {ch.region}
+          </button>
+        </div>
+      )}
       <div className="mb-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
         <div className="rounded-lg border border-line bg-surface px-3.5 py-2.5">
           <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">

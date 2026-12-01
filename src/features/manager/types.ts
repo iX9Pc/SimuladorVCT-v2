@@ -133,6 +133,9 @@ export interface ManagerPlayer extends Player {
   potRevealMapsTarget?: number;
   potSignedSeason?: number;
   potSignedWeek?: number;
+  /** Origen deportivo para descartes de academias rivales y libres */
+  originClub?: string;
+  originReason?: string;
 }
 
 export interface ManagerCoach extends Coach {
@@ -173,6 +176,10 @@ export interface ManagerClub {
   sponsorWeekly: number;
   activeSponsors: ActiveSponsor[];
   facilities?: ClubFacilities;
+  /** True for Tier-2 / Open Qualifier clubs participating in Challengers */
+  isChallengersClub?: boolean;
+  /** Optional custom logo override (data URL or asset file) */
+  logoFile?: string;
 }
 
 export interface CoachCourse {
@@ -218,6 +225,51 @@ export interface StageSchedule {
   mastersChamp: string | null;
 }
 
+export type ClubDivision = "challengers" | "vct_ascension" | "vct_partner";
+
+export interface ChallengersSplitSchedule {
+  leagueName: string;
+  leagueTeams: string[];
+  matches: ManagerMatch[];
+  playoffs: ManagerMatch[];
+  poSeeded: boolean;
+  splitChamp: string | null;
+}
+
+export interface ChallengersSchedule {
+  region: Region;
+  split1: ChallengersSplitSchedule;
+  split2: ChallengersSplitSchedule;
+  ascensionPoints: Record<string, number>;
+  ascension: ManagerMatch[];
+  ascensionSeeded: boolean;
+  ascensionChamp: string | null;
+}
+
+export interface CustomClubState {
+  isCustomClub: boolean;
+  logoDataUrl?: string;
+  division: ClubDivision;
+  foundedSeason: number;
+  ascendedSeason?: number | null;
+  ascensionSeasonsInVct: number;
+  challengersClubs: string[];
+  relegatedVctClub?: string | null;
+  pendingPromotion?: boolean;
+}
+
+export interface CustomClubCreateInput {
+  name: string;
+  code: string;
+  color: string;
+  reg: Region;
+  logoDataUrl?: string;
+  players: ManagerPlayer[];
+  coach: ManagerCoach;
+  signingSpend: number;
+  profileOverride?: Partial<ManagerProfile>;
+}
+
 export interface SeasonSchedule {
   vctPoints: Record<string, number>;
   stage1: StageSchedule;
@@ -227,6 +279,7 @@ export interface SeasonSchedule {
   championsChamp: string | null;
   objective: SeasonObjectiveState;
   seasonClosed: boolean;
+  challengers?: ChallengersSchedule | null;
 }
 
 export interface InboxMessage {
@@ -615,6 +668,8 @@ export interface ManagerCareerState {
   managerProfile?: ManagerProfile;
   pendingSeasonRecap?: SeasonRecapData | null;
   retiredLegends?: RetiredPlayerSummary[];
+  /** Estado de club propio fundado y progresión Challengers -> VCT */
+  customClub?: CustomClubState;
 }
 
 export interface ActiveNegotiation {

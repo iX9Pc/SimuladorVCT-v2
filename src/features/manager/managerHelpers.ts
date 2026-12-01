@@ -534,7 +534,31 @@ export function getClubPersonality(club: ManagerClub): {
 export const isTravelWeek = (w: number): boolean =>
   w === 9 || w === 10 || w === 22 || w === 23 || w === 27 || w === 28;
 
-export function getWeekPhaseName(w: number, season?: number, region?: Region): string {
+export function getWeekPhaseName(
+  w: number,
+  season?: number,
+  region?: Region,
+  isChallengers = false
+): string {
+  if (isChallengers) {
+    const regTag = region ? ` ${region}` : "";
+    if (w === 1) return `PRETEMPORADA CHALLENGERS${regTag}`;
+    if (w <= 8) return `CHALLENGERS${regTag} SPLIT 1 · J${w - 1}/7`;
+    if (w === 9) return `CHALLENGERS${regTag} SPLIT 1 · SEMIFINALES`;
+    if (w === 10) return `CHALLENGERS${regTag} SPLIT 1 · GRAN FINAL`;
+    if (w <= 13) return `DESCANSO ENTRE SPLITS (MASTERS 1 EN CURSO)`;
+    if (w === 14) return `VENTANA DE MITAD DE TEMPORADA`;
+    if (w <= 21) return `CHALLENGERS${regTag} SPLIT 2 · J${w - 14}/7`;
+    if (w === 22) return `CHALLENGERS${regTag} SPLIT 2 · SEMIFINALES`;
+    if (w === 23) return `CHALLENGERS${regTag} SPLIT 2 · GRAN FINAL`;
+    if (w <= 27) return `PREPARACIÓN RUMBO A VCT ASCENSION${regTag}`;
+    if (w === 28) return `VCT ASCENSION${regTag} · SEMIFINALES`;
+    if (w === 29) return `VCT ASCENSION${regTag} · PREVIA GRAN FINAL`;
+    if (w === 30) return `VCT ASCENSION${regTag} · GRAN FINAL POR EL ASCENSO`;
+    if (w <= 32) return `CIERRE DE CIRCUITO (CHAMPIONS VCT EN CURSO)`;
+    return `CIERRE DE TEMPORADA & ASCENSO VCT`;
+  }
+
   const venues = season ? getSeasonVenues(season) : null;
   const regVenue = region ? getRegionalVenue(region) : null;
   const regSuffix = regVenue ? ` · ${regVenue.city.toUpperCase()} (${regVenue.arena.toUpperCase()})` : "";
@@ -590,18 +614,21 @@ export function buildRegionalLeagueForStage(
   userTeam: string,
   season: number,
   stageNum: 1 | 2,
-  startWeek: number
+  startWeek: number,
+  excludeUserFromVct = false
 ): StageSchedule {
   const userClub = clubs[userTeam];
   const userReg = userClub.reg;
-  const allNames = Object.keys(clubs).sort(
-    (a, b) =>
-      calcRosterOvr(clubs[b].players, clubs[b].coach) -
-      calcRosterOvr(clubs[a].players, clubs[a].coach)
-  );
+  const vctPool = Object.keys(clubs)
+    .filter((t) => !clubs[t].isChallengersClub && (!excludeUserFromVct || t !== userTeam))
+    .sort(
+      (a, b) =>
+        calcRosterOvr(clubs[b].players, clubs[b].coach) -
+        calcRosterOvr(clubs[a].players, clubs[a].coach)
+    );
 
-  const leagueTeams = [userTeam];
-  allNames
+  const leagueTeams: string[] = excludeUserFromVct ? [] : [userTeam];
+  vctPool
     .filter((t) => t !== userTeam && clubs[t].reg === userReg)
     .forEach((t) => {
       if (leagueTeams.length < 6) leagueTeams.push(t);
@@ -610,14 +637,14 @@ export function buildRegionalLeagueForStage(
   let leagueName = `Stage ${stageNum} · VCT ${userReg}`;
   if (leagueTeams.length < 6) {
     leagueName = `Stage ${stageNum} · VCT Pacific-Asia`;
-    allNames
+    vctPool
       .filter((t) => !leagueTeams.includes(t) && (clubs[t].reg === "CHINA" || clubs[t].reg === "PACIFIC"))
       .forEach((t) => {
         if (leagueTeams.length < 6) leagueTeams.push(t);
       });
   }
   if (leagueTeams.length < 6) {
-    allNames
+    vctPool
       .filter((t) => !leagueTeams.includes(t))
       .forEach((t) => {
         if (leagueTeams.length < 6) leagueTeams.push(t);
@@ -793,6 +820,102 @@ function isEliminatedInBracket(matches: ManagerMatch[], teamName: string): boole
 export function evaluateSeasonObjective(M: ManagerCareerState): ObjectiveEvaluation {
   const club = M.clubs[M.userTeam];
   const sc = M.schedule;
+
+  // Dedicated objective evaluation when competing in Challengers / Ascension
+  if (M.customClub?.isCustomClub && M.customClub.division === "challengers" && sc.challengers) {
+    const ch = sc.challengers;
+    const playedPO1 =
+      ch.split1.poSeeded &&
+      ch.split1.playoffs.some((m) => m.teamA === M.userTeam || m.teamB === M.userTeam);
+    const playedPO2 =
+      ch.split2.poSeeded &&
+      ch.split2.playoffs.some((m) => m.teamA === M.userTeam || m.teamB === M.userTeam);
+    const playedAnyPO = playedPO1 || playedPO2;
+    const inAscension =
+      ch.ascensionSeeded &&
+      ch.ascension.some((m) => m.teamA === M.userTeam || m.teamB === M.userTeam);
+    const wonAscension = ch.ascensionChamp === M.userTeam;
+    const cashPositive = club.budget >= 0;
+
+    const poFailed = ch.split1.poSeeded && ch.split2.poSeeded && !playedAnyPO;
+    const completed = wonAscension || (playedAnyPO && inAscension && cashPositive);
+    const failedAtClose = M.week >= 33 && !playedAnyPO;
+    const failed = poFailed || failedAtClose;
+    const atRisk = !completed && !failed && (!cashPositive || (ch.split1.poSeeded && !playedPO1));
+
+    const status: ObjectiveStatusId = completed
+      ? "completed"
+      : failed
+        ? "failed"
+        : atRisk
+          ? "at_risk"
+          : "on_track";
+
+    return {
+      tier: "rebuild",
+      tierLabel: `CHALLENGERS ${ch.region}`,
+      shortLabel: "Playoffs Challengers y pelear VCT Ascension",
+      label: `Clasificar a Playoffs de Challengers ${ch.region}, mantener caja positiva y competir en VCT Ascension`,
+      status,
+      statusLabel:
+        status === "completed"
+          ? "CUMPLIDO"
+          : status === "failed"
+            ? "FALLADO"
+            : status === "at_risk"
+              ? "EN RIESGO"
+              : "EN CAMINO",
+      summary: wonAscension
+        ? `¡ASCENSO LOGRADO! ${M.userTeam} conquistó VCT Ascension ${ch.region} y sube a VCT.`
+        : completed
+          ? "Gran temporada Challengers: clasificación a VCT Ascension y finanzas sanas."
+          : failed
+            ? "No se alcanzó el Top 4 de Challengers en ninguno de los dos Splits."
+            : atRisk
+              ? "Revisa la caja o aprieta en el Split 2 para entrar en Playoffs y sumar puntos Ascension."
+              : "Proyecto en marcha rumbo a los Playoffs de Challengers y VCT Ascension.",
+      criteria: [
+        {
+          label: "Clasificar a Playoffs de Challengers (Split 1 o Split 2)",
+          done: playedAnyPO,
+          failed: poFailed,
+          detail: playedAnyPO
+            ? playedPO1 && playedPO2
+              ? "Split 1 y Split 2"
+              : playedPO1
+                ? "Split 1 cumplido"
+                : "Split 2 cumplido"
+            : poFailed
+              ? "Fuera del Top 4"
+              : "Top 4 regional"
+        },
+        {
+          label: "Clasificar al Bracket de VCT Ascension (Top 4 anual)",
+          done: inAscension || wonAscension,
+          failed: ch.ascensionSeeded && !inAscension,
+          detail: wonAscension
+            ? "CAMPEÓN ASCENSION"
+            : inAscension
+              ? "En carrera por el ascenso"
+              : ch.ascensionSeeded
+                ? "Fuera de Ascension"
+                : "Se define en Sem 24"
+        },
+        {
+          label: "Mantener caja saludable (>= $0)",
+          done: cashPositive,
+          failed: !cashPositive && M.week >= 33,
+          detail: fmtMoney(club.budget)
+        }
+      ],
+      canTriggerEarlyReward: completed && !(sc.objective?.rewarded),
+      failedAfterStage2: false,
+      failedSeasonFinal: failed,
+      giantNoTitle: false,
+      failureReason: "No se lograron los Playoffs de Challengers esta temporada."
+    };
+  }
+
   const obj = sc.objective || buildSeasonObjective(calcRosterOvr(club.players, club.coach));
   const tier = obj.tier || getBoardExpectationByOvr(calcRosterOvr(club.players, club.coach)).tier;
 
@@ -1107,17 +1230,41 @@ export function evaluateSeasonObjective(M: ManagerCareerState): ObjectiveEvaluat
 export function buildFullYearSchedule(
   clubs: Record<string, ManagerClub>,
   userTeam: string,
-  seasonYear: number
+  seasonYear: number,
+  options?: {
+    isChallengers?: boolean;
+    challengersSchedule?: import("./types.ts").ChallengersSchedule | null;
+  }
 ): SeasonSchedule {
+  const isChallengers = Boolean(options?.isChallengers);
   const vctPoints: Record<string, number> = {};
-  for (const c of Object.keys(clubs)) vctPoints[c] = 0;
+  for (const c of Object.keys(clubs)) {
+    if (!clubs[c].isChallengersClub && (!isChallengers || c !== userTeam)) {
+      vctPoints[c] = 0;
+    }
+  }
 
-  const st1 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 1, 2);
-  const st2 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 2, 15);
+  const st1 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 1, 2, isChallengers);
+  const st2 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 2, 15, isChallengers);
   const champions = buildChampionsBracket(seasonYear);
 
   const myOvr = calcRosterOvr(clubs[userTeam].players, clubs[userTeam].coach);
-  const objective = buildSeasonObjective(myOvr);
+  const objective = isChallengers
+    ? {
+        id: "playoffs" as const,
+        tier: "rebuild" as const,
+        tierLabel: `CHALLENGERS ${clubs[userTeam].reg}`,
+        shortLabel: "Playoffs Challengers y VCT Ascension",
+        label: `Clasificar a Playoffs de Challengers ${clubs[userTeam].reg} y pelear por VCT Ascension`,
+        rewardBudget: 75000,
+        rewardRep: 8,
+        rewarded: false,
+        meetingTriggered: false,
+        meetingResolved: false,
+        academyStarterPromoted: true,
+        missedInternationalsNotified: []
+      }
+    : buildSeasonObjective(myOvr);
 
   return {
     vctPoints,
@@ -1127,12 +1274,19 @@ export function buildFullYearSchedule(
     championsSeeded: false,
     championsChamp: null,
     objective,
-    seasonClosed: false
+    seasonClosed: false,
+    challengers: options?.challengersSchedule ?? null
   };
 }
 
 export function getMatchesForWeek(sc: SeasonSchedule, w: number): ManagerMatch[] {
+  const ch = sc.challengers;
   return [
+    ...(ch ? ch.split1.matches.filter((m) => m.week === w) : []),
+    ...(ch ? ch.split1.playoffs.filter((m) => m.week === w && m.teamA && m.teamB) : []),
+    ...(ch ? ch.split2.matches.filter((m) => m.week === w) : []),
+    ...(ch ? ch.split2.playoffs.filter((m) => m.week === w && m.teamA && m.teamB) : []),
+    ...(ch ? ch.ascension.filter((m) => m.week === w && m.teamA && m.teamB) : []),
     ...sc.stage1.matches.filter((m) => m.week === w),
     ...sc.stage1.playoffs.filter((m) => m.week === w && m.teamA && m.teamB),
     ...sc.stage1.masters.filter((m) => m.week === w && m.teamA && m.teamB),

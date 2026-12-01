@@ -373,7 +373,35 @@ export function evaluateSponsorCompliance(
     };
   }
 
-  // top4 regional standing
+  // top4 regional standing (Challengers or VCT)
+  if (M.customClub?.isCustomClub && M.customClub.division === "challengers" && M.schedule.challengers) {
+    const chSplit = M.week >= 15 ? M.schedule.challengers.split2 : M.schedule.challengers.split1;
+    const anyChPlayed = chSplit.matches.some((m) => m.played);
+    if (!anyChPlayed) {
+      return { ok: true, currentText: "Inicio Split", reqLabel: sp.reqLabel };
+    }
+    const chTbl = computeStageStandings(
+      {
+        leagueName: chSplit.leagueName,
+        leagueTeams: chSplit.leagueTeams,
+        matches: chSplit.matches,
+        playoffs: chSplit.playoffs,
+        masters: [],
+        poSeeded: chSplit.poSeeded,
+        mastersSeeded: false,
+        regChamp: chSplit.splitChamp,
+        mastersChamp: null
+      },
+      M.clubs
+    );
+    const chPos = chTbl.findIndex((x) => x.team === M.userTeam) + 1;
+    return {
+      ok: chPos <= 0 || chPos <= sp.reqTarget,
+      currentText: chPos > 0 ? `#${chPos} Challengers` : "Top 4",
+      reqLabel: sp.reqLabel
+    };
+  }
+
   const stageObj = M.week >= 15 ? M.schedule.stage2 : M.schedule.stage1;
   const anyPlayed = stageObj.matches.some((m) => m.played);
   if (!anyPlayed) {

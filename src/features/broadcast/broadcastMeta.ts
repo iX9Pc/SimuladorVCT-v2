@@ -103,6 +103,59 @@ export function buildManagerMatchMeta(params: {
   const formatLabel = `BO${fmt}`;
   const venues = getSeasonVenues(season);
 
+  if (stage === "ascension") {
+    const reg = inferRegionFromText(label || leagueName);
+    const phase = roundKey === "GF" ? "GRAN FINAL POR EL ASCENSO" : "SEMIFINAL";
+    return {
+      tier: "playoffs",
+      tournamentName: `VCT ASCENSION ${reg} ${season}`,
+      venueLabel: getRegionalVenue(reg).city.toUpperCase(),
+      phaseName: phase,
+      formatLabel,
+      accentColor: "#10B981",
+      accentSecondary: "#34D399",
+      isMajorStage: true,
+      isChampionshipMatch: roundKey === "GF",
+      stage,
+      roundKey,
+      leagueName,
+      season,
+      week,
+      userTeam,
+      prizeMult
+    };
+  }
+
+  if (stage.startsWith("challengers")) {
+    const reg = inferRegionFromText(label || leagueName);
+    const isPo = stage.endsWith("_po");
+    const splitNum = stage.includes("2") ? 2 : 1;
+    const accent = getRegionalAccent(reg);
+    const phase = isPo
+      ? roundKey === "GF"
+        ? "GRAN FINAL CHALLENGERS"
+        : "PLAYOFFS · SEMIFINAL"
+      : expandPhaseLabel(label.split("·").pop() || "", week);
+    return {
+      tier: isPo ? "playoffs" : "regular",
+      tournamentName: `CHALLENGERS ${reg} · SPLIT ${splitNum}`,
+      venueLabel: getRegionalVenue(reg).city.toUpperCase(),
+      phaseName: phase,
+      formatLabel,
+      accentColor: accent.color,
+      accentSecondary: accent.secondary,
+      isMajorStage: isPo,
+      isChampionshipMatch: isPo && roundKey === "GF",
+      stage,
+      roundKey,
+      leagueName,
+      season,
+      week,
+      userTeam,
+      prizeMult
+    };
+  }
+
   if (stage === "champions") {
     const phase =
       roundKey === "GF"

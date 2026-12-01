@@ -60,6 +60,7 @@ import {
   getTalkOptionsForTopic,
   syncManagerTalkWindow
 } from "./managerTalks.ts";
+import { computeChallengersStandings } from "./customClubEngine.ts";
 import type { PlayerPlanId } from "./types.ts";
 
 export function HubTab() {
@@ -106,7 +107,7 @@ export function HubTab() {
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
   const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
   const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
-  const travel = isTravelWeek(M.week);
+  const travel = !(M.customClub?.isCustomClub && M.customClub.division === "challengers") && isTravelWeek(M.week);
   const rep = calcManagerReputation(M);
   const oppName = nextMatch
     ? nextMatch.teamA === M.userTeam
@@ -144,8 +145,94 @@ export function HubTab() {
   const formStatusLabel =
     M.winStreak >= 3 ? `Racha ${M.winStreak}W` : formScore >= 65 ? "En alza" : formScore >= 45 ? "Regular" : "Irregular";
 
+  const isChallengersCustom = Boolean(
+    M.customClub?.isCustomClub && M.customClub.division === "challengers" && M.schedule.challengers
+  );
+  const chal = M.schedule.challengers;
+  const chalSplitNow = chal ? (M.week >= 15 ? chal.split2 : chal.split1) : null;
+  const chalStandingsNow = chalSplitNow ? computeChallengersStandings(chalSplitNow, M.clubs) : [];
+  const chalPosNow = chalStandingsNow.findIndex((r) => r.team === M.userTeam) + 1;
+  const chalAscPts = chal ? chal.ascensionPoints[M.userTeam] || 0 : 0;
+
   return (
     <>
+      {isChallengersCustom && chal && (
+        <div className="mb-3 rounded-lg border border-cyan-tac/40 bg-surface px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-cyan-tac">
+              RUTA AL ASCENSO · CHALLENGERS {chal.region} → VCT TIER-1
+            </div>
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+              <span className={M.week <= 10 ? "text-ink font-bold" : "text-ok"}>
+                1. Split 1 {chal.split1.splitChamp === M.userTeam ? "(Campeón)" : ""}
+              </span>
+              <span className="text-ink-muted">→</span>
+              <span
+                className={
+                  M.week >= 15 && M.week <= 23
+                    ? "text-ink font-bold"
+                    : chal.split2.splitChamp
+                      ? "text-ok"
+                      : "text-ink-muted"
+                }
+              >
+                2. Split 2 {chal.split2.splitChamp === M.userTeam ? "(Campeón)" : ""}
+              </span>
+              <span className="text-ink-muted">→</span>
+              <span
+                className={
+                  chal.ascensionChamp === M.userTeam
+                    ? "text-ok font-bold"
+                    : M.week >= 28
+                      ? "text-warn font-bold"
+                      : "text-ink-muted"
+                }
+              >
+                3. VCT Ascension (S28–30)
+              </span>
+              <span className="text-ink-muted">·</span>
+              <span className="text-ink">
+                Posición actual: <b>{chalPosNow > 0 ? `#${chalPosNow}/8` : "—"}</b>
+              </span>
+              <span className="text-ink-muted">·</span>
+              <span className="text-cyan-tac">
+                Pts Ascension: <b>{chalAscPts}</b>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                useManagerStore.getState().setMarketFilter("view", "players");
+                useManagerStore.getState().setMarketFilter("source", "OPPORTUNITIES");
+                setActiveTab("market");
+              }}
+              className="rounded border border-cyan-tac/50 bg-cyan-tac/10 px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-cyan-tac hover:bg-cyan-tac/20 cursor-pointer"
+            >
+              Ojeo: Sin Minutos / Academias
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("calendar")}
+              className="rounded border border-line-strong bg-elevated px-2.5 py-1.5 font-mono text-[10.5px] font-semibold text-ink hover:border-vct/50 cursor-pointer"
+            >
+              Tabla & Bracket Ascension
+            </button>
+          </div>
+        </div>
+      )}
+
+      {M.customClub?.isCustomClub && M.customClub.division === "vct_ascension" && (
+        <div className="mb-3 rounded-lg border border-ok/40 bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+          <span>
+            <b className="text-ok">CLUB ASCENDIDO VCT {club.reg}:</b> Temporada{" "}
+            <b>{(M.customClub.ascensionSeasonsInVct || 0) + 1}/2</b> como invitado VCT Ascension — completa 2 campañas competitivas para asegurar estatus permanente de <b>VCT Partner</b>.
+          </span>
+        </div>
+      )}
+
       {M.activeChallenge && (
         <div className="mgr-alert-bar" style={{ borderColor: "var(--gold)" }}>
           <span className="mono">
@@ -547,7 +634,7 @@ export function HubTab() {
             <div className="mgr-panel" style={{ borderColor: "var(--vct-cyan)" }}>
               <div className="t-group-head">
                 <b className="mono" style={{ color: "var(--vct-cyan)" }}>
-                  {getWeekPhaseName(M.week, M.season, club.reg)}
+                  {getWeekPhaseName(M.week, M.season, club.reg, isChallengersCustom)}
                 </b>
                 <span className="t-fmt-tag mono">RECUPERACIÓN -15 FAT</span>
               </div>
@@ -570,7 +657,7 @@ export function HubTab() {
               <div className="t-group-head">
                 <b className="mono">SEMANA {M.week}/33 · SIN PARTIDO OFICIAL</b>
                 <span className="mono" style={{ color: "var(--mut)" }}>
-                  {getWeekPhaseName(M.week, M.season, club.reg)}
+                  {getWeekPhaseName(M.week, M.season, club.reg, isChallengersCustom)}
                 </span>
               </div>
               <p style={{ margin: "6px 0 10px", fontSize: "12.5px", color: "var(--mut)" }}>
