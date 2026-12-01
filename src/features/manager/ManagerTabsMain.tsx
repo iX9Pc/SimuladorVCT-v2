@@ -163,7 +163,7 @@ export function HubTab() {
               RUTA AL ASCENSO · CHALLENGERS {chal.region} → VCT TIER-1
             </div>
             <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
-              <span className={M.week <= 10 ? "text-ink font-bold" : "text-ok"}>
+              <span className={M.week <= 10 ? "text-ink font-bold" : "text-win"}>
                 1. Split 1 {chal.split1.splitChamp === M.userTeam ? "(Campeón)" : ""}
               </span>
               <span className="text-ink-muted">→</span>
@@ -172,7 +172,7 @@ export function HubTab() {
                   M.week >= 15 && M.week <= 23
                     ? "text-ink font-bold"
                     : chal.split2.splitChamp
-                      ? "text-ok"
+                      ? "text-win"
                       : "text-ink-muted"
                 }
               >
@@ -182,7 +182,7 @@ export function HubTab() {
               <span
                 className={
                   chal.ascensionChamp === M.userTeam
-                    ? "text-ok font-bold"
+                    ? "text-win font-bold"
                     : M.week >= 28
                       ? "text-warn font-bold"
                       : "text-ink-muted"
@@ -225,9 +225,9 @@ export function HubTab() {
       )}
 
       {M.customClub?.isCustomClub && M.customClub.division === "vct_ascension" && (
-        <div className="mb-3 rounded-lg border border-ok/40 bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+        <div className="mb-3 rounded-lg border border-win/40 bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
           <span>
-            <b className="text-ok">CLUB ASCENDIDO VCT {club.reg}:</b> Temporada{" "}
+            <b className="text-win">CLUB ASCENDIDO VCT {club.reg}:</b> Temporada{" "}
             <b>{(M.customClub.ascensionSeasonsInVct || 0) + 1}/2</b> como invitado VCT Ascension — completa 2 campañas competitivas para asegurar estatus permanente de <b>VCT Partner</b>.
           </span>
         </div>

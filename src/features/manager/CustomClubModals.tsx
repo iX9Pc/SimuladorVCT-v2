@@ -278,30 +278,37 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
 
   const handleLaunchClub = () => {
     setSubmitErr("");
-    const countryObj =
-      MANAGER_COUNTRIES.find((c) => c.code === mgrCountry) || MANAGER_COUNTRIES[0];
-    const res = startCustomClubCareer({
-      name: clubName,
-      code: cleanCode,
-      color: clubColor,
-      reg: region,
-      logoDataUrl,
-      players: selectedCandidates.map((c) => c.player),
-      coach: chosenCoach,
-      signingSpend: totalSpend,
-      profileOverride: {
-        name: mgrName.trim() || "Manager",
-        countryCode: countryObj.code,
-        countryName: countryObj.name,
-        flag: countryObj.flag
+    try {
+      const countryObj =
+        MANAGER_COUNTRIES.find((c) => c.code === mgrCountry) || MANAGER_COUNTRIES[0];
+      const res = startCustomClubCareer({
+        name: clubName,
+        code: cleanCode,
+        color: clubColor,
+        reg: region,
+        logoDataUrl,
+        players: selectedCandidates.map((c) => c.player),
+        coach: chosenCoach,
+        signingSpend: totalSpend,
+        profileOverride: {
+          name: mgrName.trim() || "Manager",
+          countryCode: countryObj.code,
+          countryName: countryObj.name,
+          flag: countryObj.flag
+        }
+      });
+      if (!res.ok) {
+        setSubmitErr(res.err);
+        notify(res.err, "error");
+        return;
       }
-    });
-    if (!res.ok) {
-      setSubmitErr(res.err);
-      return;
+      notify(`¡${clubName.trim()} fundado en Challengers ${region}!`, "success");
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Error inesperado al fundar el club.";
+      setSubmitErr(msg);
+      notify(msg, "error");
     }
-    notify(`¡${clubName.trim()} fundado en Challengers ${region}!`, "success");
-    onClose();
   };
 
   return (
@@ -344,7 +351,7 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                     step === s
                       ? "border-vct bg-vct/15 text-vct font-bold"
                       : step > s
-                        ? "border-ok/40 bg-ok/10 text-ok"
+                        ? "border-win/40 bg-win/10 text-win"
                         : "border-line bg-elevated text-ink-muted"
                   }`}
                 >
@@ -638,7 +645,7 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                   <div
                     className={`font-mono text-base font-bold tabular-nums ${
                       remainingCash >= 25000
-                        ? "text-ok"
+                        ? "text-win"
                         : remainingCash >= 15000
                           ? "text-warn"
                           : "text-vct"
@@ -669,7 +676,7 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                       {(["Duelista", "Iniciador", "Controlador", "Centinela"] as const).map((rl) => (
                         <span
                           key={rl}
-                          className={roleCoverage[rl] ? "text-ok font-semibold" : "text-ink-muted"}
+                          className={roleCoverage[rl] ? "text-win font-semibold" : "text-ink-muted"}
                         >
                           {roleCoverage[rl] ? "✓" : "·"} {rl.slice(0, 4).toUpperCase()}
                         </span>
@@ -768,20 +775,20 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                           key={cand.id}
                           className={`transition-colors ${
                             isPicked
-                              ? "bg-ok/10"
+                              ? "bg-win/10"
                               : "hover:bg-elevated/50"
                           }`}
                         >
                           <td className="px-3 py-2">
                             <div className="flex items-center gap-1.5">
                               <b className="text-ink">{cand.player.n}</b>
-                              {cand.player.igl === 1 && (
+                              {cand.player.igl >= 76 && (
                                 <span className="font-mono text-[9.5px] font-bold text-cyan-tac">
                                   IGL
                                 </span>
                               )}
                               {isPicked && (
-                                <span className="font-mono text-[9.5px] font-bold text-ok">
+                                <span className="font-mono text-[9.5px] font-bold text-win">
                                   · {pickedIdx < 5 ? `TIT #${pickedIdx + 1}` : "SUP"}
                                 </span>
                               )}
@@ -820,7 +827,7 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                               onClick={() => toggleDraftCandidate(cand)}
                               className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 font-mono text-[10.5px] font-semibold cursor-pointer ${
                                 isPicked
-                                  ? "border-ok bg-ok/20 text-ok"
+                                  ? "border-win bg-win/20 text-win"
                                   : "border-line-strong bg-elevated text-ink hover:border-vct"
                               }`}
                             >
@@ -876,7 +883,7 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                           </div>
                           <div className="mt-1 font-mono text-[11px] tabular-nums text-ink-muted">
                             MAC {c.macro} · MIC {c.micro} · ADP {c.adapt} ·{" "}
-                            <span className="text-ok font-semibold">DEV {c.dev}</span> · DISC {c.disc}
+                            <span className="text-win font-semibold">DEV {c.dev}</span> · DISC {c.disc}
                           </div>
                         </div>
                         <div className="text-right font-mono tabular-nums shrink-0">
@@ -946,7 +953,7 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
                 <div className="space-y-1.5 font-mono text-xs tabular-nums">
                   <div className="flex justify-between">
                     <span className="text-ink-muted">Presupuesto libre tras Draft</span>
-                    <b className="text-ok">{fmtMoney(Math.max(25000, remainingCash))}</b>
+                    <b className="text-win">{fmtMoney(Math.max(25000, remainingCash))}</b>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-ink-muted">Instalaciones iniciales</span>
@@ -1021,14 +1028,21 @@ export function CustomClubWizardModal({ onClose }: CustomClubWizardModalProps) {
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={handleLaunchClub}
-              className="inline-flex items-center gap-1.5 rounded-md bg-ok px-5 py-2 font-mono text-xs font-bold uppercase tracking-wider text-black hover:opacity-90 cursor-pointer"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span>Fundar Club en Challengers {region}</span>
-            </button>
+            <div className="flex items-center gap-3">
+              {submitErr && (
+                <span className="font-mono text-[11px] text-vct max-w-xs truncate" title={submitErr}>
+                  {submitErr}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleLaunchClub}
+                className="inline-flex items-center gap-2 rounded-md bg-win px-5 py-2.5 font-mono text-xs font-bold uppercase tracking-wider text-black shadow-md shadow-win/20 hover:brightness-110 transition-all cursor-pointer"
+              >
+                <Shield className="h-4 w-4" />
+                <span>Fundar Club en Challengers {region}</span>
+              </button>
+            </div>
           )}
         </div>
       </div>

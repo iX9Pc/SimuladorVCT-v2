@@ -20,6 +20,7 @@
   --color-team-a: var(--team-a);
   --color-team-b: var(--team-b);
   --color-win: var(--status-win);
+  --color-ok: var(--status-win);
   --color-warn: var(--status-warn);
   --color-loss: var(--status-loss);
   --color-cyan-tac: var(--accent-cyan);
