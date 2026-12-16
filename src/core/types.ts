@@ -24,6 +24,10 @@ export type StartingSide = "ATK" | "DEF";
 export type EconType = "Pistol" | "Eco" | "Force" | "Full";
 
 export interface Player {
+  /** Identificador estable (slug o ID único) para evitar colisiones por cambio de nick u homónimos */
+  id?: string;
+  /** ID numérico opcional en VLR.gg para trazabilidad con el scraper */
+  vlrId?: string;
   n: string;
   r: string;
   aim: number;
@@ -44,6 +48,11 @@ export interface Player {
   _agentPool?: string[];
 }
 
+export interface CoachRubric {
+  reviewedAt: string;
+  rationale: string;
+}
+
 export interface Coach {
   n: string;
   macro: number;
@@ -51,6 +60,7 @@ export interface Coach {
   adapt: number;
   dev: number;
   disc: number;
+  rubric?: CoachRubric;
 }
 
 export interface TeamMeta {
@@ -66,6 +76,7 @@ export interface TeamEntryJson extends TeamMeta {
 }
 
 export interface TeamsJson {
+  dataVersion?: string;
   updated: string;
   source: string;
   teams: Record<string, TeamEntryJson>;

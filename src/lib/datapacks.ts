@@ -15,10 +15,12 @@ import type {
   TeamMeta
 } from "../core/index.ts";
 import {
+  DATA_VERSION,
   DEFAULT_TEAMS,
   OFFICIAL_ACADEMIES,
   OFFICIAL_COACHES,
-  TEAM_META
+  TEAM_META,
+  toPlayerSlug
 } from "../data/officialData.ts";
 
 export interface DataPackMeta {
@@ -86,6 +88,7 @@ function replaceRecordInPlace<T extends Record<string, unknown>>(
 }
 
 export const OFFICIAL_SNAPSHOT = {
+  dataVersion: DATA_VERSION,
   teamMeta: deepClone(TEAM_META),
   teams: deepClone(DEFAULT_TEAMS),
   coaches: deepClone(OFFICIAL_COACHES),
@@ -149,20 +152,25 @@ export function normalizeDataPack(pack: DataPackV1): NormalizedPackRuntime {
       logoCls: metaObj?.logoCls || ""
     };
 
-    newTeams[tName] = players.map((p) => ({
-      n: String(p.n || "Player"),
-      r: String(p.r || "Flex"),
-      aim: Number(p.aim) || 80,
-      fd: Number(p.fd) || 80,
-      clutch: Number(p.clutch) || 80,
-      entry: Number(p.entry) || 80,
-      util: Number(p.util) || 80,
-      igl: Number(p.igl) || 70,
-      conf: Number(p.conf) || 78,
-      cons: Number(p.cons) || 80,
-      pot: Number(p.pot) || 85,
-      sub: p.sub ? 1 : 0
-    }));
+    newTeams[tName] = players.map((p) => {
+      const cleanName = String(p.n || "Player");
+      return {
+        id: typeof p.id === "string" && p.id.trim() ? p.id.trim() : toPlayerSlug(cleanName),
+        ...(typeof p.vlrId === "string" && p.vlrId.trim() ? { vlrId: p.vlrId.trim() } : {}),
+        n: cleanName,
+        r: String(p.r || "Flex"),
+        aim: Number(p.aim) || 80,
+        fd: Number(p.fd) || 80,
+        clutch: Number(p.clutch) || 80,
+        entry: Number(p.entry) || 80,
+        util: Number(p.util) || 80,
+        igl: Number(p.igl) || 70,
+        conf: Number(p.conf) || 78,
+        cons: Number(p.cons) || 80,
+        pot: Number(p.pot) || 85,
+        sub: p.sub ? 1 : 0
+      };
+    });
 
     const c = pack.coaches?.[tName];
     newCoaches[tName] = c

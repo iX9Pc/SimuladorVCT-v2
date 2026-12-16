@@ -1,0 +1,445 @@
+{
+  "manifestVersion": "1.0.0",
+  "targetDataVersion": "2027.2.0",
+  "snapshotDate": "2026-12-15",
+  "source": "vct.today spreadsheets (Dec 15, 2026) + VLR.gg v2 pipeline",
+  "excludedForNow": [
+    {
+      "club": "GAM Esports",
+      "reg": "PACIFIC",
+      "reason": "Solo 1 jugador confirmado (crazyguy) y cuerpo técnico (Platoon, Aimix Strange) al 2026-12-15."
+    }
+  ],
+  "newClubs": {
+    "MIBR": {
+      "phase": "3A",
+      "reg": "AMERICAS",
+      "color": "#00D4B4",
+      "logo": "mibr.png",
+      "code": "MIBR",
+      "logoCls": "",
+      "coach": {
+        "n": "Happy",
+        "macro": 85,
+        "micro": 83,
+        "adapt": 84,
+        "dev": 83,
+        "disc": 85,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Campeón de Major CS y veterano táctico en VCT (M80/Americas); sólido macro, estructura y disciplina de mid-round."
+        }
+      },
+      "players": [
+        { "id": "dgzin", "n": "dgzin", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "turkish", "n": "turkish", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kring", "n": "Kring", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "phc", "n": "phc", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "mazino", "n": "Mazino", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
+      ]
+    },
+    "KRÜ Esports": {
+      "phase": "3A",
+      "reg": "AMERICAS",
+      "color": "#FF006E",
+      "logo": "kru.png",
+      "code": "KRÜ",
+      "logoCls": "",
+      "coach": {
+        "n": "ZONYK",
+        "macro": 82,
+        "micro": 83,
+        "adapt": 82,
+        "dev": 85,
+        "disc": 84,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Head Coach LATAM con fuerte perfil de desarrollo de talento joven y orden táctico en proyectos de reconstrucción."
+        }
+      },
+      "players": [
+        { "id": "darker", "n": "Darker", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "david-kru", "n": "David", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "raised", "n": "raised", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "shyy", "n": "Shyy", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "beng", "n": "benG", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
+      ]
+    },
+    "Team Liquid": {
+      "phase": "3B",
+      "reg": "EMEA",
+      "color": "#0F3D6E",
+      "logo": "teamliquid.png",
+      "code": "TL",
+      "logoCls": "",
+      "coach": {
+        "n": "LohaN",
+        "macro": 86,
+        "micro": 84,
+        "adapt": 85,
+        "dev": 85,
+        "disc": 86,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Trayectoria consolidada en EMEA y playoffs VCT con Liquid; equilibrio alto en preparación de mapa y estructura."
+        }
+      },
+      "players": [
+        { "id": "kamo", "n": "kamo", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "gsr", "n": "GSR", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kachoww", "n": "Kachoww", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kicks", "n": "Kicks", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "nats", "n": "nAts", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
+      ]
+    },
+    "BBL Esports": {
+      "phase": "3B",
+      "reg": "EMEA",
+      "color": "#EAB308",
+      "logo": "bbl.png",
+      "code": "BBL",
+      "logoCls": "",
+      "coach": {
+        "n": "KEY",
+        "macro": 82,
+        "micro": 83,
+        "adapt": 82,
+        "dev": 84,
+        "disc": 83,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Dirección técnica turca centrada en potencia mecánica y promoción de jóvenes de Challengers Turquía."
+        }
+      },
+      "players": [
+        { "id": "comeback", "n": "ComeBack", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "lar0k", "n": "Lar0k", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "loita", "n": "Loita", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "oroni", "n": "oroni", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "rose", "n": "Rosé", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+      ]
+    },
+    "Rex Regum Qeon": {
+      "phase": "3C",
+      "reg": "PACIFIC",
+      "color": "#F59E0B",
+      "logo": "rrq.png",
+      "code": "RRQ",
+      "logoCls": "",
+      "coach": {
+        "n": "Faded",
+        "macro": 85,
+        "micro": 84,
+        "adapt": 85,
+        "dev": 84,
+        "disc": 85,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Experiencia VCT Americas y Pacific (TSM/PRX/RRQ); fuerte lectura de meta y adaptación en series Bo3."
+        }
+      },
+      "players": [
+        { "id": "jemkin", "n": "Jemkin", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
+        { "id": "monyet", "n": "Monyet", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "autumn-player", "n": "autumn", "r": "Duelista/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "xffero", "n": "xffero", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "xavi8k", "n": "xavi8k", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+      ]
+    },
+    "ZETA DIVISION": {
+      "phase": "3C",
+      "reg": "PACIFIC",
+      "color": "#A3E635",
+      "logo": "zeta.png",
+      "code": "ZETA",
+      "logoCls": "logo-light-invert",
+      "coach": {
+        "n": "Astell",
+        "macro": 84,
+        "micro": 82,
+        "adapt": 84,
+        "dev": 85,
+        "disc": 86,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Ex-IGL y estratega con paso por Nongshim/Sin Prisa/ZETA; alta disciplina estructural y desarrollo en escena JP/KR."
+        }
+      },
+      "players": [
+        { "id": "absol", "n": "Absol", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "syouta", "n": "SyouTa", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "eko", "n": "eKo", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "yatsuka", "n": "yatsuka", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "ken-zeta", "n": "KEN", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
+      ]
+    },
+    "FULL SENSE": {
+      "phase": "3C",
+      "reg": "PACIFIC",
+      "color": "#F97316",
+      "logo": "fullsense.png",
+      "code": "FS",
+      "logoCls": "",
+      "coach": {
+        "n": "Crws",
+        "macro": 84,
+        "micro": 83,
+        "adapt": 83,
+        "dev": 84,
+        "disc": 86,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Referente veterano de Talon/Tailandia en transición a Head Coach; liderazgo de vestuario y conocimiento profundo de SEA."
+        }
+      },
+      "players": [
+        { "id": "killua", "n": "Killua", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "jitboys", "n": "JitBoyS", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "ara", "n": "ara", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "leviathan-fs", "n": "Leviathan", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "kr1stal", "n": "Kr1stal", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
+        { "id": "seph1roth", "n": "seph1roth", "r": "Suplente/IGL", "sub": 1, "isIgl": true, "tier": "t2_rising" }
+      ]
+    },
+    "Crazy Raccoon": {
+      "phase": "3C",
+      "reg": "PACIFIC",
+      "color": "#E11D48",
+      "logo": "crazyraccoon.png",
+      "code": "CR",
+      "logoCls": "",
+      "coach": {
+        "n": "Vorz",
+        "macro": 83,
+        "micro": 83,
+        "adapt": 82,
+        "dev": 84,
+        "disc": 85,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Estratega japonés experimentado en la escena tier-1/tier-2 de Japón; orden táctico y consistencia en mapas estructurados."
+        }
+      },
+      "players": [
+        { "id": "meiy", "n": "Meiy", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
+        { "id": "akame", "n": "Akame", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "aace", "n": "Aace", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "sugarz3ro", "n": "SugarZ3ro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1_elite" },
+        { "id": "clz", "n": "CLZ", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+      ]
+    },
+    "JD Gaming": {
+      "phase": "3D",
+      "reg": "CHINA",
+      "color": "#DC2626",
+      "logo": "jdg.png",
+      "code": "JDG",
+      "logoCls": "",
+      "coach": {
+        "n": "bail",
+        "macro": 84,
+        "micro": 83,
+        "adapt": 83,
+        "dev": 83,
+        "disc": 86,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Veterano coreano de FPS tácticos con paso por FPX/JDG CN; disciplina alta y estructura macro sólida."
+        }
+      },
+      "players": [
+        { "id": "yuicaw", "n": "Yuicaw", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "jkuro", "n": "jkuro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "berlin", "n": "BerLIN", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
+        { "id": "glacier", "n": "glacier", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "zhe", "n": "zhe", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "crownfisher", "n": "crownfisher", "r": "Suplente/Flex", "sub": 1, "isIgl": false, "tier": "t2_rising" }
+      ]
+    },
+    "All Gamers": {
+      "phase": "3D",
+      "reg": "CHINA",
+      "color": "#EF4444",
+      "logo": "allgamers.png",
+      "code": "AG",
+      "logoCls": "",
+      "coach": {
+        "n": "Fayde",
+        "macro": 85,
+        "micro": 85,
+        "adapt": 85,
+        "dev": 84,
+        "disc": 84,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Campeón de Ascension Pacific y coach internacional de alto ritmo (Bleed/Wolves/AG); fuerte adaptación e integración de fichajes."
+        }
+      },
+      "players": [
+        { "id": "jinggg", "n": "Jinggg", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
+        { "id": "spring", "n": "Spring", "r": "Duelista/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "f4ngeer", "n": "f4ngeer", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
+        { "id": "shr1mp", "n": "Shr1mp", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "k1ra", "n": "K1ra", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" }
+      ]
+    }
+  },
+  "existingClubUpdates": [
+    {
+      "phase": "3B",
+      "club": "Karmine Corp",
+      "type": "player_swap",
+      "out": "sheydos",
+      "in": { "id": "chaza", "n": "Chaza", "r": "Suplente/Flex", "sub": 1, "isIgl": false, "tier": "t2_rising" },
+      "date": "2026-12-15",
+      "source": "vct.today EMEA"
+    },
+    {
+      "phase": "3B",
+      "club": "FUT Esports",
+      "type": "coach_change",
+      "out": "GAIS",
+      "in": {
+        "n": "Mavera",
+        "macro": 83,
+        "micro": 84,
+        "adapt": 83,
+        "dev": 84,
+        "disc": 84,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Nuevo Head Coach de FUT en reemplazo de GAIS; continuista de la escuela mecánica turca con buena coordinación junto a Bambino."
+        }
+      },
+      "date": "2026-12-15",
+      "source": "vct.today EMEA"
+    },
+    {
+      "phase": "3B",
+      "club": "Team Vitality",
+      "type": "coach_rename",
+      "out": "Scutt (Head Coach)",
+      "in": {
+        "n": "Scutt",
+        "macro": 82,
+        "micro": 83,
+        "adapt": 81,
+        "dev": 81,
+        "disc": 83,
+        "rubric": {
+          "reviewedAt": "2026-12-15",
+          "rationale": "Normalización del nombre oficial de Head Coach (Scutt) manteniendo el perfil equilibrado de Vitality."
+        }
+      },
+      "date": "2026-12-15",
+      "source": "vct.today EMEA"
+    },
+    {
+      "phase": "3D",
+      "club": "EDward Gaming",
+      "type": "roster_sync",
+      "changes": [
+        { "action": "add", "player": { "id": "yosemite", "n": "yosemite", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" } },
+        { "action": "set_sub", "player": "zjc", "r": "Suplente/Centinela", "sub": 1 }
+      ],
+      "targetRoster": ["stew", "Jieni7", "Rossy", "iamgrq", "yosemite", "zjc"],
+      "date": "2026-12-15",
+      "source": "vct.today CHINA"
+    },
+    {
+      "phase": "3D",
+      "club": "TYLOO",
+      "type": "roster_sync",
+      "changes": [
+        { "action": "remove", "player": "hfmi0dzjc9z7" },
+        { "action": "add", "player": { "id": "sharks", "n": "Sharks", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" } },
+        { "action": "add", "player": { "id": "sunflower", "n": "sunfloweR", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" } },
+        { "action": "set_sub", "player": "xihe", "r": "Suplente/Controlador", "sub": 1 }
+      ],
+      "targetRoster": ["splash", "slowly", "SiuFatBB", "sunfloweR", "Sharks", "xihe"],
+      "date": "2026-12-15",
+      "source": "vct.today CHINA"
+    },
+    {
+      "phase": "3D",
+      "club": "Weibo Gaming",
+      "type": "roster_sync",
+      "notes": "Confirmación explícita de babybay, Erv y nueva incorporación de Lysoar junto a Yoyo, Satoshi, heybay y Razziss.",
+      "changes": [
+        { "action": "verify_present", "player": "babybay" },
+        { "action": "verify_present", "player": "Erv" },
+        { "action": "add", "player": { "id": "lysoar", "n": "Lysoar", "r": "Controlador/Centinela", "sub": 0, "isIgl": false, "tier": "t1" } },
+        { "action": "set_sub", "player": "Satoshi", "r": "Suplente/Controlador", "sub": 1 },
+        { "action": "set_sub", "player": "Razziss", "r": "Suplente/Flex", "sub": 1 }
+      ],
+      "targetRoster": ["babybay", "Yoyo", "heybay", "Lysoar", "Erv", "Satoshi", "Razziss"],
+      "date": "2026-12-15",
+      "source": "vct.today CHINA"
+    },
+    {
+      "phase": "3D",
+      "club": "Xi Lai Gaming",
+      "type": "roster_and_coach_sync",
+      "notes": "Confirmación explícita de ZmjjKK, d4v41 y Zeus junto a happywei y WsLeo; salida de hvoya y promoción interina de steady.",
+      "changes": [
+        { "action": "verify_present", "player": "ZmjjKK" },
+        { "action": "verify_present", "player": "d4v41" },
+        { "action": "verify_present", "player": "Zeus" },
+        { "action": "verify_present", "player": "happywei" },
+        { "action": "verify_present", "player": "WsLeo" }
+      ],
+      "coachChange": {
+        "out": "hvoya",
+        "in": {
+          "n": "steady",
+          "macro": 80,
+          "micro": 82,
+          "adapt": 81,
+          "dev": 81,
+          "disc": 81,
+          "rubric": {
+            "reviewedAt": "2026-12-15",
+            "rationale": "Asistente confirmado que asume el mando interino de XLG tras la salida de hvoya."
+          }
+        }
+      },
+      "targetRoster": ["ZmjjKK", "Zeus", "d4v41", "happywei", "WsLeo"],
+      "date": "2026-12-15",
+      "source": "vct.today CHINA"
+    },
+    {
+      "phase": "3D",
+      "club": "Trace Esports",
+      "type": "roster_sync",
+      "notes": "Verificación de 5 titulares + Abo (6.º) con HC AfteR.",
+      "changes": [
+        { "action": "verify_present", "player": "Kai" },
+        { "action": "verify_present", "player": "nobody" },
+        { "action": "verify_present", "player": "CHICHOO" },
+        { "action": "verify_present", "player": "Nicc" },
+        { "action": "verify_present", "player": "FengF" },
+        { "action": "verify_present", "player": "Abo" }
+      ],
+      "targetRoster": ["Kai", "nobody", "Nicc", "CHICHOO", "FengF", "Abo"],
+      "date": "2026-12-15",
+      "source": "vct.today CHINA"
+    }
+  ],
+  "freeAgentsChanges": {
+    "removeSignedToClubs": [
+      { "n": "nAts", "destination": "Team Liquid", "phase": "3B" },
+      { "n": "Jinggg", "destination": "All Gamers", "phase": "3D" }
+    ],
+    "addReleasedFromClubs": [
+      { "id": "sheydos", "n": "sheydos", "from": "Karmine Corp", "r": "Flex/Centinela", "phase": "4" },
+      { "id": "hfmi0dzjc9z7", "n": "hfmi0dzjc9z7", "from": "TYLOO", "r": "Centinela", "phase": "4" },
+      { "id": "crazyguy", "n": "crazyguy", "from": "GAM Esports (pendiente)", "r": "Iniciador/IGL", "phase": "4" },
+      { "id": "rarga", "n": "Rarga", "from": "Xi Lai Gaming", "r": "Duelista", "phase": "4" },
+      { "id": "jonahp", "n": "JonahP", "from": "Sentinels/G2", "r": "Flex/Iniciador", "phase": "4" }
+    ],
+    "addReleasedCoaches": [
+      { "n": "GAIS", "from": "FUT Esports", "phase": "4" },
+      { "n": "hvoya", "from": "Xi Lai Gaming", "phase": "4" }
+    ]
+  }
+}
