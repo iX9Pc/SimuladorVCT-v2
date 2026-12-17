@@ -86,9 +86,9 @@
       },
       "players": [
         { "id": "kamo", "n": "kamo", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "gsr", "n": "GSR", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "kachoww", "n": "Kachoww", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "kicks", "n": "Kicks", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "gsr", "n": "GSR", "r": "Iniciador/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kachoww", "n": "Kachoww", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kicks", "n": "Kicks", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "nats", "n": "nAts", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
       ]
     },
@@ -114,9 +114,9 @@
       "players": [
         { "id": "comeback", "n": "ComeBack", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "lar0k", "n": "Lar0k", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "loita", "n": "Loita", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "loita", "n": "Loita", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "oroni", "n": "oroni", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "rose", "n": "Rosé", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+        { "id": "rose", "n": "Rosé", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
       ]
     },
     "Rex Regum Qeon": {

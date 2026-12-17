@@ -117,7 +117,7 @@ function main() {
   const coachUpdates: string[] = [];
   for (const upd of manifest.existingClubUpdates || []) {
     if (upd.phase !== phase) continue;
-    if (upd.type === "coach_change" && upd.in) {
+    if ((upd.type === "coach_change" || upd.type === "coach_rename") && upd.in) {
       coachesFile[upd.club] = upd.in;
       coachUpdates.push(`${upd.club} -> ${upd.in.n}`);
     } else if (upd.type === "coach_rename" && upd.to && coachesFile[upd.club]) {

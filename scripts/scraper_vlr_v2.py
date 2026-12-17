@@ -240,16 +240,16 @@ TARGETS: List[Dict[str, Any]] = [
     _p("yetujey", "yetujey", "FUT Esports", "EMEA", "Centinela", False, "t1", 0, ["fut"]),
     # Team Liquid (NUEVO)
     _p("kamo", "kamo", "Team Liquid", "EMEA", "Duelista", False, "t1", 0, ["liquid", "koi"]),
-    _p("gsr", "GSR", "Team Liquid", "EMEA", "Flex", False, "t2_rising", 0, ["liquid", "serbia", "emea"]),
-    _p("kachoww", "Kachoww", "Team Liquid", "EMEA", "Iniciador", False, "t2_rising", 0, ["liquid", "turkey", "emea"]),
-    _p("kicks", "Kicks", "Team Liquid", "EMEA", "Controlador/Flex", False, "t1", 0, ["liquid", "vitality"]),
+    _p("gsr", "GSR", "Team Liquid", "EMEA", "Iniciador/Flex", False, "t2_rising", 0, ["liquid", "serbia", "emea"]),
+    _p("kachoww", "Kachoww", "Team Liquid", "EMEA", "Flex/Duelista", False, "t2_rising", 0, ["liquid", "turkey", "emea"]),
+    _p("kicks", "Kicks", "Team Liquid", "EMEA", "Controlador", False, "t1", 0, ["liquid", "vitality"]),
     _p("nats", "nAts", "Team Liquid", "EMEA", "Centinela/IGL", True, "t1_elite", 0, ["liquid", "m3c", "gambit"]),
     # BBL Esports (NUEVO)
     _p("comeback", "ComeBack", "BBL Esports", "EMEA", "Duelista", False, "t2_rising", 0, ["bbl", "gentle", "pcific", "turkey"]),
     _p("lar0k", "Lar0k", "BBL Esports", "EMEA", "Flex", False, "t1", 0, ["bbl", "turkey"]),
-    _p("loita", "Loita", "BBL Esports", "EMEA", "Iniciador", False, "t1", 0, ["bbl", "turkey"]),
+    _p("loita", "Loita", "BBL Esports", "EMEA", "Controlador", False, "t1", 0, ["bbl", "turkey"]),
     _p("oroni", "oroni", "BBL Esports", "EMEA", "Centinela", False, "t2_rising", 0, ["bbl", "turkey"]),
-    _p("rose", "Rosé", "BBL Esports", "EMEA", "Controlador/IGL", True, "t1", 0, ["bbl", "pcific", "turkey"]),
+    _p("rose", "Rosé", "BBL Esports", "EMEA", "Iniciador/IGL", True, "t1", 0, ["bbl", "pcific", "turkey"]),
 
     # ------------------------ PACIFIC (7 clubes) -------------------------
     # Paper Rex

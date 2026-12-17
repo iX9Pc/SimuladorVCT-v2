@@ -56,12 +56,16 @@
   "disc": 70
  },
  "FUT Esports": {
-  "n": "GAIS",
-  "macro": 84,
-  "micro": 86,
-  "adapt": 85,
-  "dev": 83,
-  "disc": 85
+  "n": "Mavera",
+  "macro": 83,
+  "micro": 84,
+  "adapt": 83,
+  "dev": 84,
+  "disc": 84,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Nuevo Head Coach de FUT en reemplazo de GAIS; continuista de la escuela mecánica turca con buena coordinación junto a Bambino."
+  }
  },
  "Gentle Mates": {
   "n": "kaplan",
@@ -80,12 +84,16 @@
   "disc": 82
  },
  "Team Vitality": {
-  "n": "Scutt (Head Coach)",
-  "macro": 81,
-  "micro": 82,
-  "adapt": 80,
-  "dev": 80,
-  "disc": 83
+  "n": "Scutt",
+  "macro": 82,
+  "micro": 83,
+  "adapt": 81,
+  "dev": 81,
+  "disc": 83,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Normalización del nombre oficial de Head Coach (Scutt) manteniendo el perfil equilibrado de Vitality."
+  }
  },
  "Team Heretics": {
   "n": "neilzinho",
@@ -189,6 +197,30 @@
   "rubric": {
    "reviewedAt": "2026-12-15",
    "rationale": "Head Coach LATAM con fuerte perfil de desarrollo de talento joven y orden táctico en proyectos de reconstrucción."
+  }
+ },
+ "Team Liquid": {
+  "n": "LohaN",
+  "macro": 86,
+  "micro": 84,
+  "adapt": 85,
+  "dev": 85,
+  "disc": 86,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Trayectoria consolidada en EMEA y playoffs VCT con Liquid; equilibrio alto en preparación de mapa y estructura."
+  }
+ },
+ "BBL Esports": {
+  "n": "KEY",
+  "macro": 82,
+  "micro": 83,
+  "adapt": 82,
+  "dev": 84,
+  "disc": 83,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Dirección técnica turca centrada en potencia mecánica y promoción de jóvenes de Challengers Turquía."
   }
  }
 }

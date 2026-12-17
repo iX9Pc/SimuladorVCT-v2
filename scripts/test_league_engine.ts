@@ -582,7 +582,23 @@ function testCurrent21ClubBackwardCompat(): void {
     assert.equal(amerSc.stage1.matches.length, 20, "Real AMERICAS Stage 1 must have 20 matches");
     assert.equal(amerSc.stage1.byesByWeek, undefined, "Real 8-club AMERICAS must have 0 BYEs");
   }
-  for (const team of ["Sentinels", "MIBR", "KRÜ Esports", "Fnatic", "Paper Rex", "EDward Gaming"]) {
+  const emeaCount = Object.values(clubs).filter((c) => c.reg === "EMEA").length;
+  if (emeaCount === 8) {
+    const emeaSc = buildFullYearSchedule(clubs, "Team Liquid", 2027);
+    assert.equal(emeaSc.stage1.leagueTeams.length, 8, "Real EMEA must have 8 clubs");
+    assert.equal(emeaSc.stage1.matches.length, 20, "Real EMEA Stage 1 must have 20 matches");
+    assert.equal(emeaSc.stage1.byesByWeek, undefined, "Real 8-club EMEA must have 0 BYEs");
+  }
+  for (const team of [
+    "Sentinels",
+    "MIBR",
+    "KRÜ Esports",
+    "Fnatic",
+    "Team Liquid",
+    "BBL Esports",
+    "Paper Rex",
+    "EDward Gaming"
+  ]) {
     if (clubs[team]) {
       simulateFullSeason(clubs, team, false);
     }
