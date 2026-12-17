@@ -163,21 +163,24 @@ export interface FreeAgentSeed {
 }
 
 export const FREE_AGENTS_SEED: readonly FreeAgentSeed[] = [
-  { n: "Derke", r: "Duelista", aim: 93, fd: 92, clutch: 85, entry: 94, util: 75, igl: 63, conf: 88, cons: 84, pot: 93, age: 23, agents: ["Jett", "Raze", "Yoru", "Waylay"] },
-  { n: "Less", r: "Centinela", aim: 92, fd: 82, clutch: 93, entry: 77, util: 88, igl: 70, conf: 88, cons: 91, pot: 94, age: 21, agents: ["Viper", "Cypher", "Killjoy", "Veto"] },
+  { n: "Derke", r: "Duelista", aim: 94, fd: 93, clutch: 88, entry: 95, util: 80, igl: 69, conf: 89, cons: 85, pot: 93, age: 23, agents: ["Jett", "Raze", "Yoru", "Chamber", "Neon"] },
+  { n: "Less", r: "Centinela", aim: 94, fd: 84, clutch: 94, entry: 84, util: 89, igl: 69, conf: 90, cons: 85, pot: 92, age: 21, agents: ["Viper", "Killjoy", "Cypher", "Chamber", "Veto"] },
   { n: "Leo", r: "Iniciador", aim: 91, fd: 77, clutch: 94, entry: 73, util: 96, igl: 74, conf: 90, cons: 93, pot: 94, age: 22, agents: ["Sova", "Fade", "Tejo", "Skye"] },
-  { n: "Demon1", r: "Duelista/Controlador", aim: 93, fd: 88, clutch: 86, entry: 86, util: 78, igl: 62, conf: 79, cons: 79, pot: 93, age: 24, agents: ["Jett", "Brimstone", "Astra", "Chamber"] },
-  { n: "Meteor", r: "Centinela/Duelista", aim: 92, fd: 88, clutch: 89, entry: 87, util: 78, igl: 65, conf: 86, cons: 85, pot: 92, age: 26, agents: ["Cypher", "Killjoy", "Jett", "Neon"] },
-  { n: "cauanzin", r: "Iniciador", aim: 88, fd: 79, clutch: 87, entry: 78, util: 91, igl: 70, conf: 84, cons: 86, pot: 92, age: 21, agents: ["Sova", "Fade", "Skye", "Tejo"] },
-  { n: "Munchkin", r: "Flex/IGL", aim: 85, fd: 78, clutch: 86, entry: 78, util: 91, igl: 91, conf: 88, cons: 88, pot: 87, age: 28, agents: ["Viper", "KAY/O", "Omen", "Harbor"] },
-  { n: "saadhak", r: "Flex/IGL", aim: 81, fd: 77, clutch: 84, entry: 78, util: 92, igl: 94, conf: 90, cons: 84, pot: 84, age: 29, agents: ["KAY/O", "Breach", "Viper", "Veto"] },
-  { n: "s0m", r: "Controlador", aim: 88, fd: 79, clutch: 88, entry: 78, util: 91, igl: 72, conf: 85, cons: 87, pot: 90, age: 24, agents: ["Omen", "Harbor", "Miks", "Viper"] },
-  { n: "trexx", r: "Iniciador", aim: 89, fd: 81, clutch: 86, entry: 81, util: 91, igl: 69, conf: 83, cons: 86, pot: 91, age: 22, agents: ["Sova", "Fade", "Tejo", "Breach"] },
-  { n: "MiniBoo", r: "Duelista", aim: 89, fd: 90, clutch: 81, entry: 93, util: 74, igl: 61, conf: 80, cons: 79, pot: 93, age: 21, agents: ["Neon", "Yoru", "Raze", "Jett"] },
-  { n: "verno", r: "Iniciador", aim: 89, fd: 78, clutch: 86, entry: 76, util: 90, igl: 70, conf: 74, cons: 84, pot: 94, age: 20, agents: ["Sova", "Fade", "Tejo", "Gekko"] },
-  { n: "sheydos", r: "Flex/Centinela", aim: 90, fd: 83, clutch: 90, entry: 82, util: 86, igl: 67, conf: 85, cons: 89, pot: 91, age: 25, agents: ["Fade", "Sova", "Cypher", "Killjoy", "Sage"] },
-  { n: "Rarga", r: "Duelista", aim: 88, fd: 86, clutch: 81, entry: 89, util: 70, igl: 59, conf: 80, cons: 79, pot: 87, age: 24, agents: ["Neon", "Jett", "Yoru", "Raze", "Chamber"] },
-  { n: "hfmi0dzjc9z7", r: "Centinela", aim: 86, fd: 82, clutch: 92, entry: 80, util: 85, igl: 66, conf: 79, cons: 87, pot: 89, age: 23, agents: ["Cypher", "Killjoy", "Veto", "Vyse", "Chamber"] }
+  { n: "Demon1", r: "Duelista/Controlador", aim: 95, fd: 92, clutch: 88, entry: 93, util: 72, igl: 59, conf: 90, cons: 88, pot: 92, age: 24, agents: ["Jett", "Chamber", "Brimstone", "Astra", "Neon"] },
+  { n: "Meteor", r: "Centinela/Duelista", aim: 91, fd: 93, clutch: 85, entry: 92, util: 73, igl: 61, conf: 87, cons: 81, pot: 90, age: 26, agents: ["Chamber", "Killjoy", "Cypher", "Jett", "Yoru"] },
+  { n: "cauanzin", r: "Iniciador", aim: 87, fd: 84, clutch: 88, entry: 81, util: 93, igl: 70, conf: 81, cons: 83, pot: 90, age: 21, agents: ["Fade", "Sova", "Skye", "Breach", "Tejo"] },
+  { n: "Munchkin", r: "Flex/IGL", aim: 82, fd: 80, clutch: 84, entry: 82, util: 89, igl: 91, conf: 89, cons: 74, pot: 86, age: 28, agents: ["Viper", "KAY/O", "Omen", "Killjoy", "Sage"] },
+  { n: "saadhak", r: "Flex/IGL", aim: 89, fd: 83, clutch: 88, entry: 81, util: 91, igl: 94, conf: 91, cons: 76, pot: 89, age: 29, agents: ["KAY/O", "Sova", "Fade", "Cypher", "Viper"] },
+  { n: "s0m", r: "Controlador", aim: 94, fd: 87, clutch: 95, entry: 86, util: 90, igl: 66, conf: 91, cons: 86, pot: 94, age: 24, agents: ["Omen", "Astra", "Harbor", "Miks", "Viper"] },
+  { n: "trexx", r: "Iniciador", aim: 92, fd: 82, clutch: 92, entry: 81, util: 96, igl: 74, conf: 85, cons: 91, pot: 93, age: 22, agents: ["Fade", "Sova", "KAY/O", "Tejo", "Raze"] },
+  { n: "MiniBoo", r: "Duelista", aim: 92, fd: 92, clutch: 85, entry: 95, util: 73, igl: 63, conf: 82, cons: 77, pot: 92, age: 21, agents: ["Neon", "Raze", "Yoru", "Jett"] },
+  { n: "Verno", r: "Iniciador", aim: 91, fd: 82, clutch: 91, entry: 79, util: 91, igl: 68, conf: 84, cons: 92, pot: 91, age: 20, agents: ["Sova", "Fade", "Skye", "Tejo", "Chamber"] },
+  { n: "sheydos", r: "Flex/Centinela", aim: 93, fd: 86, clutch: 93, entry: 83, util: 88, igl: 69, conf: 85, cons: 92, pot: 93, age: 25, agents: ["Sage", "Skye", "Killjoy", "Cypher", "Fade"] },
+  { n: "Rarga", r: "Duelista", aim: 88, fd: 86, clutch: 81, entry: 89, util: 70, igl: 60, conf: 80, cons: 79, pot: 87, age: 24, agents: ["Neon", "Jett", "Yoru", "Raze", "Chamber"] },
+  { n: "hfmi0dzjc9z7", r: "Centinela", aim: 85, fd: 81, clutch: 92, entry: 80, util: 86, igl: 67, conf: 79, cons: 87, pot: 88, age: 23, agents: ["Cypher", "Killjoy", "Veto", "Vyse", "Chamber"] },
+  { n: "crazyguy", r: "Iniciador/IGL", aim: 87, fd: 79, clutch: 86, entry: 82, util: 92, igl: 87, conf: 82, cons: 87, pot: 89, age: 29, agents: ["Sova", "Omen", "Fade", "Breach", "Sage"] },
+  { n: "JonahP", r: "Flex/Iniciador", aim: 84, fd: 79, clutch: 87, entry: 80, util: 93, igl: 71, conf: 79, cons: 89, pot: 88, age: 26, agents: ["Skye", "Sova", "KAY/O", "Breach", "Viper"] },
+  { n: "Reduxx", r: "Duelista/Flex", aim: 89, fd: 90, clutch: 79, entry: 90, util: 73, igl: 65, conf: 72, cons: 89, pot: 94, age: 19, agents: ["Jett", "Raze", "Neon", "Omen", "Reyna"] }
 ];
 
 export const FREE_COACHES_SEED: readonly ManagerCoach[] = [

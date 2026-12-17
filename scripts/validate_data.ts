@@ -14,7 +14,11 @@ import {
   TEAM_META,
   toPlayerSlug
 } from "../src/data/officialData.ts";
-import { FALLBACK_ACADEMIES, FREE_AGENTS_SEED } from "../src/features/manager/constants.ts";
+import {
+  FALLBACK_ACADEMIES,
+  FREE_AGENTS_SEED,
+  FREE_COACHES_SEED
+} from "../src/features/manager/constants.ts";
 
 const VALID_REGIONS: Region[] = ["AMERICAS", "EMEA", "PACIFIC", "CHINA"];
 const LOGOS_DIR = path.resolve(process.cwd(), "public/logos");
@@ -78,6 +82,9 @@ for (const team of teamNames) {
     checkRange(`[${team} · Coach ${coach.n}] adapt`, coach.adapt, 65, 96);
     checkRange(`[${team} · Coach ${coach.n}] dev`, coach.dev, 65, 96);
     checkRange(`[${team} · Coach ${coach.n}] disc`, coach.disc, 65, 96);
+    if (!coach.rubric?.reviewedAt || !coach.rubric?.rationale) {
+      errors.push(`[${team} · Coach ${coach.n}] Falta rúbrica auditable (rubric.reviewedAt/rationale)`);
+    }
   }
 
   // Academies
@@ -155,6 +162,24 @@ for (const fa of FREE_AGENTS_SEED) {
     if (!AGENTS[ag]) {
       errors.push(`[FREE_AGENTS_SEED · ${fa.n}] Agente desconocido: "${ag}"`);
     }
+  }
+}
+
+// 2b. Check Free Coaches duplicates against active club coaches
+const activeCoachNames = new Map<string, string>();
+for (const team of teamNames) {
+  const c = OFFICIAL_COACHES[team];
+  if (c) activeCoachNames.set(c.n.trim().toLowerCase(), team);
+}
+const seenFc = new Set<string>();
+for (const fc of FREE_COACHES_SEED) {
+  const norm = fc.n.trim().toLowerCase();
+  if (seenFc.has(norm)) {
+    errors.push(`[FREE_COACHES_SEED] Duplicado interno: ${fc.n}`);
+  }
+  seenFc.add(norm);
+  if (activeCoachNames.has(norm)) {
+    errors.push(`[FREE_COACHES_SEED] Coach "${fc.n}" ya dirige un club activo (${activeCoachNames.get(norm)})`);
   }
 }
 

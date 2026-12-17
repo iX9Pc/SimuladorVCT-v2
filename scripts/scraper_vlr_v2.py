@@ -356,7 +356,7 @@ TARGETS: List[Dict[str, Any]] = [
     # --------------------- AGENTES LIBRES REALES (18) --------------------
     _p("derke", "Derke", "FREE_AGENT", "FREE_AGENT", "Duelista", False, "t1_elite", 0, ["vitality", "fnatic"]),
     _p("less", "Less", "FREE_AGENT", "FREE_AGENT", "Centinela", False, "t1_elite", 0, ["vitality", "loud"]),
-    _p("leo", "Leo", "FREE_AGENT", "FREE_AGENT", "Iniciador", False, "t1_elite", 0, ["fnatic"]),
+    _p("leo", "Leo", "FREE_AGENT", "FREE_AGENT", "Iniciador", False, "t1_elite", 0, ["fnatic"], "1380"),
     _p("demon1", "Demon1", "FREE_AGENT", "FREE_AGENT", "Duelista/Controlador", False, "t1_elite", 0, ["leviatan", "nrg", "eg"]),
     _p("meteor", "Meteor", "FREE_AGENT", "FREE_AGENT", "Centinela/Duelista", False, "t1_elite", 0, ["t1", "gen.g"]),
     _p("cauanzin", "cauanzin", "FREE_AGENT", "FREE_AGENT", "Iniciador", False, "t1", 0, ["loud"]),

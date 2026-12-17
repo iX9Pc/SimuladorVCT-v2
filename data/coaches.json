@@ -5,7 +5,11 @@
   "micro": 80,
   "adapt": 82,
   "dev": 80,
-  "disc": 90
+  "disc": 90,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Disciplina táctica y preparación metódica heredada de su ciclo en RRQ/Pacific; sólida estructura macro en torno a johnqt."
+  }
  },
  "NRG": {
   "n": "bonkar",
@@ -13,7 +17,11 @@
   "micro": 86,
   "adapt": 88,
   "dev": 85,
-  "disc": 90
+  "disc": 90,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Arquitecto táctico de élite en Americas (Oxygen/NRG); libro de jugadas profundo, gran adaptación y disciplina colectiva."
+  }
  },
  "G2 Esports": {
   "n": "JoshRT",
@@ -21,7 +29,11 @@
   "micro": 88,
   "adapt": 89,
   "dev": 86,
-  "disc": 91
+  "disc": 91,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Consistencia top mundial con el núcleo The Guard/G2; excelencia en fundamentos, disciplina de tradeo y ejecución macro."
+  }
  },
  "100 Thieves": {
   "n": "Nbs",
@@ -29,7 +41,11 @@
   "micro": 85,
   "adapt": 86,
   "dev": 86,
-  "disc": 87
+  "disc": 87,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Campeón de Champions con Acend y gestor equilibrado; orden estructural, calma en playoffs y buen manejo de vestuario."
+  }
  },
  "Leviatán": {
   "n": "Onur",
@@ -37,7 +53,11 @@
   "micro": 90,
   "adapt": 80,
   "dev": 92,
-  "disc": 94
+  "disc": 94,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Referente histórico de LATAM en rigor disciplinario, formación de talento joven y pulido de micro-ejecuciones."
+  }
  },
  "LOUD": {
   "n": "Romanilly",
@@ -45,7 +65,11 @@
   "micro": 83,
   "adapt": 80,
   "dev": 85,
-  "disc": 84
+  "disc": 84,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Perfil formativo con fuerte enfoque en desarrollo juvenil y reconstrucción competitiva del proyecto brasileño."
+  }
  },
  "Fnatic": {
   "n": "ANGE1",
@@ -53,7 +77,11 @@
   "micro": 78,
   "adapt": 90,
   "dev": 76,
-  "disc": 70
+  "disc": 70,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Mente creativa campeona de Masters con FPX/NAVI; altísima innovación macro y anti-strat con estilo agresivo y menos rígido."
+  }
  },
  "FUT Esports": {
   "n": "Mavera",
@@ -73,7 +101,11 @@
   "micro": 84,
   "adapt": 86,
   "dev": 80,
-  "disc": 84
+  "disc": 84,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Campeón de Masters Madrid con Sentinels; lectura aguda de meta, timeouts efectivos y estructura limpia junto a Boaster."
+  }
  },
  "Karmine Corp": {
   "n": "ZE1SH",
@@ -81,7 +113,11 @@
   "micro": 78,
   "adapt": 76,
   "dev": 78,
-  "disc": 82
+  "disc": 82,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Liderazgo cercano y cohesión grupal consolidada en el ecosistema francés de Karmine Corp."
+  }
  },
  "Team Vitality": {
   "n": "Scutt",
@@ -101,7 +137,11 @@
   "micro": 85,
   "adapt": 88,
   "dev": 90,
-  "disc": 87
+  "disc": 87,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Arquitecto de la escuela Heretics (finalista de Masters/Champions); sobresale en desarrollo juvenil, macro y adaptación Bo5."
+  }
  },
  "T1": {
   "n": "Sacy",
@@ -109,7 +149,11 @@
   "micro": 82,
   "adapt": 85,
   "dev": 82,
-  "disc": 86
+  "disc": 86,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Campeón de Champions y Masters en su etapa como jugador; gran liderazgo de escenario, mentalidad ganadora y lectura de mid-round."
+  }
  },
  "Paper Rex": {
   "n": "alecks",
@@ -117,7 +161,11 @@
   "micro": 92,
   "adapt": 87,
   "dev": 88,
-  "disc": 78
+  "disc": 78,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Creador de la identidad W-Gaming de Paper Rex; micro-sinergias de élite, desarrollo de estrellas y alta adaptación creativa."
+  }
  },
  "Gen.G": {
   "n": "solo",
@@ -125,7 +173,11 @@
   "micro": 88,
   "adapt": 90,
   "dev": 87,
-  "disc": 91
+  "disc": 91,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Campeón de Masters Shanghai con Gen.G; máxima disciplina coreana, protocolos macro impecables y lectura táctica de primer nivel."
+  }
  },
  "Xi Lai Gaming": {
   "n": "steady",
@@ -145,7 +197,11 @@
   "micro": 84,
   "adapt": 86,
   "dev": 84,
-  "disc": 86
+  "disc": 86,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Amplia experiencia internacional (T1/FPX/EDG); solidez en preparación de mapas, gestión de plantillas mixtas y orden táctico."
+  }
  },
  "Bilibili Gaming": {
   "n": "itopata",
@@ -153,7 +209,11 @@
   "micro": 81,
   "adapt": 82,
   "dev": 82,
-  "disc": 83
+  "disc": 83,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Técnico con experiencia internacional en EMEA/China; estructura limpia y enfoque balanceado en fundamentos."
+  }
  },
  "Weibo Gaming": {
   "n": "Milan",
@@ -161,7 +221,11 @@
   "micro": 82,
   "adapt": 81,
   "dev": 81,
-  "disc": 83
+  "disc": 83,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Experiencia táctica europea aplicada al proyecto internacional de Weibo Gaming en VCT China."
+  }
  },
  "TYLOO": {
   "n": "pipsoN",
@@ -169,7 +233,11 @@
   "micro": 82,
   "adapt": 83,
   "dev": 82,
-  "disc": 84
+  "disc": 84,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Veterano de EMEA (G2/Giants) que aporta disciplina de rondas, protocolos de utilidad y orden al roster joven de TYLOO."
+  }
  },
  "Trace Esports": {
   "n": "AfteR",
@@ -177,7 +245,11 @@
   "micro": 83,
   "adapt": 84,
   "dev": 85,
-  "disc": 85
+  "disc": 85,
+  "rubric": {
+   "reviewedAt": "2026-12-16",
+   "rationale": "Campeón de Champions 2024 con EDG; liderazgo sereno, excelente desarrollo de talento chino y alta consistencia en series."
+  }
  },
  "MIBR": {
   "n": "Happy",

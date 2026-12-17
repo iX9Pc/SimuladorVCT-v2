@@ -10,7 +10,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "validate:data": "tsx scripts/validate_data.ts",
-    "test:engine": "tsx scripts/test_league_engine.ts"
+    "test:engine": "tsx scripts/test_league_engine.ts",
+    "test:montecarlo": "tsx scripts/montecarlo_balance.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
