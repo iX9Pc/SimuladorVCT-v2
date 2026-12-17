@@ -120,6 +120,9 @@ function main() {
     if ((upd.type === "coach_change" || upd.type === "coach_rename") && upd.in) {
       coachesFile[upd.club] = upd.in;
       coachUpdates.push(`${upd.club} -> ${upd.in.n}`);
+    } else if (upd.type === "roster_and_coach_sync" && upd.coachChange?.in) {
+      coachesFile[upd.club] = upd.coachChange.in;
+      coachUpdates.push(`${upd.club} -> ${upd.coachChange.in.n}`);
     } else if (upd.type === "coach_rename" && upd.to && coachesFile[upd.club]) {
       coachesFile[upd.club].n = upd.to;
       coachUpdates.push(`${upd.club} -> ${upd.to}`);

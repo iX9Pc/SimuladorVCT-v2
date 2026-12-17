@@ -248,12 +248,12 @@
         }
       },
       "players": [
-        { "id": "yuicaw", "n": "Yuicaw", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "jkuro", "n": "jkuro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "glacier", "n": "glacier", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "zhe", "n": "zhe", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "berlin", "n": "BerLIN", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
-        { "id": "glacier", "n": "glacier", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "zhe", "n": "zhe", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "crownfisher", "n": "crownfisher", "r": "Suplente/Flex", "sub": 1, "isIgl": false, "tier": "t2_rising" }
+        { "id": "jkuro", "n": "jkuro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "yuicaw", "n": "Yuicaw", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "crownfisher", "n": "crownfisher", "r": "Suplente/Controlador", "sub": 1, "isIgl": false, "tier": "t2_rising" }
       ]
     },
     "All Gamers": {
@@ -277,10 +277,10 @@
       },
       "players": [
         { "id": "jinggg", "n": "Jinggg", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
-        { "id": "spring", "n": "Spring", "r": "Duelista/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "f4ngeer", "n": "f4ngeer", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
+        { "id": "f4ngeer", "n": "f4ngeer", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
         { "id": "shr1mp", "n": "Shr1mp", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "k1ra", "n": "K1ra", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" }
+        { "id": "k1ra", "n": "K1ra", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "spring", "n": "Spring", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t1" }
       ]
     }
   },

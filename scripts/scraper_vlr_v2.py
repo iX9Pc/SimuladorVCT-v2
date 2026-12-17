@@ -301,9 +301,9 @@ TARGETS: List[Dict[str, Any]] = [
     # Xi Lai Gaming
     _p("zmjjkk", "ZmjjKK", "Xi Lai Gaming", "CHINA", "Duelista", False, "t1_elite", 0, ["xlg", "edg", "edward"]),
     _p("zeus-xlg", "Zeus", "Xi Lai Gaming", "CHINA", "Duelista/Flex", False, "t2_rising", 0, ["xlg", "xi lai", "china"]),
-    _p("d4v41", "d4v41", "Xi Lai Gaming", "CHINA", "Iniciador/Flex", False, "t1_elite", 0, ["xlg", "paper rex", "prx"]),
-    _p("happywei", "happywei", "Xi Lai Gaming", "CHINA", "Controlador/Flex", False, "t1", 0, ["xlg", "xi lai"]),
-    _p("wsleo", "WsLeo", "Xi Lai Gaming", "CHINA", "Centinela/IGL", True, "t1", 0, ["xlg", "xi lai"]),
+    _p("d4v41", "d4v41", "Xi Lai Gaming", "CHINA", "Flex/Centinela", False, "t1_elite", 0, ["xlg", "paper rex", "prx"]),
+    _p("happywei", "happywei", "Xi Lai Gaming", "CHINA", "Centinela/Controlador", False, "t1", 0, ["xlg", "xi lai"]),
+    _p("wsleo", "WsLeo", "Xi Lai Gaming", "CHINA", "Iniciador/IGL", True, "t1", 0, ["xlg", "xi lai"]),
     # EDward Gaming
     _p("stew", "stew", "EDward Gaming", "CHINA", "Duelista", False, "t1", 0, ["edg", "jdg", "jd gaming"]),
     _p("jieni7", "Jieni7", "EDward Gaming", "CHINA", "Duelista/Flex", False, "t2_rising", 0, ["edg", "edward"]),
@@ -313,10 +313,10 @@ TARGETS: List[Dict[str, Any]] = [
     _p("zjc", "zjc", "EDward Gaming", "CHINA", "Suplente/Centinela", False, "t2_rising", 1, ["edg", "edward", "china"]),
     # Bilibili Gaming
     _p("whzy", "whzy", "Bilibili Gaming", "CHINA", "Duelista", False, "t1_elite", 0, ["bilibili", "blg"]),
-    _p("alvinboy", "alvinboy", "Bilibili Gaming", "CHINA", "Flex", False, "t2_rising", 0, ["bilibili", "blg", "nova"]),
-    _p("nephh", "nephh", "Bilibili Gaming", "CHINA", "Iniciador/IGL", True, "t1", 0, ["bilibili", "blg", "bleed"]),
+    _p("alvinboy", "alvinboy", "Bilibili Gaming", "CHINA", "Centinela/Flex", False, "t2_rising", 0, ["bilibili", "blg", "nova"]),
+    _p("nephh", "nephh", "Bilibili Gaming", "CHINA", "Flex/IGL", True, "t1", 0, ["bilibili", "blg", "bleed"]),
     _p("smoggy", "Smoggy", "Bilibili Gaming", "CHINA", "Controlador/Flex", False, "t1_elite", 0, ["bilibili", "edg"]),
-    _p("knight", "Knight", "Bilibili Gaming", "CHINA", "Centinela", False, "t1", 0, ["bilibili", "blg"]),
+    _p("knight", "Knight", "Bilibili Gaming", "CHINA", "Iniciador", False, "t1", 0, ["bilibili", "blg"]),
     # Weibo Gaming
     _p("babybay", "babybay", "Weibo Gaming", "CHINA", "Duelista", False, "t1", 0, ["weibo", "g2", "faze"]),
     _p("yoyo", "Yoyo", "Weibo Gaming", "CHINA", "Flex/Duelista", False, "t2_rising", 0, ["weibo", "china", "taiwan"]),
@@ -340,18 +340,18 @@ TARGETS: List[Dict[str, Any]] = [
     _p("fengf", "FengF", "Trace Esports", "CHINA", "Flex", False, "t1", 0, ["trace"]),
     _p("abo", "Abo", "Trace Esports", "CHINA", "Suplente/Flex", False, "t1", 1, ["trace", "fpx"]),
     # JD Gaming (NUEVO)
-    _p("yuicaw", "Yuicaw", "JD Gaming", "CHINA", "Duelista", False, "t1", 0, ["jdg", "wolves", "taiwan"]),
-    _p("jkuro", "jkuro", "JD Gaming", "CHINA", "Controlador", False, "t1", 0, ["jdg", "jd gaming"]),
+    _p("glacier", "glacier", "JD Gaming", "CHINA", "Duelista", False, "t2_rising", 0, ["jdg", "china"]),
+    _p("zhe", "zhe", "JD Gaming", "CHINA", "Flex/Duelista", False, "t2_rising", 0, ["jdg", "china"]),
     _p("berlin", "BerLIN", "JD Gaming", "CHINA", "Iniciador/IGL", True, "t1", 0, ["jdg", "fpx"]),
-    _p("glacier", "glacier", "JD Gaming", "CHINA", "Centinela", False, "t2_rising", 0, ["jdg", "china"]),
-    _p("zhe", "zhe", "JD Gaming", "CHINA", "Flex", False, "t2_rising", 0, ["jdg", "china"]),
-    _p("crownfisher", "crownfisher", "JD Gaming", "CHINA", "Suplente/Flex", False, "t2_rising", 1, ["jdg", "china"]),
+    _p("jkuro", "jkuro", "JD Gaming", "CHINA", "Controlador", False, "t1", 0, ["jdg", "jd gaming"]),
+    _p("yuicaw", "Yuicaw", "JD Gaming", "CHINA", "Centinela/Flex", False, "t1", 0, ["jdg", "wolves", "taiwan"]),
+    _p("crownfisher", "crownfisher", "JD Gaming", "CHINA", "Suplente/Controlador", False, "t2_rising", 1, ["jdg", "china"]),
     # All Gamers (NUEVO)
     _p("jinggg", "Jinggg", "All Gamers", "CHINA", "Duelista", False, "t1_elite", 0, ["all gamers", "paper rex", "prx"]),
-    _p("spring", "Spring", "All Gamers", "CHINA", "Duelista/Flex", False, "t1", 0, ["all gamers", "wolves", "taiwan"]),
-    _p("f4ngeer", "f4ngeer", "All Gamers", "CHINA", "Controlador/IGL", True, "t1", 0, ["all gamers", "ag", "russia"]),
+    _p("f4ngeer", "f4ngeer", "All Gamers", "CHINA", "Flex/IGL", True, "t1", 0, ["all gamers", "ag", "russia"]),
     _p("shr1mp", "Shr1mp", "All Gamers", "CHINA", "Iniciador", False, "t1", 0, ["all gamers", "ag"]),
-    _p("k1ra", "K1ra", "All Gamers", "CHINA", "Centinela", False, "t2_rising", 0, ["all gamers", "ag"]),
+    _p("k1ra", "K1ra", "All Gamers", "CHINA", "Controlador", False, "t2_rising", 0, ["all gamers", "ag"]),
+    _p("spring", "Spring", "All Gamers", "CHINA", "Centinela/Flex", False, "t1", 0, ["all gamers", "wolves", "taiwan"]),
 
     # --------------------- AGENTES LIBRES REALES (18) --------------------
     _p("derke", "Derke", "FREE_AGENT", "FREE_AGENT", "Duelista", False, "t1_elite", 0, ["vitality", "fnatic"]),

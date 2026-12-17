@@ -31,10 +31,12 @@
     "100 Thieves":    { "rank": 22, "quality": 4.8,  "hasOwnAcademy": true },
     "EDward Gaming":  { "rank": 23, "quality": 4.4,  "hasOwnAcademy": true },
     "TYLOO":          { "rank": 24, "quality": 4.0,  "hasOwnAcademy": true },
-    "Bilibili Gaming":{ "rank": 25, "quality": 3.6,  "hasOwnAcademy": true },
-    "Weibo Gaming":   { "rank": 26, "quality": 3.2,  "hasOwnAcademy": true },
-    "Xi Lai Gaming":  { "rank": 27, "quality": 2.8,  "hasOwnAcademy": true },
-    "Trace Esports":  { "rank": 28, "quality": 2.4,  "hasOwnAcademy": true },
+    "JD Gaming":      { "rank": 25, "quality": 3.8,  "hasOwnAcademy": true },
+    "Bilibili Gaming":{ "rank": 26, "quality": 3.6,  "hasOwnAcademy": true },
+    "All Gamers":     { "rank": 27, "quality": 3.4,  "hasOwnAcademy": true },
+    "Weibo Gaming":   { "rank": 28, "quality": 3.2,  "hasOwnAcademy": true },
+    "Xi Lai Gaming":  { "rank": 29, "quality": 2.8,  "hasOwnAcademy": true },
+    "Trace Esports":  { "rank": 30, "quality": 2.4,  "hasOwnAcademy": true },
     "NRG":            { "rank": null, "quality": null, "hasOwnAcademy": false }
   }
 }

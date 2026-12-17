@@ -169,14 +169,15 @@ export const FREE_AGENTS_SEED: readonly FreeAgentSeed[] = [
   { n: "Demon1", r: "Duelista/Controlador", aim: 93, fd: 88, clutch: 86, entry: 86, util: 78, igl: 62, conf: 79, cons: 79, pot: 93, age: 24, agents: ["Jett", "Brimstone", "Astra", "Chamber"] },
   { n: "Meteor", r: "Centinela/Duelista", aim: 92, fd: 88, clutch: 89, entry: 87, util: 78, igl: 65, conf: 86, cons: 85, pot: 92, age: 26, agents: ["Cypher", "Killjoy", "Jett", "Neon"] },
   { n: "cauanzin", r: "Iniciador", aim: 88, fd: 79, clutch: 87, entry: 78, util: 91, igl: 70, conf: 84, cons: 86, pot: 92, age: 21, agents: ["Sova", "Fade", "Skye", "Tejo"] },
-  { n: "Jinggg", r: "Duelista", aim: 90, fd: 89, clutch: 82, entry: 95, util: 78, igl: 62, conf: 86, cons: 81, pot: 91, age: 23, agents: ["Raze", "Phoenix", "Sage", "Neon"] },
   { n: "Munchkin", r: "Flex/IGL", aim: 85, fd: 78, clutch: 86, entry: 78, util: 91, igl: 91, conf: 88, cons: 88, pot: 87, age: 28, agents: ["Viper", "KAY/O", "Omen", "Harbor"] },
   { n: "saadhak", r: "Flex/IGL", aim: 81, fd: 77, clutch: 84, entry: 78, util: 92, igl: 94, conf: 90, cons: 84, pot: 84, age: 29, agents: ["KAY/O", "Breach", "Viper", "Veto"] },
   { n: "s0m", r: "Controlador", aim: 88, fd: 79, clutch: 88, entry: 78, util: 91, igl: 72, conf: 85, cons: 87, pot: 90, age: 24, agents: ["Omen", "Harbor", "Miks", "Viper"] },
   { n: "trexx", r: "Iniciador", aim: 89, fd: 81, clutch: 86, entry: 81, util: 91, igl: 69, conf: 83, cons: 86, pot: 91, age: 22, agents: ["Sova", "Fade", "Tejo", "Breach"] },
   { n: "MiniBoo", r: "Duelista", aim: 89, fd: 90, clutch: 81, entry: 93, util: 74, igl: 61, conf: 80, cons: 79, pot: 93, age: 21, agents: ["Neon", "Yoru", "Raze", "Jett"] },
   { n: "verno", r: "Iniciador", aim: 89, fd: 78, clutch: 86, entry: 76, util: 90, igl: 70, conf: 74, cons: 84, pot: 94, age: 20, agents: ["Sova", "Fade", "Tejo", "Gekko"] },
-  { n: "sheydos", r: "Flex/Centinela", aim: 90, fd: 83, clutch: 90, entry: 82, util: 86, igl: 67, conf: 85, cons: 89, pot: 91, age: 25, agents: ["Fade", "Sova", "Cypher", "Killjoy", "Sage"] }
+  { n: "sheydos", r: "Flex/Centinela", aim: 90, fd: 83, clutch: 90, entry: 82, util: 86, igl: 67, conf: 85, cons: 89, pot: 91, age: 25, agents: ["Fade", "Sova", "Cypher", "Killjoy", "Sage"] },
+  { n: "Rarga", r: "Duelista", aim: 88, fd: 86, clutch: 81, entry: 89, util: 70, igl: 59, conf: 80, cons: 79, pot: 87, age: 24, agents: ["Neon", "Jett", "Yoru", "Raze", "Chamber"] },
+  { n: "hfmi0dzjc9z7", r: "Centinela", aim: 86, fd: 82, clutch: 92, entry: 80, util: 85, igl: 66, conf: 79, cons: 87, pot: 89, age: 23, agents: ["Cypher", "Killjoy", "Veto", "Vyse", "Chamber"] }
 ];
 
 export const FREE_COACHES_SEED: readonly ManagerCoach[] = [
@@ -187,6 +188,7 @@ export const FREE_COACHES_SEED: readonly ManagerCoach[] = [
   { n: "Termi", macro: 89, micro: 84, adapt: 86, dev: 85, disc: 92, pot: 91, exp: 7, tier: "established", fee: 70000 },
   { n: "bzkA", macro: 85, micro: 83, adapt: 84, dev: 88, disc: 86, pot: 90, exp: 5, tier: "established", fee: 50000 },
   { n: "GAIS", macro: 84, micro: 86, adapt: 85, dev: 83, disc: 85, pot: 88, exp: 5, tier: "established", fee: 48000 },
+  { n: "hvoya", macro: 85, micro: 84, adapt: 85, dev: 85, disc: 86, pot: 90, exp: 4, tier: "established", fee: 46000 },
   { n: "FrosT", macro: 82, micro: 85, adapt: 84, dev: 84, disc: 79, pot: 87, exp: 6, tier: "established", fee: 45000 },
   { n: "Valkyrie", macro: 76, micro: 75, adapt: 77, dev: 80, disc: 76, pot: 94, exp: 1, tier: "prospect", fee: 22000 },
   { n: "Kaelen", macro: 78, micro: 77, adapt: 75, dev: 78, disc: 74, pot: 93, exp: 2, tier: "prospect", fee: 25000 },
@@ -359,10 +361,12 @@ export const FALLBACK_ACADEMIES: AcademiesJson = {
     "100 Thieves": { rank: 22, quality: 4.8, hasOwnAcademy: true },
     "EDward Gaming": { rank: 23, quality: 4.4, hasOwnAcademy: true },
     TYLOO: { rank: 24, quality: 4.0, hasOwnAcademy: true },
-    "Bilibili Gaming": { rank: 25, quality: 3.6, hasOwnAcademy: true },
-    "Weibo Gaming": { rank: 26, quality: 3.2, hasOwnAcademy: true },
-    "Xi Lai Gaming": { rank: 27, quality: 2.8, hasOwnAcademy: true },
-    "Trace Esports": { rank: 28, quality: 2.4, hasOwnAcademy: true },
+    "JD Gaming": { rank: 25, quality: 3.8, hasOwnAcademy: true },
+    "Bilibili Gaming": { rank: 26, quality: 3.6, hasOwnAcademy: true },
+    "All Gamers": { rank: 27, quality: 3.4, hasOwnAcademy: true },
+    "Weibo Gaming": { rank: 28, quality: 3.2, hasOwnAcademy: true },
+    "Xi Lai Gaming": { rank: 29, quality: 2.8, hasOwnAcademy: true },
+    "Trace Esports": { rank: 30, quality: 2.4, hasOwnAcademy: true },
     NRG: { rank: null, quality: null, hasOwnAcademy: false }
   }
 };

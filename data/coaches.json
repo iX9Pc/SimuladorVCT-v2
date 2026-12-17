@@ -128,12 +128,16 @@
   "disc": 91
  },
  "Xi Lai Gaming": {
-  "n": "hvoya",
+  "n": "steady",
   "macro": 80,
-  "micro": 84,
-  "adapt": 82,
-  "dev": 80,
-  "disc": 82
+  "micro": 82,
+  "adapt": 81,
+  "dev": 81,
+  "disc": 81,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Asistente confirmado que asume el mando interino de XLG tras la salida de hvoya."
+  }
  },
  "EDward Gaming": {
   "n": "Autumn",
@@ -269,6 +273,30 @@
   "rubric": {
    "reviewedAt": "2026-12-15",
    "rationale": "Estratega japonés experimentado en la escena tier-1/tier-2 de Japón; orden táctico y consistencia en mapas estructurados."
+  }
+ },
+ "JD Gaming": {
+  "n": "bail",
+  "macro": 84,
+  "micro": 83,
+  "adapt": 83,
+  "dev": 83,
+  "disc": 86,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Veterano coreano de FPS tácticos con paso por FPX/JDG CN; disciplina alta y estructura macro sólida."
+  }
+ },
+ "All Gamers": {
+  "n": "Fayde",
+  "macro": 85,
+  "micro": 85,
+  "adapt": 85,
+  "dev": 84,
+  "disc": 84,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Campeón de Ascension Pacific y coach internacional de alto ritmo (Bleed/Wolves/AG); fuerte adaptación e integración de fichajes."
   }
  }
 }

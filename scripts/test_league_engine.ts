@@ -609,6 +609,14 @@ function testCurrent21ClubBackwardCompat(): void {
       assert.ok(info && info.stageNum === 1 && info.weekMatchesCount === 3);
     }
   }
+  const chinaCount = Object.values(clubs).filter((c) => c.reg === "CHINA").length;
+  if (chinaCount === 8) {
+    const cnSc = buildFullYearSchedule(clubs, "All Gamers", 2027);
+    assert.equal(cnSc.stage1.leagueTeams.length, 8, "Real CHINA must have 8 clubs");
+    assert.equal(cnSc.stage1.matches.length, 20, "Real CHINA Stage 1 must have 20 matches");
+    assert.equal(cnSc.stage1.byesByWeek, undefined, "Real 8-club CHINA must have 0 BYEs");
+  }
+  const full31Ready = amerCount === 8 && emeaCount === 8 && pacCount === 7 && chinaCount === 8;
   for (const team of [
     "Sentinels",
     "MIBR",
@@ -621,13 +629,20 @@ function testCurrent21ClubBackwardCompat(): void {
     "ZETA DIVISION",
     "FULL SENSE",
     "Crazy Raccoon",
-    "EDward Gaming"
+    "EDward Gaming",
+    "JD Gaming",
+    "All Gamers",
+    "Xi Lai Gaming"
   ]) {
     if (clubs[team]) {
-      simulateFullSeason(clubs, team, false);
+      simulateFullSeason(clubs, team, full31Ready);
     }
   }
-  console.log(`  [PASS] Real data/teams.json compatibility (${Object.keys(clubs).length} clubs active)`);
+  console.log(
+    `  [PASS] Real data/teams.json compatibility (${Object.keys(clubs).length} clubs active${
+      full31Ready ? ", strict 31-club quotas & 0 civil wars verified" : ""
+    })`
+  );
 }
 
 console.log("=== VCT 2027 Phase 2 League Engine Verification ===");
