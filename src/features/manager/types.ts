@@ -223,6 +223,8 @@ export interface StageSchedule {
   mastersSeeded: boolean;
   regChamp: string | null;
   mastersChamp: string | null;
+  /** Optional map of week -> club name having a BYE in odd-team leagues (e.g. 7-club Pacific) */
+  byesByWeek?: Record<number, string>;
 }
 
 export type ClubDivision = "challengers" | "vct_ascension" | "vct_partner";

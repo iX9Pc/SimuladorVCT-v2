@@ -48,6 +48,7 @@ import {
   getKnownAgentsForPlayer,
   getMatchesForWeek,
   getPlayerRoleDistance,
+  getUserByeInfoForWeek,
   getWeekPhaseName,
   isTravelWeek
 } from "./managerHelpers.ts";
@@ -148,6 +149,9 @@ export function HubTab() {
   const isChallengersCustom = Boolean(
     M.customClub?.isCustomClub && M.customClub.division === "challengers" && M.schedule.challengers
   );
+  const byeInfo = !isChallengersCustom
+    ? getUserByeInfoForWeek(M.schedule, M.userTeam, M.week)
+    : null;
   const chal = M.schedule.challengers;
   const chalSplitNow = chal ? (M.week >= 15 ? chal.split2 : chal.split1) : null;
   const chalStandingsNow = chalSplitNow ? computeChallengersStandings(chalSplitNow, M.clubs) : [];
@@ -627,6 +631,28 @@ export function HubTab() {
                   onClick={() => advanceWeek(false)}
                 >
                   Simular Semana
+                </button>
+              </div>
+            </div>
+          ) : byeInfo ? (
+            <div className="mgr-panel" style={{ borderColor: "var(--vct-cyan)" }}>
+              <div className="t-group-head" style={{ flexWrap: "wrap", gap: "6px" }}>
+                <b className="mono" style={{ color: "var(--vct-cyan)" }}>
+                  JORNADA DE DESCANSO (BYE) · {byeInfo.leagueName.toUpperCase()} · J{byeInfo.roundNum}/5
+                </b>
+                <span className="t-fmt-tag mono">DESCANSO ACTIVO · -12 FAT</span>
+              </div>
+              <p style={{ margin: "6px 0 10px", fontSize: "12.5px", color: "var(--mut)" }}>
+                En esta jornada de liga impar tu club tiene fecha libre mientras se juegan los otros{" "}
+                {byeInfo.weekMatchesCount} partidos regionales. El plantel recupera -12% de fatiga
+                extra y +2 Moral mientras aplica tu plan semanal.
+              </p>
+              <div className="btn-group">
+                <button type="button" className="p mono" onClick={() => advanceWeek(false)}>
+                  Avanzar Semana BYE ({M.week} → {M.week + 1})
+                </button>
+                <button type="button" className="mono" onClick={skipToNextMatch}>
+                  Saltar al Próximo Partido
                 </button>
               </div>
             </div>

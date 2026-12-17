@@ -749,12 +749,16 @@ export function CalendarTab() {
 
   const renderStageTable = (stageObj: StageSchedule, title: string) => {
     const st = computeStageStandings(stageObj, M.clubs);
+    const isOddLeague = stageObj.leagueTeams.length % 2 === 1;
+    const byeClubThisWeek = stageObj.byesByWeek?.[M.week] || null;
     return (
       <div className="t-group-card">
-        <div className="t-group-head">
+        <div className="t-group-head" style={{ flexWrap: "wrap", gap: "6px" }}>
           <b className="mono">{title}</b>
           <span className="mono" style={{ color: "var(--mut)" }}>
-            TOP 4 PLAYOFFS
+            {isOddLeague
+              ? `${stageObj.leagueTeams.length} CLUBES · W% → H2H → DIF · TOP 4 PO`
+              : "TOP 4 PLAYOFFS"}
           </span>
         </div>
         <div className="sc">
@@ -765,6 +769,7 @@ export function CalendarTab() {
                 <th style={{ textAlign: "left" }}>Club</th>
                 <th>PJ</th>
                 <th>G-P</th>
+                <th>W%</th>
                 <th>MAP</th>
                 <th>PTS</th>
               </tr>
@@ -782,6 +787,20 @@ export function CalendarTab() {
                     <span className="t-team-cell">
                       <TeamLogo teamName={r.team} className="mini-team-logo" />
                       <b>{r.team}</b>
+                      {byeClubThisWeek === r.team && (
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: "9px",
+                            padding: "1px 4px",
+                            borderRadius: "4px",
+                            border: "1px solid var(--vct-cyan)",
+                            color: "var(--vct-cyan)"
+                          }}
+                        >
+                          BYE
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className="mono">{r.pj}</td>
@@ -789,6 +808,9 @@ export function CalendarTab() {
                     <b>
                       {r.g}-{r.p}
                     </b>
+                  </td>
+                  <td className="mono" style={{ color: "var(--mut)" }}>
+                    {r.pj > 0 ? `${Math.round(r.winPct * 100)}%` : "—"}
                   </td>
                   <td className="mono" style={{ color: "var(--mut)" }}>
                     {r.mw}-{r.ml}
@@ -1025,7 +1047,7 @@ export function CalendarTab() {
         )}
         <div className="t-group-card">
           <div className="t-group-head">
-            <b className="mono">TABLA GLOBAL PUNTOS VCT (TOP 16 A CHAMPIONS)</b>
+            <b className="mono">TABLA GLOBAL PUNTOS VCT (4 CUPOS/REGIÓN A CHAMPIONS)</b>
           </div>
           <div className="sc" style={{ maxHeight: "260px", overflowY: "auto" }}>
             <table>

@@ -124,9 +124,12 @@ import {
   getKnownAgentsForPlayer,
   getMarketCfg,
   getMatchesForWeek,
+  getUserByeInfoForWeek,
   isRookiePlayer,
   isTravelWeek,
   migrateCareerState,
+  selectBalancedChampionsSeedings,
+  selectBalancedMastersSeedings,
   syncLearnedPoolsFromCareer,
   validateStartingLineup
 } from "../features/manager/managerHelpers.ts";
@@ -1597,11 +1600,16 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
     const ghCfg = isUser
       ? getGamingHouseFatigueConfig(club)
       : { gainMult: 1, passiveRecovery: 0, injuryMult: 1 };
+    const byeClubWeek = Boolean(getUserByeInfoForWeek(M.schedule, clubName, M.week));
 
     club.players.forEach((p) => {
       if (p.injuredWeeks > 0) {
         p.injuredWeeks--;
-        p.fatigue = clamp(p.fatigue - (travel ? 30 : 24) - ghCfg.passiveRecovery, 0, 100);
+        p.fatigue = clamp(
+          p.fatigue - (travel ? 30 : byeClubWeek ? 28 : 24) - ghCfg.passiveRecovery,
+          0,
+          100
+        );
         if (p.injuredWeeks === 0) {
           const prevInj = p.injuryType;
           p.injuryType = "";
@@ -1620,8 +1628,9 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
           : mode.fatigueDelta;
       fDelta -= ghCfg.passiveRecovery;
       if (travel) fDelta -= 15;
+      else if (byeClubWeek) fDelta -= 12;
       p.fatigue = clamp(p.fatigue + fDelta, 0, 100);
-      p.morale = clamp(p.morale + mode.moraleDelta + (travel ? 2 : 0), 15, 100);
+      p.morale = clamp(p.morale + mode.moraleDelta + (travel ? 2 : byeClubWeek ? 2 : 0), 15, 100);
 
       let focusKeys: DeltaStatKey[] = mode.focus;
       if (mode.roleAdaptive) {
@@ -1794,33 +1803,24 @@ function processStageTransitions(
     const isVctEligible = (t: string) =>
       !M.clubs[t]?.isChallengersClub && !(isUserChallengers && t === M.userTeam);
 
-    const pool = [stageObj.regChamp, runnerUp];
-    const others = Object.keys(M.clubs)
-      .filter((t) => isVctEligible(t) && !pool.includes(t) && !stageObj.leagueTeams.includes(t))
-      .sort(
-        (a, b) =>
-          calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) +
-          Math.random() * 2 -
-          (calcRosterOvr(M.clubs[a].players, M.clubs[a].coach) + Math.random() * 2)
-      );
-    others.forEach((t) => {
-      if (pool.length < 8) pool.push(t);
-    });
-    Object.keys(M.clubs)
-      .filter((t) => isVctEligible(t) && !pool.includes(t))
-      .forEach((t) => {
-        if (pool.length < 8) pool.push(t);
-      });
+    const userReg = M.clubs[stageObj.regChamp]?.reg || M.clubs[M.userTeam].reg;
+    const { qfPairs } = selectBalancedMastersSeedings(
+      M.clubs,
+      M.schedule.vctPoints,
+      userReg,
+      stageObj.regChamp,
+      runnerUp,
+      isVctEligible,
+      2.0
+    );
 
     const ms = stageObj.masters;
-    ms[0].teamA = pool[0];
-    ms[0].teamB = pool[7];
-    ms[1].teamA = pool[3];
-    ms[1].teamB = pool[4];
-    ms[2].teamA = pool[1];
-    ms[2].teamB = pool[6];
-    ms[3].teamA = pool[2];
-    ms[3].teamB = pool[5];
+    qfPairs.forEach(([teamA, teamB], idx) => {
+      if (ms[idx]) {
+        ms[idx].teamA = teamA;
+        ms[idx].teamB = teamB;
+      }
+    });
     stageObj.mastersSeeded = true;
   }
 
@@ -1891,35 +1891,21 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
   const isUserChallengers = Boolean(
     M.customClub?.isCustomClub && M.customClub.division === "challengers"
   );
-  const ranked = Object.keys(M.clubs)
-    .filter((c) => !M.clubs[c].isChallengersClub && !(isUserChallengers && c === M.userTeam))
-    .sort((a, b) => {
-      const ptsDiff = (sc.vctPoints[b] || 0) - (sc.vctPoints[a] || 0);
-      if (ptsDiff !== 0) return ptsDiff;
-      return (
-        calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) -
-        calcRosterOvr(M.clubs[a].players, M.clubs[a].coach)
-      );
-    });
+  const isVctEligible = (c: string) =>
+    !M.clubs[c]?.isChallengersClub && !(isUserChallengers && c === M.userTeam);
 
-  const top16 = [...guaranteed];
-  ranked.forEach((c) => {
-    if (top16.length < 16 && !top16.includes(c)) top16.push(c);
-  });
+  const { qualifiers: top16, r16Pairs } = selectBalancedChampionsSeedings(
+    M.clubs,
+    sc.vctPoints,
+    guaranteed,
+    isVctEligible
+  );
 
-  const pairIdx: Array<[number, number]> = [
-    [0, 15],
-    [7, 8],
-    [3, 12],
-    [4, 11],
-    [1, 14],
-    [6, 9],
-    [2, 13],
-    [5, 10]
-  ];
-  pairIdx.forEach(([a, b], i) => {
-    sc.champions[i].teamA = top16[a];
-    sc.champions[i].teamB = top16[b];
+  r16Pairs.forEach(([teamA, teamB], i) => {
+    if (sc.champions[i]) {
+      sc.champions[i].teamA = teamA;
+      sc.champions[i].teamB = teamB;
+    }
   });
   sc.championsSeeded = true;
 
@@ -1932,7 +1918,7 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
       M,
       "CHAMPIONS",
       `CLASIFICADOS A CHAMPIONS ${chVenue.city.toUpperCase()} ${M.season}`,
-      `${M.userTeam} entra al Top 16 mundial rumbo al ${chVenue.arena} (${chVenue.city}, ${chVenue.country}). Tienes 2 semanas de viaje y preparación antes de Octavos (Semana 29).`
+      `${M.userTeam} entra al cuadro de 16 (4 cupos/región) rumbo al ${chVenue.arena} (${chVenue.city}, ${chVenue.country}). Tienes 2 semanas de viaje y preparación antes de Octavos (Semana 29).`
     );
   } else {
     adjustBoard(M, -14, "Sin clasificación a Champions");
@@ -1940,7 +1926,7 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
       M,
       "CHAMPIONS",
       `Fuera de VALORANT Champions ${chVenue.city} ${M.season}`,
-      `${M.userTeam} no alcanzó los Puntos VCT para el Top 16 global en ${chVenue.city}.`
+      `${M.userTeam} no alcanzó los 4 cupos regionales ni título directo para Champions ${chVenue.city}.`
     );
   }
 }
@@ -2602,7 +2588,15 @@ function switchManagerToClub(
     M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
   } else {
     if (M.week <= 14) {
-      M.schedule.stage2 = buildRegionalLeagueForStage(M.clubs, M.userTeam, M.season, 2, 15);
+      M.schedule.stage2 = buildRegionalLeagueForStage(
+        M.clubs,
+        M.userTeam,
+        M.season,
+        2,
+        15,
+        false,
+        M.schedule.stage1
+      );
     }
     M.schedule.objective = buildSeasonObjective(newOvr);
   }
@@ -3757,7 +3751,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           M.customClub?.isCustomClub && M.customClub.division === "challengers"
         );
         if (!isUserChalMid && !M.schedule.stage2.leagueTeams.includes(M.userTeam)) {
-          M.schedule.stage2 = buildRegionalLeagueForStage(M.clubs, M.userTeam, M.season, 2, 15);
+          M.schedule.stage2 = buildRegionalLeagueForStage(
+            M.clubs,
+            M.userTeam,
+            M.season,
+            2,
+            15,
+            false,
+            M.schedule.stage1
+          );
         }
         addInbox(
           M,

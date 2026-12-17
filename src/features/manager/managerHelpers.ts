@@ -592,21 +592,73 @@ export function getWeekPhaseName(
   return "CIERRE DE TEMPORADA & GALA VCT";
 }
 
-function generateRoundRobinPairs(teams6: string[]): Array<Array<[string, string]>> {
-  const list = teams6.slice();
-  const fixed = list[0];
-  const rot = list.slice(1);
-  const weeks: Array<Array<[string, string]>> = [];
-  for (let w = 0; w < 5; w++) {
-    weeks.push([
-      [fixed, rot[0]],
-      [rot[1], rot[4]],
-      [rot[2], rot[3]]
-    ]);
+const VIRTUAL_BYE = "__BYE__";
+
+export interface BergerRound {
+  pairs: Array<[string, string]>;
+  byeTeam: string | null;
+}
+
+/**
+ * Generalized Berger circle round-robin generator supporting both even (6, 8)
+ * and odd (7) club leagues across `roundsCount` rounds (default 5).
+ * - Zero rematches within the same stage.
+ * - For odd team counts, inserts a virtual BYE slot so each club rests at most once.
+ */
+export function generateBergerSchedule(
+  teams: string[],
+  roundsCount = 5
+): BergerRound[] {
+  if (teams.length < 2) return [];
+  const slots = teams.slice();
+  if (slots.length % 2 === 1) slots.push(VIRTUAL_BYE);
+
+  const n = slots.length;
+  const maxUniqueRounds = n - 1;
+  const totalRounds = Math.min(roundsCount, maxUniqueRounds);
+  const fixed = slots[0];
+  const rot = slots.slice(1);
+  const rounds: BergerRound[] = [];
+
+  for (let r = 0; r < totalRounds; r++) {
+    const pairs: Array<[string, string]> = [];
+    let byeTeam: string | null = null;
+
+    const addPair = (a: string, b: string) => {
+      if (a === VIRTUAL_BYE) {
+        byeTeam = b;
+      } else if (b === VIRTUAL_BYE) {
+        byeTeam = a;
+      } else {
+        pairs.push([a, b]);
+      }
+    };
+
+    // Standard Berger pairings for round r
+    addPair(fixed, rot[0]);
+    for (let i = 1; i < n / 2; i++) {
+      addPair(rot[i], rot[rot.length - i]);
+    }
+
+    rounds.push({ pairs, byeTeam });
     const last = rot.pop();
     if (last !== undefined) rot.unshift(last);
   }
-  return weeks;
+
+  return rounds;
+}
+
+function shuffledCopy<T>(arr: T[]): T[] {
+  const copy = arr.slice();
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}||${b}` : `${b}||${a}`;
 }
 
 export function buildRegionalLeagueForStage(
@@ -615,7 +667,8 @@ export function buildRegionalLeagueForStage(
   season: number,
   stageNum: 1 | 2,
   startWeek: number,
-  excludeUserFromVct = false
+  excludeUserFromVct = false,
+  priorStage?: StageSchedule | null
 ): StageSchedule {
   const userClub = clubs[userTeam];
   const userReg = userClub.reg;
@@ -627,15 +680,17 @@ export function buildRegionalLeagueForStage(
         calcRosterOvr(clubs[a].players, clubs[a].coach)
     );
 
+  const regionalClubs = vctPool.filter((t) => clubs[t].reg === userReg);
   const leagueTeams: string[] = excludeUserFromVct ? [] : [userTeam];
-  vctPool
-    .filter((t) => t !== userTeam && clubs[t].reg === userReg)
+  regionalClubs
+    .filter((t) => t !== userTeam)
     .forEach((t) => {
-      if (leagueTeams.length < 6) leagueTeams.push(t);
+      if (leagueTeams.length < 8) leagueTeams.push(t);
     });
 
   let leagueName = `Stage ${stageNum} · VCT ${userReg}`;
-  if (leagueTeams.length < 6) {
+  // Solo fusionar si la región aún tiene menos de 4 clubes (compatibilidad previa a Fase 3C)
+  if (leagueTeams.length < 4) {
     leagueName = `Stage ${stageNum} · VCT Pacific-Asia`;
     vctPool
       .filter((t) => !leagueTeams.includes(t) && (clubs[t].reg === "CHINA" || clubs[t].reg === "PACIFIC"))
@@ -643,7 +698,7 @@ export function buildRegionalLeagueForStage(
         if (leagueTeams.length < 6) leagueTeams.push(t);
       });
   }
-  if (leagueTeams.length < 6) {
+  if (leagueTeams.length < 4) {
     vctPool
       .filter((t) => !leagueTeams.includes(t))
       .forEach((t) => {
@@ -651,13 +706,63 @@ export function buildRegionalLeagueForStage(
       });
   }
 
-  const rrWeeks = generateRoundRobinPairs(leagueTeams.slice().sort(() => Math.random() - 0.5));
+  // En Stage 2 priorizar cruces no jugados en Stage 1 y dar BYE a clubes que no descansaron en Stage 1
+  let chosenRounds: BergerRound[];
+  if (priorStage && priorStage.matches.length > 0) {
+    const priorPairs = new Set<string>(
+      priorStage.matches
+        .filter((m) => m.teamA && m.teamB)
+        .map((m) => pairKey(m.teamA!, m.teamB!))
+    );
+    const priorByes = new Set<string>(Object.values(priorStage.byesByWeek || {}));
+    const missingByeTeams = leagueTeams.filter((t) => !priorByes.has(t));
+
+    let bestScore = -Infinity;
+    let bestRounds = generateBergerSchedule(shuffledCopy(leagueTeams), 5);
+
+    for (let attempt = 0; attempt < 32; attempt++) {
+      const candidateOrder = shuffledCopy(leagueTeams);
+      // En ligas impares (7 clubes), si colocamos al equipo fijo de Berger entre quienes YA tuvieron BYE
+      // en Stage 1, el slot virtual BYE rota principalmente sobre quienes NO descansaron en Stage 1.
+      if (leagueTeams.length % 2 === 1 && priorByes.size > 0 && attempt < 16) {
+        const hadBye = candidateOrder.filter((t) => priorByes.has(t));
+        const noBye = candidateOrder.filter((t) => !priorByes.has(t));
+        candidateOrder.splice(0, candidateOrder.length, ...noBye, ...hadBye);
+      }
+      const rounds = generateBergerSchedule(candidateOrder, 5);
+      let freshPairCount = 0;
+      let freshByeCount = 0;
+      rounds.forEach((rd) => {
+        rd.pairs.forEach(([a, b]) => {
+          if (!priorPairs.has(pairKey(a, b))) freshPairCount++;
+        });
+        if (rd.byeTeam && missingByeTeams.includes(rd.byeTeam)) {
+          freshByeCount++;
+        }
+      });
+      // Prioridad fuerte a cruces nuevos y a equilibrar descansos entre Stage 1 y Stage 2
+      const score = freshPairCount * 4 + freshByeCount * 6;
+      if (score > bestScore) {
+        bestScore = score;
+        bestRounds = rounds;
+      }
+    }
+    chosenRounds = bestRounds;
+  } else {
+    chosenRounds = generateBergerSchedule(shuffledCopy(leagueTeams), 5);
+  }
+
   const matches: ManagerMatch[] = [];
-  rrWeeks.forEach((pairs, idx) => {
-    pairs.forEach(([a, b], mIdx) => {
+  const byesByWeek: Record<number, string> = {};
+  chosenRounds.forEach((rd, idx) => {
+    const w = startWeek + idx;
+    if (rd.byeTeam) {
+      byesByWeek[w] = rd.byeTeam;
+    }
+    rd.pairs.forEach(([a, b], mIdx) => {
       matches.push({
-        id: `S${season}-ST${stageNum}-W${startWeek + idx}-M${mIdx + 1}`,
-        week: startWeek + idx,
+        id: `S${season}-ST${stageNum}-W${w}-M${mIdx + 1}`,
+        week: w,
         stage: stageNum === 1 ? "stage1_league" : "stage2_league",
         label: `${leagueName} · J${idx + 1}`,
         teamA: a,
@@ -704,7 +809,8 @@ export function buildRegionalLeagueForStage(
     poSeeded: false,
     mastersSeeded: false,
     regChamp: null,
-    mastersChamp: null
+    mastersChamp: null,
+    byesByWeek: Object.keys(byesByWeek).length > 0 ? byesByWeek : undefined
   };
 }
 
@@ -1245,7 +1351,7 @@ export function buildFullYearSchedule(
   }
 
   const st1 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 1, 2, isChallengers);
-  const st2 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 2, 15, isChallengers);
+  const st2 = buildRegionalLeagueForStage(clubs, userTeam, seasonYear, 2, 15, isChallengers, st1);
   const champions = buildChampionsBracket(seasonYear);
 
   const myOvr = calcRosterOvr(clubs[userTeam].players, clubs[userTeam].coach);
@@ -1297,6 +1403,47 @@ export function getMatchesForWeek(sc: SeasonSchedule, w: number): ManagerMatch[]
   ];
 }
 
+export interface UserByeInfo {
+  stageNum: 1 | 2;
+  leagueName: string;
+  roundNum: number;
+  weekMatchesCount: number;
+}
+
+/**
+ * Returns BYE info if `clubName` is part of an odd-team regional VCT league
+ * (e.g., 7-team VCT Pacific) and rests during `week`.
+ */
+export function getUserByeInfoForWeek(
+  sc: SeasonSchedule,
+  clubName: string,
+  week: number
+): UserByeInfo | null {
+  const checks: Array<{ stageNum: 1 | 2; stage: StageSchedule; startWeek: number }> = [
+    { stageNum: 1, stage: sc.stage1, startWeek: 2 },
+    { stageNum: 2, stage: sc.stage2, startWeek: 15 }
+  ];
+  for (const { stageNum, stage, startWeek } of checks) {
+    if (week < startWeek || week > startWeek + 4) continue;
+    if (!stage.leagueTeams.includes(clubName)) continue;
+    const weekStageMatches = stage.matches.filter((m) => m.week === week);
+    if (weekStageMatches.length === 0) continue;
+    const isExplicitBye = stage.byesByWeek?.[week] === clubName;
+    const hasMatchThisWeek = weekStageMatches.some(
+      (m) => m.teamA === clubName || m.teamB === clubName
+    );
+    if (isExplicitBye || !hasMatchThisWeek) {
+      return {
+        stageNum,
+        leagueName: stage.leagueName,
+        roundNum: week - startWeek + 1,
+        weekMatchesCount: weekStageMatches.length
+      };
+    }
+  }
+  return null;
+}
+
 export interface StageStandingRow {
   team: string;
   pj: number;
@@ -1305,47 +1452,338 @@ export interface StageStandingRow {
   mw: number;
   ml: number;
   pts: number;
+  winPct: number;
+  mapDiff: number;
+  hasBye?: boolean;
 }
 
+/**
+ * Deterministic regional standings supporting 6, 7 (with BYEs), and 8 clubs:
+ * 1) Win% (W / PJ; unbeaten 0-0 BYE club ranks neutral 0.50 above 0-1 in Round 1)
+ * 2) Direct Head-to-Head (H2H) within tied Win% groups (2-way direct winner or mini-table)
+ * 3) Map Difference (mw - ml)
+ * 4) Relative Map Difference ((mw - ml) / PJ) for uneven games played
+ * 5) Total Wins (g)
+ * 6) Club OVR -> alphabetical team name (100% deterministic)
+ */
 export function computeStageStandings(
   stageObj: StageSchedule,
   clubs: Record<string, ManagerClub>
 ): StageStandingRow[] {
+  const byeTeams = new Set<string>(Object.values(stageObj.byesByWeek || {}));
   const tbl: Record<string, StageStandingRow> = {};
   stageObj.leagueTeams.forEach((t) => {
-    tbl[t] = { team: t, pj: 0, g: 0, p: 0, mw: 0, ml: 0, pts: 0 };
+    tbl[t] = {
+      team: t,
+      pj: 0,
+      g: 0,
+      p: 0,
+      mw: 0,
+      ml: 0,
+      pts: 0,
+      winPct: 0,
+      mapDiff: 0,
+      hasBye: byeTeams.has(t)
+    };
   });
-  stageObj.matches
-    .filter((m) => m.played && m.teamA && m.teamB)
-    .forEach((m) => {
-      const a = tbl[m.teamA!];
-      const b = tbl[m.teamB!];
-      if (!a || !b) return;
-      a.pj++;
-      b.pj++;
-      a.mw += m.scoreA;
-      a.ml += m.scoreB;
-      b.mw += m.scoreB;
-      b.ml += m.scoreA;
-      if (m.winner === m.teamA) {
-        a.g++;
-        a.pts += 3;
-        b.p++;
-      } else {
-        b.g++;
-        b.pts += 3;
-        a.p++;
-      }
+
+  const playedMatches = stageObj.matches.filter((m) => m.played && m.teamA && m.teamB);
+  playedMatches.forEach((m) => {
+    const a = tbl[m.teamA!];
+    const b = tbl[m.teamB!];
+    if (!a || !b) return;
+    a.pj++;
+    b.pj++;
+    a.mw += m.scoreA;
+    a.ml += m.scoreB;
+    b.mw += m.scoreB;
+    b.ml += m.scoreA;
+    if (m.winner === m.teamA) {
+      a.g++;
+      a.pts += 3;
+      b.p++;
+    } else {
+      b.g++;
+      b.pts += 3;
+      a.p++;
+    }
+  });
+
+  const rows = Object.values(tbl);
+  const anyPlayed = playedMatches.length > 0;
+  rows.forEach((r) => {
+    r.winPct = r.pj > 0 ? r.g / r.pj : 0;
+    r.mapDiff = r.mw - r.ml;
+  });
+
+  const effWinPct = (r: StageStandingRow): number => {
+    if (r.pj > 0) return r.g / r.pj;
+    return anyPlayed ? 0.5 : 0;
+  };
+
+  // Precompute H2H mini-tables strictly within each identical effWinPct tie group
+  const groupsByPct = new Map<string, StageStandingRow[]>();
+  rows.forEach((r) => {
+    const key = effWinPct(r).toFixed(6);
+    const list = groupsByPct.get(key) || [];
+    list.push(r);
+    groupsByPct.set(key, list);
+  });
+
+  const h2hGroupStats: Record<
+    string,
+    { played: number; wins: number; mapDiff: number; validForGroup: boolean }
+  > = {};
+
+  groupsByPct.forEach((group) => {
+    if (group.length < 2) return;
+    const memberSet = new Set(group.map((r) => r.team));
+    const local: Record<string, { played: number; wins: number; mapDiff: number }> = {};
+    group.forEach((r) => {
+      local[r.team] = { played: 0, wins: 0, mapDiff: 0 };
     });
-  return Object.values(tbl).sort((x, y) => {
-    if (y.pts !== x.pts) return y.pts - x.pts;
-    const md = y.mw - y.ml - (x.mw - x.ml);
-    if (md !== 0) return md;
-    return (
-      calcRosterOvr(clubs[y.team].players, clubs[y.team].coach) -
-      calcRosterOvr(clubs[x.team].players, clubs[x.team].coach)
-    );
+
+    playedMatches.forEach((m) => {
+      if (!m.teamA || !m.teamB) return;
+      if (!memberSet.has(m.teamA) || !memberSet.has(m.teamB)) return;
+      local[m.teamA].played++;
+      local[m.teamB].played++;
+      local[m.teamA].mapDiff += m.scoreA - m.scoreB;
+      local[m.teamB].mapDiff += m.scoreB - m.scoreA;
+      if (m.winner === m.teamA) local[m.teamA].wins++;
+      else if (m.winner === m.teamB) local[m.teamB].wins++;
+    });
+
+    // Apply mini-table H2H only when every team in the tied subset played at least 1 mutual match
+    const allHaveMutual = group.every((r) => local[r.team].played > 0);
+    group.forEach((r) => {
+      h2hGroupStats[r.team] = {
+        ...local[r.team],
+        validForGroup: allHaveMutual
+      };
+    });
   });
+
+  // Direct pairwise H2H lookup for 2-team comparisons (even inside larger partial-H2H groups)
+  const directH2H = (teamA: string, teamB: string): number => {
+    let diff = 0;
+    for (const m of playedMatches) {
+      if (m.teamA === teamA && m.teamB === teamB) {
+        diff += m.winner === teamA ? 1 : -1;
+      } else if (m.teamA === teamB && m.teamB === teamA) {
+        diff += m.winner === teamA ? 1 : -1;
+      }
+    }
+    return diff;
+  };
+
+  const getClubOvrSafe = (teamName: string): number => {
+    const c = clubs[teamName];
+    return c ? calcRosterOvr(c.players, c.coach) : 75;
+  };
+
+  return rows.sort((x, y) => {
+    // 1. Win%
+    const wpDiff = effWinPct(y) - effWinPct(x);
+    if (Math.abs(wpDiff) > 1e-9) return wpDiff;
+
+    // 2. Head-to-Head (mini-table for complete tie groups, or direct H2H for 2-team ties)
+    const hx = h2hGroupStats[x.team];
+    const hy = h2hGroupStats[y.team];
+    if (hx?.validForGroup && hy?.validForGroup) {
+      const h2hPctDiff = hy.wins / hy.played - hx.wins / hx.played;
+      if (Math.abs(h2hPctDiff) > 1e-9) return h2hPctDiff;
+      if (hy.mapDiff !== hx.mapDiff) return hy.mapDiff - hx.mapDiff;
+    } else {
+      const groupKey = effWinPct(x).toFixed(6);
+      if ((groupsByPct.get(groupKey)?.length || 0) === 2) {
+        const direct = directH2H(y.team, x.team);
+        if (direct !== 0) return direct;
+      }
+    }
+
+    // 3. Map Difference
+    if (y.mapDiff !== x.mapDiff) return y.mapDiff - x.mapDiff;
+
+    // 4. Relative Map Difference (when games played differ due to BYE)
+    const relY = y.pj > 0 ? y.mapDiff / y.pj : 0;
+    const relX = x.pj > 0 ? x.mapDiff / x.pj : 0;
+    if (Math.abs(relY - relX) > 1e-9) return relY - relX;
+
+    // 5. Total Wins
+    if (y.g !== x.g) return y.g - x.g;
+
+    // 6. Club OVR -> alphabetical (100% deterministic)
+    const ovrDiff = getClubOvrSafe(y.team) - getClubOvrSafe(x.team);
+    if (Math.abs(ovrDiff) > 1e-9) return ovrDiff;
+    return x.team.localeCompare(y.team);
+  });
+}
+
+const VCT_REGIONS: Region[] = ["AMERICAS", "EMEA", "PACIFIC", "CHINA"];
+
+/**
+ * Selects balanced Masters qualifiers: 2 per region (2 AMER + 2 EMEA + 2 PAC + 2 CHINA = 8),
+ * and produces 4 Quarterfinal pairings with zero intra-region first-round clashes.
+ */
+export function selectBalancedMastersSeedings(
+  clubs: Record<string, ManagerClub>,
+  vctPoints: Record<string, number>,
+  userReg: Region,
+  regChamp: string,
+  regRunnerUp: string,
+  isVctEligible: (teamName: string) => boolean,
+  jitterScale = 2.0
+): { qualifiers: string[]; qfPairs: Array<[string, string]> } {
+  const byRegion: Record<Region, string[]> = {
+    AMERICAS: [],
+    EMEA: [],
+    PACIFIC: [],
+    CHINA: []
+  };
+
+  byRegion[userReg] = [regChamp, regRunnerUp];
+  const used = new Set<string>([regChamp, regRunnerUp]);
+
+  const scoreClub = (t: string): number => {
+    const c = clubs[t];
+    const ovr = c ? calcRosterOvr(c.players, c.coach) : 78;
+    const pts = vctPoints[t] || 0;
+    const jitter = jitterScale > 0 ? Math.random() * jitterScale : 0;
+    return pts * 1.35 + ovr + jitter;
+  };
+
+  for (const reg of VCT_REGIONS) {
+    if (reg === userReg) continue;
+    const candidates = Object.keys(clubs)
+      .filter((t) => isVctEligible(t) && clubs[t].reg === reg && !used.has(t))
+      .map((t) => ({ t, score: scoreClub(t) }))
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.t);
+
+    for (const c of candidates) {
+      if (byRegion[reg].length < 2) {
+        byRegion[reg].push(c);
+        used.add(c);
+      }
+    }
+  }
+
+  // Fallback top-up if any region had <2 eligible clubs
+  const remaining = Object.keys(clubs)
+    .filter((t) => isVctEligible(t) && !used.has(t))
+    .map((t) => ({ t, score: scoreClub(t) }))
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.t);
+
+  for (const reg of VCT_REGIONS) {
+    while (byRegion[reg].length < 2 && remaining.length > 0) {
+      const next = remaining.shift()!;
+      byRegion[reg].push(next);
+      used.add(next);
+    }
+  }
+
+  const orderedRegions: Region[] = [
+    userReg,
+    ...VCT_REGIONS.filter((r) => r !== userReg)
+  ];
+
+  // Cross-region Quarterfinals: Reg[i]#1 vs Reg[(i+1)%4]#2 (0 intra-region QF clashes)
+  const seed1 = orderedRegions.map((r) => byRegion[r][0]);
+  const seed2 = orderedRegions.map((r) => byRegion[r][1]);
+  const qfPairs: Array<[string, string]> = [
+    [seed1[0], seed2[1]],
+    [seed1[2], seed2[3]],
+    [seed1[1], seed2[2]],
+    [seed1[3], seed2[0]]
+  ];
+
+  const qualifiers = [...seed1, ...seed2].filter(Boolean);
+  return { qualifiers, qfPairs };
+}
+
+/**
+ * Selects balanced VALORANT Champions qualifiers: 4 per region (4 AMER + 4 EMEA + 4 PAC + 4 CHINA = 16),
+ * locking guaranteed tournament champions first and filling remaining regional quotas by VCT Points -> OVR.
+ * Generates 8 cross-region R16 pairings (#1 vs other #4, #2 vs other #3) with zero R16 civil wars.
+ */
+export function selectBalancedChampionsSeedings(
+  clubs: Record<string, ManagerClub>,
+  vctPoints: Record<string, number>,
+  guaranteedChamps: string[],
+  isVctEligible: (teamName: string) => boolean
+): { qualifiers: string[]; r16Pairs: Array<[string, string]> } {
+  const byRegion: Record<Region, string[]> = {
+    AMERICAS: [],
+    EMEA: [],
+    PACIFIC: [],
+    CHINA: []
+  };
+  const used = new Set<string>();
+
+  const sortByStanding = (a: string, b: string): number => {
+    const ptsDiff = (vctPoints[b] || 0) - (vctPoints[a] || 0);
+    if (ptsDiff !== 0) return ptsDiff;
+    const ovrDiff =
+      calcRosterOvr(clubs[b].players, clubs[b].coach) -
+      calcRosterOvr(clubs[a].players, clubs[a].coach);
+    if (Math.abs(ovrDiff) > 1e-9) return ovrDiff;
+    return a.localeCompare(b);
+  };
+
+  // 1. Lock guaranteed champions into their home region quota first
+  for (const champ of guaranteedChamps) {
+    if (!clubs[champ] || !isVctEligible(champ) || used.has(champ)) continue;
+    const reg = clubs[champ].reg;
+    if (byRegion[reg].length < 4) {
+      byRegion[reg].push(champ);
+      used.add(champ);
+    }
+  }
+
+  // 2. Fill each region up to 4 qualifiers by VCT Points -> OVR
+  for (const reg of VCT_REGIONS) {
+    const regRanked = Object.keys(clubs)
+      .filter((c) => isVctEligible(c) && clubs[c].reg === reg && !used.has(c))
+      .sort(sortByStanding);
+    for (const c of regRanked) {
+      if (byRegion[reg].length < 4) {
+        byRegion[reg].push(c);
+        used.add(c);
+      }
+    }
+    // Order the 4 seeds within each region (guaranteed champs stay top if tied, otherwise VCT Points -> OVR)
+    byRegion[reg].sort(sortByStanding);
+  }
+
+  // 3. Fallback top-up if a region temporarily has <4 clubs (e.g. 21-club DB prior to Phase 3C)
+  const fallbackPool = Object.keys(clubs)
+    .filter((c) => isVctEligible(c) && !used.has(c))
+    .sort(sortByStanding);
+  for (const reg of VCT_REGIONS) {
+    while (byRegion[reg].length < 4 && fallbackPool.length > 0) {
+      const next = fallbackPool.shift()!;
+      byRegion[reg].push(next);
+      used.add(next);
+    }
+  }
+
+  // 4. Cross-region R16 bracket (no intra-region R16 matchups; seeds 1..4 balanced across halves)
+  const r = VCT_REGIONS;
+  const r16Pairs: Array<[string, string]> = [
+    [byRegion[r[0]][0], byRegion[r[1]][3]], // AMER #1 vs EMEA #4
+    [byRegion[r[2]][1], byRegion[r[3]][2]], // PAC  #2 vs CN   #3
+    [byRegion[r[1]][0], byRegion[r[2]][3]], // EMEA #1 vs PAC  #4
+    [byRegion[r[3]][1], byRegion[r[0]][2]], // CN   #2 vs AMER #3
+    [byRegion[r[2]][0], byRegion[r[3]][3]], // PAC  #1 vs CN   #4
+    [byRegion[r[0]][1], byRegion[r[1]][2]], // AMER #2 vs EMEA #3
+    [byRegion[r[3]][0], byRegion[r[0]][3]], // CN   #1 vs AMER #4
+    [byRegion[r[1]][1], byRegion[r[2]][2]]  // EMEA #2 vs PAC  #3
+  ];
+
+  const qualifiers = r16Pairs.flat().filter(Boolean);
+  return { qualifiers, r16Pairs };
 }
 
 export function validateStartingLineup(club: ManagerClub): {
