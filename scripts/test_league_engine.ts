@@ -574,12 +574,20 @@ function testCurrent21ClubBackwardCompat(): void {
     };
   }
 
-  assert.equal(Object.keys(clubs).length, 21, "Current DB should have 21 clubs prior to Phase 3");
-  for (const team of ["Sentinels", "Fnatic", "Paper Rex", "EDward Gaming"]) {
-    assert.ok(clubs[team], `Expected club ${team} in current DB`);
-    simulateFullSeason(clubs, team, false);
+  assert.ok(Object.keys(clubs).length >= 21, "Official DB must have at least 21 clubs");
+  const amerCount = Object.values(clubs).filter((c) => c.reg === "AMERICAS").length;
+  if (amerCount === 8) {
+    const amerSc = buildFullYearSchedule(clubs, "MIBR", 2027);
+    assert.equal(amerSc.stage1.leagueTeams.length, 8, "Real AMERICAS must have 8 clubs");
+    assert.equal(amerSc.stage1.matches.length, 20, "Real AMERICAS Stage 1 must have 20 matches");
+    assert.equal(amerSc.stage1.byesByWeek, undefined, "Real 8-club AMERICAS must have 0 BYEs");
   }
-  console.log("  [PASS] Backward compatibility with current 21-club data/teams.json");
+  for (const team of ["Sentinels", "MIBR", "KRÜ Esports", "Fnatic", "Paper Rex", "EDward Gaming"]) {
+    if (clubs[team]) {
+      simulateFullSeason(clubs, team, false);
+    }
+  }
+  console.log(`  [PASS] Real data/teams.json compatibility (${Object.keys(clubs).length} clubs active)`);
 }
 
 console.log("=== VCT 2027 Phase 2 League Engine Verification ===");

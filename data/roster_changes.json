@@ -32,10 +32,10 @@
       },
       "players": [
         { "id": "dgzin", "n": "dgzin", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "turkish", "n": "turkish", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "kring", "n": "Kring", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "phc", "n": "phc", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "mazino", "n": "Mazino", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
+        { "id": "turkish", "n": "turkish", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kring", "n": "Kring", "r": "Iniciador/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "phc", "n": "phc", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "mazino", "n": "Mazino", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
       ]
     },
     "KRÜ Esports": {
@@ -58,11 +58,11 @@
         }
       },
       "players": [
-        { "id": "darker", "n": "Darker", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "david-kru", "n": "David", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "raised", "n": "raised", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "raised", "n": "raised", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "darker", "n": "Darker", "r": "Flex/Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "david-kru", "n": "David", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "shyy", "n": "Shyy", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "beng", "n": "benG", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
+        { "id": "beng", "n": "benG", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
       ]
     },
     "Team Liquid": {

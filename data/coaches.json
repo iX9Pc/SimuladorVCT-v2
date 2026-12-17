@@ -166,5 +166,29 @@
   "adapt": 84,
   "dev": 85,
   "disc": 85
+ },
+ "MIBR": {
+  "n": "Happy",
+  "macro": 85,
+  "micro": 83,
+  "adapt": 84,
+  "dev": 83,
+  "disc": 85,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Campeón de Major CS y veterano táctico en VCT (M80/Americas); sólido macro, estructura y disciplina de mid-round."
+  }
+ },
+ "KRÜ Esports": {
+  "n": "ZONYK",
+  "macro": 82,
+  "micro": 83,
+  "adapt": 82,
+  "dev": 85,
+  "disc": 84,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Head Coach LATAM con fuerte perfil de desarrollo de talento joven y orden táctico en proyectos de reconstrucción."
+  }
  }
 }

@@ -65,10 +65,15 @@ REGION_STRENGTH_FACTOR: Dict[str, float] = {
 }
 
 # Ajuste suave por tier de competición para evitar que stars de T2 inflen rating T1
+TIER_RAW_FACTOR: Dict[str, float] = {
+    "t1_elite": 1.012,
+    "t1": 1.000,
+    "t2_rising": 0.945,
+}
 TIER_COMP_OFFSET: Dict[str, float] = {
-    "t1_elite": 2.2,
+    "t1_elite": 1.6,
     "t1": 0.0,
-    "t2_rising": -2.4,
+    "t2_rising": -1.8,
 }
 
 # Constantes de contracción bayesiana continua (rondas)
@@ -171,9 +176,9 @@ TARGETS: List[Dict[str, Any]] = [
     _p("eeiu", "eeiu", "NRG", "AMERICAS", "Iniciador", False, "t1_elite", 0, ["nrg", "100 thieves"]),
     _p("ethan", "Ethan", "NRG", "AMERICAS", "IGL/Flex", True, "t1_elite", 0, ["nrg", "evil geniuses"]),
     # LOUD
-    _p("davih", "DaviH", "LOUD", "AMERICAS", "Duelista", False, "t2_rising", 0, ["loud", "furia", "sagaz"]),
-    _p("tkzin", "tkzin", "LOUD", "AMERICAS", "Flex/Duelista", False, "t2_rising", 0, ["loud", "2game", "mibr"]),
-    _p("artzin", "artzin", "LOUD", "AMERICAS", "Iniciador/IGL", True, "t1", 0, ["loud", "mibr"]),
+    _p("tkzin", "tkzin", "LOUD", "AMERICAS", "Duelista", False, "t2_rising", 0, ["loud", "2game", "mibr"]),
+    _p("davih", "DaviH", "LOUD", "AMERICAS", "Iniciador/Flex", False, "t2_rising", 0, ["loud", "furia", "sagaz"]),
+    _p("artzin", "artzin", "LOUD", "AMERICAS", "Flex/IGL", True, "t1", 0, ["loud", "mibr"]),
     _p("basic", "basic", "LOUD", "AMERICAS", "Controlador", False, "t2_rising", 0, ["loud", "brasil", "br"]),
     _p("cortezia", "cortezia", "LOUD", "AMERICAS", "Centinela", False, "t1", 0, ["loud", "mibr", "red canids"]),
     # Leviatán
@@ -184,16 +189,16 @@ TARGETS: List[Dict[str, Any]] = [
     _p("lukxo", "lukxo", "Leviatán", "AMERICAS", "Centinela", False, "t2_rising", 0, ["leviatan", "loud"]),
     # MIBR (NUEVO)
     _p("dgzin", "dgzin", "MIBR", "AMERICAS", "Duelista", False, "t1", 0, ["mibr", "loud", "furia"]),
-    _p("turkish", "turkish", "MIBR", "AMERICAS", "Flex", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
-    _p("kring", "Kring", "MIBR", "AMERICAS", "Iniciador", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
-    _p("phc", "phc", "MIBR", "AMERICAS", "Centinela", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
-    _p("mazino", "Mazino", "MIBR", "AMERICAS", "Controlador/IGL", True, "t1_elite", 0, ["mibr", "kru", "leviatan"]),
+    _p("turkish", "turkish", "MIBR", "AMERICAS", "Centinela", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
+    _p("kring", "Kring", "MIBR", "AMERICAS", "Iniciador/Flex", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
+    _p("phc", "phc", "MIBR", "AMERICAS", "Controlador", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
+    _p("mazino", "Mazino", "MIBR", "AMERICAS", "Flex/IGL", True, "t1_elite", 0, ["mibr", "kru", "leviatan"]),
     # KRÜ Esports (NUEVO)
-    _p("darker", "Darker", "KRÜ Esports", "AMERICAS", "Duelista", False, "t2_rising", 0, ["kru", "latam", "colombia"]),
-    _p("david-kru", "David", "KRÜ Esports", "AMERICAS", "Flex", False, "t2_rising", 0, ["kru", "latam", "six karma", "all knights"]),
-    _p("raised", "raised", "KRÜ Esports", "AMERICAS", "Iniciador", False, "t2_rising", 0, ["kru", "latam"]),
+    _p("raised", "raised", "KRÜ Esports", "AMERICAS", "Duelista", False, "t2_rising", 0, ["kru", "latam"]),
+    _p("darker", "Darker", "KRÜ Esports", "AMERICAS", "Flex/Controlador", False, "t2_rising", 0, ["kru", "latam", "colombia"]),
+    _p("david-kru", "David", "KRÜ Esports", "AMERICAS", "Controlador/Flex", False, "t2_rising", 0, ["kru", "latam", "six karma", "all knights"]),
     _p("shyy", "Shyy", "KRÜ Esports", "AMERICAS", "Centinela", False, "t1", 0, ["kru", "leviatan"]),
-    _p("beng", "benG", "KRÜ Esports", "AMERICAS", "Controlador/IGL", True, "t2_rising", 0, ["kru", "latam"]),
+    _p("beng", "benG", "KRÜ Esports", "AMERICAS", "Iniciador/IGL", True, "t2_rising", 0, ["kru", "latam"]),
 
     # -------------------------- EMEA (8 clubes) --------------------------
     # Team Vitality
@@ -922,13 +927,15 @@ def run_compute(cache_path: str, output_path: str) -> Dict[str, Any]:
                 review_alerts.append(f"[MUESTRA BAJA {int(r_eff)}r] {t['n']} ({t['team']})")
 
         reg_mult = REGION_STRENGTH_FACTOR.get(t["reg"], 1.0)
+        tier_mult = TIER_RAW_FACTOR.get(t["tier"], 1.0)
+        eff_mult = reg_mult * tier_mult
 
-        # Índices compuestos calibrados por región
-        aim_raw = ((m["rating"] * 45.0) + (m["adr"] * 0.22) + (m["kd"] * 18.0) + (m["kpr"] * 22.0)) * reg_mult
-        fd_raw = ((m["fkpr"] * 170.0) + (m["fk_winrate"] * 38.0) - (m["fdpr"] * 45.0)) * reg_mult
-        clu_raw = ((m["cl_pct"] * 1.45) + (m["kast"] * 0.65) + (m["rating"] * 22.0)) * reg_mult
-        ent_raw = ((m["acs"] * 0.16) + (m["fkpr"] * 145.0) + (m["kpr"] * 18.0)) * reg_mult
-        uti_raw = ((m["apr"] * 115.0) + (m["kast"] * 0.72)) * (0.5 + 0.5 * reg_mult)
+        # Índices compuestos calibrados por región y tier
+        aim_raw = ((m["rating"] * 45.0) + (m["adr"] * 0.22) + (m["kd"] * 18.0) + (m["kpr"] * 22.0)) * eff_mult
+        fd_raw = ((m["fkpr"] * 170.0) + (m["fk_winrate"] * 38.0) - (m["fdpr"] * 45.0)) * eff_mult
+        clu_raw = ((m["cl_pct"] * 1.45) + (m["kast"] * 0.65) + (m["rating"] * 22.0)) * eff_mult
+        ent_raw = ((m["acs"] * 0.16) + (m["fkpr"] * 145.0) + (m["kpr"] * 18.0)) * eff_mult
+        uti_raw = ((m["apr"] * 115.0) + (m["kast"] * 0.72)) * (0.5 + 0.5 * eff_mult)
         cons_raw = (m["kast"] * 1.15) - (form_delta * 30.0)
 
         raw_by_role[role]["AIM"][pid] = aim_raw
