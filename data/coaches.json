@@ -222,5 +222,53 @@
    "reviewedAt": "2026-12-15",
    "rationale": "Dirección técnica turca centrada en potencia mecánica y promoción de jóvenes de Challengers Turquía."
   }
+ },
+ "Rex Regum Qeon": {
+  "n": "Faded",
+  "macro": 85,
+  "micro": 84,
+  "adapt": 85,
+  "dev": 84,
+  "disc": 85,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Experiencia VCT Americas y Pacific (TSM/PRX/RRQ); fuerte lectura de meta y adaptación en series Bo3."
+  }
+ },
+ "ZETA DIVISION": {
+  "n": "Astell",
+  "macro": 84,
+  "micro": 82,
+  "adapt": 84,
+  "dev": 85,
+  "disc": 86,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Ex-IGL y estratega con paso por Nongshim/Sin Prisa/ZETA; alta disciplina estructural y desarrollo en escena JP/KR."
+  }
+ },
+ "FULL SENSE": {
+  "n": "Crws",
+  "macro": 84,
+  "micro": 83,
+  "adapt": 83,
+  "dev": 84,
+  "disc": 86,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Referente veterano de Talon/Tailandia en transición a Head Coach; liderazgo de vestuario y conocimiento profundo de SEA."
+  }
+ },
+ "Crazy Raccoon": {
+  "n": "Vorz",
+  "macro": 83,
+  "micro": 83,
+  "adapt": 82,
+  "dev": 84,
+  "disc": 85,
+  "rubric": {
+   "reviewedAt": "2026-12-15",
+   "rationale": "Estratega japonés experimentado en la escena tier-1/tier-2 de Japón; orden táctico y consistencia en mapas estructurados."
+  }
  }
 }

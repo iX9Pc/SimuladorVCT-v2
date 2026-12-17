@@ -589,6 +589,26 @@ function testCurrent21ClubBackwardCompat(): void {
     assert.equal(emeaSc.stage1.matches.length, 20, "Real EMEA Stage 1 must have 20 matches");
     assert.equal(emeaSc.stage1.byesByWeek, undefined, "Real 8-club EMEA must have 0 BYEs");
   }
+  const pacCount = Object.values(clubs).filter((c) => c.reg === "PACIFIC").length;
+  if (pacCount === 7) {
+    const pacSc = buildFullYearSchedule(clubs, "Rex Regum Qeon", 2027);
+    assert.equal(pacSc.stage1.leagueTeams.length, 7, "Real PACIFIC must have 7 clubs");
+    assert.equal(pacSc.stage1.matches.length, 15, "Real PACIFIC Stage 1 must have 15 matches");
+    assert.equal(pacSc.stage2.matches.length, 15, "Real PACIFIC Stage 2 must have 15 matches");
+    assert.ok(pacSc.stage1.byesByWeek && Object.keys(pacSc.stage1.byesByWeek).length === 5, "Real 7-club PACIFIC Stage 1 must have 5 BYEs");
+    assert.ok(pacSc.stage2.byesByWeek && Object.keys(pacSc.stage2.byesByWeek).length === 5, "Real 7-club PACIFIC Stage 2 must have 5 BYEs");
+    const st1Byes = new Set(Object.values(pacSc.stage1.byesByWeek));
+    const st2Byes = new Set(Object.values(pacSc.stage2.byesByWeek));
+    for (const clubName of pacSc.stage1.leagueTeams) {
+      if (!st1Byes.has(clubName)) {
+        assert.ok(st2Byes.has(clubName), `Real PACIFIC club ${clubName} without Stage 1 BYE must receive Stage 2 BYE`);
+      }
+    }
+    for (const [wkStr, clubName] of Object.entries(pacSc.stage1.byesByWeek)) {
+      const info = getUserByeInfoForWeek(pacSc, clubName, Number(wkStr));
+      assert.ok(info && info.stageNum === 1 && info.weekMatchesCount === 3);
+    }
+  }
   for (const team of [
     "Sentinels",
     "MIBR",
@@ -597,6 +617,10 @@ function testCurrent21ClubBackwardCompat(): void {
     "Team Liquid",
     "BBL Esports",
     "Paper Rex",
+    "Rex Regum Qeon",
+    "ZETA DIVISION",
+    "FULL SENSE",
+    "Crazy Raccoon",
     "EDward Gaming"
   ]) {
     if (clubs[team]) {

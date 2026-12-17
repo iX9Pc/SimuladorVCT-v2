@@ -267,8 +267,8 @@ TARGETS: List[Dict[str, Any]] = [
     # Gen.G
     _p("t3xture", "t3xture", "Gen.G", "PACIFIC", "Duelista", False, "t1_elite", 0, ["gen.g", "geng"]),
     _p("dambi", "Dambi", "Gen.G", "PACIFIC", "Flex/Duelista", False, "t1", 0, ["gen.g", "nongshim", "sin prisa"]),
-    _p("ray", "Ray", "Gen.G", "PACIFIC", "Iniciador", False, "t2_rising", 0, ["gen.g", "korea", "kr"]),
-    _p("karon", "Karon", "Gen.G", "PACIFIC", "Controlador", False, "t1_elite", 0, ["gen.g", "geng"]),
+    _p("ray", "Ray", "Gen.G", "PACIFIC", "Controlador/Flex", False, "t2_rising", 0, ["gen.g", "korea", "kr"]),
+    _p("karon", "Karon", "Gen.G", "PACIFIC", "Iniciador/Controlador", False, "t1_elite", 0, ["gen.g", "geng"]),
     _p("mako", "MaKo", "Gen.G", "PACIFIC", "Controlador/IGL", True, "t1_elite", 0, ["gen.g", "drx"]),
     _p("xiesta", "Xiesta", "Gen.G", "PACIFIC", "Suplente/Flex", False, "t2_rising", 1, ["gen.g", "korea", "kr"]),
     # Rex Regum Qeon (NUEVO)
@@ -281,21 +281,21 @@ TARGETS: List[Dict[str, Any]] = [
     _p("absol", "Absol", "ZETA DIVISION", "PACIFIC", "Duelista", False, "t2_rising", 0, ["zeta", "murash", "japan"]),
     _p("syouta", "SyouTa", "ZETA DIVISION", "PACIFIC", "Controlador/Flex", False, "t1", 0, ["zeta", "fennel"]),
     _p("eko", "eKo", "ZETA DIVISION", "PACIFIC", "Iniciador", False, "t1", 0, ["zeta", "gen.g", "korea"]),
-    _p("yatsuka", "yatsuka", "ZETA DIVISION", "PACIFIC", "Flex", False, "t2_rising", 0, ["zeta", "riddle", "japan"]),
-    _p("ken-zeta", "KEN", "ZETA DIVISION", "PACIFIC", "Centinela/IGL", True, "t2_rising", 0, ["zeta", "japan", "jp"]),
+    _p("yatsuka", "yatsuka", "ZETA DIVISION", "PACIFIC", "Centinela/Flex", False, "t2_rising", 0, ["zeta", "riddle", "japan"]),
+    _p("ken-zeta", "KEN", "ZETA DIVISION", "PACIFIC", "Flex/IGL", True, "t2_rising", 0, ["zeta", "japan", "jp"]),
     # FULL SENSE (NUEVO)
-    _p("killua", "Killua", "FULL SENSE", "PACIFIC", "Duelista", False, "t1", 0, ["full sense", "talon", "thailand"]),
+    _p("ara", "ara", "FULL SENSE", "PACIFIC", "Duelista", False, "t2_rising", 0, ["full sense", "thailand"]),
+    _p("killua", "Killua", "FULL SENSE", "PACIFIC", "Flex/Iniciador", False, "t1", 0, ["full sense", "talon", "thailand"]),
     _p("jitboys", "JitBoyS", "FULL SENSE", "PACIFIC", "Centinela", False, "t1", 0, ["full sense", "talon"]),
-    _p("ara", "ara", "FULL SENSE", "PACIFIC", "Flex/Duelista", False, "t2_rising", 0, ["full sense", "thailand"]),
     _p("leviathan-fs", "Leviathan", "FULL SENSE", "PACIFIC", "Controlador", False, "t1", 0, ["full sense", "thailand", "mit"]),
     _p("kr1stal", "Kr1stal", "FULL SENSE", "PACIFIC", "Iniciador/IGL", True, "t1", 0, ["full sense", "global esports", "scarz"]),
     _p("seph1roth", "seph1roth", "FULL SENSE", "PACIFIC", "Suplente/IGL", True, "t2_rising", 1, ["full sense", "thailand"]),
     # Crazy Raccoon (NUEVO)
     _p("meiy", "Meiy", "Crazy Raccoon", "PACIFIC", "Duelista", False, "t1_elite", 0, ["crazy raccoon", "dfm", "detonation"]),
-    _p("akame", "Akame", "Crazy Raccoon", "PACIFIC", "Flex/Duelista", False, "t1", 0, ["crazy raccoon", "dfm", "reject"]),
-    _p("aace", "Aace", "Crazy Raccoon", "PACIFIC", "Iniciador", False, "t2_rising", 0, ["crazy raccoon", "riddle", "fennel", "japan"]),
+    _p("akame", "Akame", "Crazy Raccoon", "PACIFIC", "Iniciador/Flex", False, "t1", 0, ["crazy raccoon", "dfm", "reject"]),
+    _p("aace", "Aace", "Crazy Raccoon", "PACIFIC", "Centinela/Flex", False, "t2_rising", 0, ["crazy raccoon", "riddle", "fennel", "japan"]),
     _p("sugarz3ro", "SugarZ3ro", "Crazy Raccoon", "PACIFIC", "Controlador", False, "t1_elite", 0, ["crazy raccoon", "zeta"]),
-    _p("clz", "CLZ", "Crazy Raccoon", "PACIFIC", "Centinela/IGL", True, "t1", 0, ["crazy raccoon", "zeta", "fennel"]),
+    _p("clz", "CLZ", "Crazy Raccoon", "PACIFIC", "Flex/IGL", True, "t1", 0, ["crazy raccoon", "zeta", "fennel"]),
 
     # ------------------------- CHINA (8 clubes) --------------------------
     # Xi Lai Gaming

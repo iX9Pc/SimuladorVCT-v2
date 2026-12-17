@@ -169,8 +169,8 @@
         { "id": "absol", "n": "Absol", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "syouta", "n": "SyouTa", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "eko", "n": "eKo", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "yatsuka", "n": "yatsuka", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "ken-zeta", "n": "KEN", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
+        { "id": "yatsuka", "n": "yatsuka", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "ken-zeta", "n": "KEN", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
       ]
     },
     "FULL SENSE": {
@@ -193,9 +193,9 @@
         }
       },
       "players": [
-        { "id": "killua", "n": "Killua", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "ara", "n": "ara", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "killua", "n": "Killua", "r": "Flex/Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "jitboys", "n": "JitBoyS", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "ara", "n": "ara", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "leviathan-fs", "n": "Leviathan", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "kr1stal", "n": "Kr1stal", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
         { "id": "seph1roth", "n": "seph1roth", "r": "Suplente/IGL", "sub": 1, "isIgl": true, "tier": "t2_rising" }
@@ -222,10 +222,10 @@
       },
       "players": [
         { "id": "meiy", "n": "Meiy", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
-        { "id": "akame", "n": "Akame", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "aace", "n": "Aace", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "akame", "n": "Akame", "r": "Iniciador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "aace", "n": "Aace", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "sugarz3ro", "n": "SugarZ3ro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1_elite" },
-        { "id": "clz", "n": "CLZ", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+        { "id": "clz", "n": "CLZ", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
       ]
     },
     "JD Gaming": {
