@@ -462,7 +462,7 @@ def search_player_url(client, target: Dict[str, Any]) -> Tuple[Optional[str], Op
         return base, vid, "direct_redirect"
 
     soup = BeautifulSoup(resp.text, "html.parser")
-    items = soup.select("a.search-item")
+    items = soup.select("a[href*='/player/']")
     scored: List[Tuple[int, str, Optional[str], str]] = []
 
     for item in items:
