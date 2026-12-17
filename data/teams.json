@@ -2005,7 +2005,7 @@
    "color": "#00D4B4",
    "logo": "MIBR.png",
    "code": "MIBR",
-   "logoCls": "",
+   "logoCls": "logo-invert",
    "players": [
     {
      "id": "dgzin",
@@ -2450,7 +2450,7 @@
    "color": "#A3E635",
    "logo": "ZETA_DIVISION.png",
    "code": "ZETA",
-   "logoCls": "logo-light-invert",
+   "logoCls": "logo-invert",
    "players": [
     {
      "id": "absol",
