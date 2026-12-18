@@ -29,6 +29,79 @@ export function getRivalryRecord(
   return M.rivalries?.[opponent] || null;
 }
 
+interface HistoricRivalryDef {
+  a: string;
+  b: string;
+  heat: number;
+  label: string;
+}
+
+export const HISTORIC_VCT_RIVALRIES: HistoricRivalryDef[] = [
+  // AMERICAS
+  { a: "KRÜ Esports", b: "Leviatán", heat: 74, label: "El Clásico LATAM" },
+  { a: "LOUD", b: "MIBR", heat: 70, label: "Clásico Brasileño" },
+  { a: "LOUD", b: "FURIA", heat: 64, label: "Derbi Brasileño" },
+  { a: "MIBR", b: "FURIA", heat: 62, label: "Derbi Brasileño" },
+  { a: "Sentinels", b: "100 Thieves", heat: 72, label: "Clásico Norteamericano" },
+  { a: "Sentinels", b: "G2 Esports", heat: 65, label: "Rivalidad Top Americas" },
+  { a: "NRG", b: "Sentinels", heat: 64, label: "Clásico NA" },
+  { a: "NRG", b: "G2 Esports", heat: 62, label: "Choque de Titánes NA" },
+  // EMEA
+  { a: "Karmine Corp", b: "Gentle Mates", heat: 76, label: "Le Classique Français" },
+  { a: "FUT Esports", b: "BBL Esports", heat: 74, label: "Derbi Turco" },
+  { a: "Fnatic", b: "Team Liquid", heat: 70, label: "Clásico Histórico EMEA" },
+  { a: "Fnatic", b: "Team Heretics", heat: 66, label: "Rivalidad Élite EMEA" },
+  { a: "Team Vitality", b: "Karmine Corp", heat: 64, label: "Derbi Francés" },
+  // PACIFIC
+  { a: "ZETA DIVISION", b: "Crazy Raccoon", heat: 76, label: "Clásico Japonés" },
+  { a: "T1", b: "Gen.G", heat: 74, label: "Clásico Coreano" },
+  { a: "Paper Rex", b: "Gen.G", heat: 66, label: "Rivalidad Élite Pacific" },
+  { a: "Paper Rex", b: "Rex Regum Qeon", heat: 64, label: "Derbi SEA" },
+  { a: "FULL SENSE", b: "Rex Regum Qeon", heat: 62, label: "Rivalidad del Sudeste Asiático" },
+  // CHINA
+  { a: "EDward Gaming", b: "Bilibili Gaming", heat: 72, label: "Clásico Chino VCT" },
+  { a: "JD Gaming", b: "Bilibili Gaming", heat: 68, label: "Clásico CN" },
+  { a: "All Gamers", b: "TYLOO", heat: 68, label: "Clásico Histórico FPS CN" },
+  { a: "EDward Gaming", b: "Trace Esports", heat: 63, label: "Rivalidad CN" }
+];
+
+export function seedHistoricRivalries(
+  userTeam: string,
+  availableClubs: Record<string, unknown>,
+  existing?: Record<string, ClubRivalryRecord>
+): Record<string, ClubRivalryRecord> {
+  const out: Record<string, ClubRivalryRecord> = { ...(existing || {}) };
+  for (const def of HISTORIC_VCT_RIVALRIES) {
+    let opp: string | null = null;
+    if (def.a === userTeam) opp = def.b;
+    else if (def.b === userTeam) opp = def.a;
+    if (!opp || !availableClubs[opp]) continue;
+
+    const prev = out[opp];
+    if (!prev) {
+      out[opp] = {
+        opponent: opp,
+        heat: def.heat,
+        wins: 0,
+        losses: 0,
+        lastSeason: 2027,
+        lastWeek: 1,
+        reason: `${def.label} (Rivalidad Histórica VCT)`,
+        history: [],
+        streak: 0,
+        preMatchStance: null
+      };
+    } else if (prev.heat < def.heat) {
+      out[opp] = {
+        ...prev,
+        heat: def.heat,
+        reason: (prev.history?.length || 0) > 0 ? prev.reason : `${def.label} (Rivalidad Histórica VCT)`
+      };
+    }
+  }
+  return out;
+}
+
 export function evaluatePreMatchStanceOutcome(
   stance: RivalryPreMatchStance | null | undefined,
   userWon: boolean,

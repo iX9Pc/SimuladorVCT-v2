@@ -603,22 +603,32 @@ export function getCoachTier(coach: Coach): CoachTier {
   return "basic";
 }
 
-function analyzePlayedTelemetry(
-  map: MatchResult,
-  shownRounds: number,
-  teamIdx: 0 | 1
-): {
+interface PlayedTelemetry {
   sc: [number, number];
   ls: [number, number];
   cr: [number, number];
   timeoutsLeft: [number, number];
   lastUserTimeoutRound: number;
+  fbMy: number;
+  fbTotal: number;
   myFbPct: number;
+  myManAdvThrown: number;
+  enemyClutchesWon: number;
   enemyMvpId: string | null;
   enemyMvpName: string | null;
   enemyMvpKills: number;
+  myHotName: string | null;
+  myHotKills: number;
   myEcoLosses: number;
-} {
+  nextRoundIsAtk: boolean;
+  nextRoundEcon: EconType;
+}
+
+function analyzePlayedTelemetry(
+  map: MatchResult,
+  shownRounds: number,
+  teamIdx: 0 | 1
+): PlayedTelemetry {
   const oppIdx: 0 | 1 = teamIdx === 0 ? 1 : 0;
   const sc: [number, number] = [0, 0];
   let cr: [number, number] = [800, 800];
@@ -627,8 +637,11 @@ function analyzePlayedTelemetry(
   let lastUserTimeoutRound = -10;
   let fbMy = 0;
   let fbTotal = 0;
+  let myManAdvThrown = 0;
+  let enemyClutchesWon = 0;
   let myEcoLosses = 0;
   const enemyKills: Record<string, number> = {};
+  const myKills: Record<string, number> = {};
 
   const played = map.rounds.slice(0, shownRounds);
   for (const r of played) {
@@ -643,11 +656,21 @@ function analyzePlayedTelemetry(
     const fbEv = r.ev.find((e) => e.fb);
     if (fbEv) {
       fbTotal++;
-      if (Number(fbEv.k.split("-")[0]) === teamIdx) fbMy++;
+      const fbTeam = Number(fbEv.k.split("-")[0]);
+      if (fbTeam === teamIdx) {
+        fbMy++;
+        if (r.win === oppIdx) myManAdvThrown++;
+      }
+    }
+    if (r.win === oppIdx && r.cl && r.cl.won) {
+      enemyClutchesWon++;
     }
     for (const ev of r.ev) {
-      if (Number(ev.k.split("-")[0]) === oppIdx) {
+      const kTeam = Number(ev.k.split("-")[0]);
+      if (kTeam === oppIdx) {
         enemyKills[ev.k] = (enemyKills[ev.k] || 0) + 1;
+      } else if (kTeam === teamIdx) {
+        myKills[ev.k] = (myKills[ev.k] || 0) + 1;
       }
     }
     if (r.win !== teamIdx && (r.econ[teamIdx] === "Eco" || r.econ[teamIdx] === "Force")) {
@@ -679,17 +702,59 @@ function analyzePlayedTelemetry(
     ? map.teams[oppIdx].units[Number(enemyMvpId.split("-")[1])]?.p.n ?? null
     : null;
 
+  let myHotId: string | null = null;
+  let myHotKills = 0;
+  for (const [id, k] of Object.entries(myKills)) {
+    if (k > myHotKills) {
+      myHotKills = k;
+      myHotId = id;
+    }
+  }
+  const myHotName = myHotId
+    ? map.teams[teamIdx].units[Number(myHotId.split("-")[1])]?.p.n ?? null
+    : null;
+
+  const nextRoundNum = shownRounds + 1;
+  const nextOt = nextRoundNum > 24;
+  const nextPist = nextRoundNum === 1 || nextRoundNum === 13;
+  const leftIsAtkNext =
+    nextRoundNum <= 12
+      ? map.leftStartsAtk
+      : !nextOt
+        ? !map.leftStartsAtk
+        : nextRoundNum % 2 === 1
+          ? map.leftStartsAtk
+          : !map.leftStartsAtk;
+  const nextRoundIsAtk = teamIdx === 0 ? leftIsAtkNext : !leftIsAtkNext;
+  const nextRoundEcon: EconType = nextPist
+    ? "Pistol"
+    : nextOt
+      ? "Full"
+      : cr[teamIdx] >= 3900
+        ? "Full"
+        : cr[teamIdx] >= 2400
+          ? "Force"
+          : "Eco";
+
   return {
     sc,
     ls,
     cr,
     timeoutsLeft,
     lastUserTimeoutRound,
+    fbMy,
+    fbTotal,
     myFbPct: fbTotal > 0 ? Math.round((fbMy / fbTotal) * 100) : 50,
+    myManAdvThrown,
+    enemyClutchesWon,
     enemyMvpId,
     enemyMvpName,
     enemyMvpKills,
-    myEcoLosses
+    myHotName,
+    myHotKills,
+    myEcoLosses,
+    nextRoundIsAtk,
+    nextRoundEcon
   };
 }
 
@@ -714,7 +779,15 @@ export function shouldCoachCallLiveTimeout(
   const tier = getCoachTier(coach);
   const myLs = tel.ls[userTeamIdx];
   const deficit = tel.sc[oppIdx] - tel.sc[userTeamIdx];
+  const myLead = -deficit;
 
+  // Nunca interrumpir con pausa técnica si acabamos de ganar una ronda o dominamos cómodamente sin racha rival
+  if (myLs <= 0) return { trigger: false, reason: "" };
+  if (myLead >= 4 && myLs < 3) return { trigger: false, reason: "" };
+
+  if (nextRoundNum >= 25 && myLs >= 1) {
+    return { trigger: true, reason: `Prórroga al límite (${tel.sc[0]}-${tel.sc[1]}): lectura decisiva` };
+  }
   if (tel.sc[oppIdx] >= 12 && myLs >= 1) {
     return { trigger: true, reason: `Match point rival (${tel.sc[0]}-${tel.sc[1]}): último ajuste clave` };
   }
@@ -727,7 +800,7 @@ export function shouldCoachCallLiveTimeout(
       reason: `Lectura temprana de DT ${coach.n}: frenar momentum rival (${tel.sc[0]}-${tel.sc[1]})`
     };
   }
-  if (tier === "tactical" && myLs >= 2 && tel.sc[oppIdx] >= 11) {
+  if (tier === "tactical" && myLs >= 2 && tel.sc[oppIdx] >= 10) {
     return { trigger: true, reason: `Zona crítica de cierre (${tel.sc[0]}-${tel.sc[1]})` };
   }
   if (shownRounds >= 7 && deficit >= 5 && myLs >= 2) {
@@ -736,13 +809,174 @@ export function shouldCoachCallLiveTimeout(
   return { trigger: false, reason: "" };
 }
 
+type TimeoutSituation =
+  | "overtime"
+  | "matchpoint_defense"
+  | "threw_man_adv"
+  | "opening_bleed"
+  | "enemy_carry"
+  | "enemy_clutches"
+  | "econ_spiral"
+  | "side_stall_atk"
+  | "side_stall_def";
+
+interface SituationalDirective extends TacticalDirective {
+  situations: Array<TimeoutSituation | "any">;
+  side: "atk" | "def" | "both";
+  avoidWhenHighFb?: boolean;
+}
+
+function classifyTimeoutSituation(
+  tel: PlayedTelemetry,
+  shownRounds: number,
+  userTeamIdx: 0 | 1
+): TimeoutSituation {
+  const oppIdx: 0 | 1 = userTeamIdx === 0 ? 1 : 0;
+  const nextRoundNum = shownRounds + 1;
+
+  if (nextRoundNum >= 25) return "overtime";
+  if (tel.sc[oppIdx] >= 12) return "matchpoint_defense";
+  // Si ganamos bien las aperturas (>= 55%) pero perdimos varias rondas con ventaja numérica, el problema es el cierre/post-plant, NO los duelos iniciales
+  if (tel.fbTotal >= 3 && tel.myFbPct >= 55 && tel.myManAdvThrown >= 2) return "threw_man_adv";
+  if (tel.fbTotal >= 4 && tel.myFbPct <= 42) return "opening_bleed";
+  if (tel.enemyMvpName && tel.enemyMvpKills >= Math.max(7, Math.round(shownRounds * 0.92))) {
+    return "enemy_carry";
+  }
+  if (tel.enemyClutchesWon >= 2) return "enemy_clutches";
+  if (tel.myEcoLosses >= 2 || tel.nextRoundEcon === "Eco" || tel.nextRoundEcon === "Force") {
+    return "econ_spiral";
+  }
+  return tel.nextRoundIsAtk ? "side_stall_atk" : "side_stall_def";
+}
+
+function buildSituationalDiagnosis(
+  situation: TimeoutSituation,
+  tier: CoachTier,
+  coachName: string,
+  coachOvr: number,
+  mapName: string,
+  oppName: string,
+  tel: PlayedTelemetry,
+  userTeamIdx: 0 | 1
+): string {
+  const oppIdx: 0 | 1 = userTeamIdx === 0 ? 1 : 0;
+  const mySc = tel.sc[userTeamIdx];
+  const oppSc = tel.sc[oppIdx];
+  const sideLabel = tel.nextRoundIsAtk ? "ataque" : "defensa";
+  const prefix =
+    tier === "mastermind"
+      ? `Diagnóstico Mastermind (OVR ${coachOvr})`
+      : tier === "tactical"
+        ? `Lectura táctica de DT ${coachName} (OVR ${coachOvr})`
+        : `Pausa de DT ${coachName} (OVR ${coachOvr})`;
+
+  const variants: Record<TimeoutSituation, string[]> = {
+    overtime: [
+      `${prefix}: prórroga ${mySc}-${oppSc} en ${mapName}. Cada ronda de ${sideLabel} vale el mapa entero; necesitamos máxima disciplina en trades y cero peeks regalados.`,
+      `${prefix}: tiempo extra al límite (${mySc}-${oppSc}) ante ${oppName}. ${tel.myHotName ? `${tel.myHotName} viene encendido (${tel.myHotKills}K); ` : ""}ajustemos el plan de ${sideLabel} para quebrar su guion.`
+    ],
+    matchpoint_defense: [
+      `${prefix}: ${oppName} está en match point (${mySc}-${oppSc}). No podemos jugar en piloto automático en ${sideLabel}; hay que sorprender su lectura y forzar errores.`,
+      `${prefix}: margen cero en ${mapName} (${mySc}-${oppSc}). Toca enfriar la cabeza, proteger la utilidad clave y pelear cada metro en ${sideLabel}.`
+    ],
+    threw_man_adv: [
+      `${prefix}: estamos ganando el ${tel.myFbPct}% de las aperturas, pero regalamos ${tel.myManAdvThrown} rondas con ventaja numérica por desorden en mid-round y post-plant. El problema no es el primer duelo: hay que cerrar en bloque.`,
+      `${prefix}: buen trabajo inicial (${tel.myFbPct}% en primeras bajas), pero ${oppName} nos remonta los 5v4 (${tel.myManAdvThrown} ventajas desperdiciadas). Bajemos revoluciones tras la primera baja y aseguremos crossfires.`
+    ],
+    opening_bleed: [
+      `${prefix}: nos están castigando el inicio de ronda en ${mapName} (solo ${tel.myFbPct}% de primeras bajas). Urge cambiar timings y respaldar con utilidad cada contacto en ${sideLabel}.`,
+      `${prefix}: ${oppName} domina los duelos de apertura (${tel.myFbPct}% a nuestro favor). Si no cortamos esas bajas tempranas, llegaremos siempre en desventaja al mid-round.`
+    ],
+    enemy_carry: [
+      `${prefix}: ${tel.enemyMvpName || "el carry rival"} lleva ${tel.enemyMvpKills} bajas y está inclinando ${mapName} para ${oppName}. Hay que aislarlo con doble utilidad y negarle duelos 1v1 cómodos.`,
+      `${prefix}: ${tel.enemyMvpName || "la estrella rival"} (${tel.enemyMvpKills}K) nos está rompiendo el esquema en ${sideLabel}. Prioricemos información temprana y trades inmediatos sobre su zona.`
+    ],
+    enemy_clutches: [
+      `${prefix}: ${oppName} ya nos robó ${tel.enemyClutchesWon} rondas en situaciones de clutch. Hay que compactar el cierre de ronda, jugar al reloj y evitar duelos escalonados 1v1.`,
+      `${prefix}: estamos cediendo el cierre de las rondas (${tel.enemyClutchesWon} clutches rivales). Reseteemos la calma en los últimos 25 segundos y coordinemos los contactos dobles.`
+    ],
+    econ_spiral: [
+      `${prefix}: economía comprometida (${tel.nextRoundEcon} en la siguiente ronda de ${sideLabel}) tras ${tel.myEcoLosses} rondas económicas perdidas. Necesitamos una llamada inteligente para dañar sus armas o forzar un thrifty.`,
+      `${prefix}: ${oppName} está controlando el ritmo económico en ${mapName}. Un ajuste de alto impacto ahora puede fracturar su bonificación y devolvernos rifles completos.`
+    ],
+    side_stall_atk: [
+      `${prefix}: nuestro ataque en ${mapName} (${mySc}-${oppSc}) se volvió predecible para ${oppName}. ${tel.myFbPct >= 55 ? `Aunque respondemos bien en apertura (${tel.myFbPct}%), ` : ""}necesitamos variar el ritmo de ejecuciones, fakes y control de mapa.`,
+      `${prefix}: ${oppName} está leyendo nuestras entradas en ataque (${mySc}-${oppSc}). Conviene castigar sus rotaciones rápidas con defaults largos o un split inesperado.`
+    ],
+    side_stall_def: [
+      `${prefix}: la defensa en ${mapName} (${mySc}-${oppSc}) está cediendo demasiado terreno ante ${oppName}. ${tel.myFbPct >= 55 ? `Pese a un sólido ${tel.myFbPct}% en aperturas, ` : ""}toca ajustar posicionamientos, retakes o presión por información.`,
+      `${prefix}: ${oppName} nos está moviendo las rotaciones en defensa (${mySc}-${oppSc}). Necesitamos recuperar iniciativa con un plan claro para las próximas rondas.`
+    ]
+  };
+
+  const pool = variants[situation];
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  if (tier === "basic") {
+    return `${pick} (Mejora o ficha un Head Coach Táctico/Mastermind para ampliar el repertorio de jugadas.)`;
+  }
+  return pick;
+}
+
+function pickWeightedDirectives(
+  pool: SituationalDirective[],
+  count: number,
+  situation: TimeoutSituation,
+  tel: PlayedTelemetry,
+  recentIds: Set<string>,
+  veryRecentIds: Set<string>,
+  alreadyPicked: TacticalDirective[]
+): TacticalDirective[] {
+  const picked: TacticalDirective[] = [...alreadyPicked];
+  const usedIds = new Set(picked.map((p) => p.id));
+  const usedTags = new Set(picked.map((p) => p.shortTag));
+  const curSide: "atk" | "def" = tel.nextRoundIsAtk ? "atk" : "def";
+
+  const scored = pool
+    .filter((d) => !usedIds.has(d.id))
+    .filter((d) => d.side === "both" || d.side === curSide)
+    .filter((d) => !(d.avoidWhenHighFb && tel.myFbPct >= 58))
+    .map((d) => {
+      let score = 50;
+      if (d.situations.includes(situation)) score += 34;
+      else if (d.situations.includes("any")) score += 8;
+      if (d.side === curSide) score += 14;
+      score += (d.statValue - 75) * 0.45;
+      if (veryRecentIds.has(d.id)) score -= 68;
+      else if (recentIds.has(d.id)) score -= 34;
+      score += Math.random() * 28;
+      return { d, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  for (const item of scored) {
+    if (picked.length >= count) break;
+    if (usedTags.has(item.d.shortTag) && scored.length > count + 2) continue;
+    picked.push(item.d);
+    usedIds.add(item.d.id);
+    usedTags.add(item.d.shortTag);
+  }
+
+  // Fallback si el filtro de tags fue demasiado estricto
+  if (picked.length < count) {
+    for (const item of scored) {
+      if (picked.length >= count) break;
+      if (usedIds.has(item.d.id)) continue;
+      picked.push(item.d);
+      usedIds.add(item.d.id);
+    }
+  }
+
+  return picked;
+}
+
 export function generateCoachTimeoutPrompt(
   map: MatchResult,
   mapIdx: number,
   shownRounds: number,
   userTeamIdx: 0 | 1,
   reason: string,
-  userTimeoutsCalledThisMap: number
+  userTimeoutsCalledThisMap: number,
+  recentDirectiveIds: string[] = []
 ): LiveTimeoutPrompt {
   const coach = map.teams[userTeamIdx].coach;
   const coachOvr = calcCoachOvr(coach);
@@ -750,10 +984,15 @@ export function generateCoachTimeoutPrompt(
   const tel = analyzePlayedTelemetry(map, shownRounds, userTeamIdx);
   const oppIdx: 0 | 1 = userTeamIdx === 0 ? 1 : 0;
   const oppName = map.teams[oppIdx].name;
+  const situation = classifyTimeoutSituation(tel, shownRounds, userTeamIdx);
 
   const baseScale = tier === "mastermind" ? 1.25 : tier === "tactical" ? 1.0 : 0.72;
+  const recentSet = new Set(recentDirectiveIds);
+  const veryRecentSet = new Set(recentDirectiveIds.slice(0, 6));
+  const mvpName = tel.enemyMvpName || "el carry rival";
+  const hotName = tel.myHotName || "nuestro duelista";
 
-  const basicOptions: TacticalDirective[] = [
+  const basicPool: SituationalDirective[] = [
     {
       id: "stabilize_default",
       title: "Estabilizar Default & Control",
@@ -765,10 +1004,9 @@ export function generateCoachTimeoutPrompt(
       durationRounds: 2,
       summary: "Reduce errores en mid-round, calma el ritmo y asegura intercambios limpios (+Estabilidad 2 rondas).",
       radarHint: "slow_control",
-      modifiers: {
-        midRoundMult: 1 + 0.032 * baseScale,
-        varianceDelta: -0.008
-      }
+      situations: ["side_stall_atk", "side_stall_def", "any"],
+      side: "both",
+      modifiers: { midRoundMult: 1 + 0.032 * baseScale, varianceDelta: -0.008 }
     },
     {
       id: "aggressive_duels",
@@ -781,14 +1019,74 @@ export function generateCoachTimeoutPrompt(
       durationRounds: 2,
       summary: "Busca primeras bajas rápidas para romper el ritmo rival (+Duelos iniciales, mayor varianza).",
       radarHint: "fast_exec",
-      modifiers: {
-        openingMult: 1 + 0.055 * baseScale,
-        varianceDelta: 0.01
-      }
+      situations: ["opening_bleed", "econ_spiral"],
+      side: "both",
+      avoidWhenHighFb: true,
+      modifiers: { openingMult: 1 + 0.055 * baseScale, varianceDelta: 0.01 }
+    },
+    {
+      id: "buddy_system_trades",
+      title: "Parejas de Trade Obligatorias",
+      shortTag: "TRADES",
+      statGate: "DISC",
+      statValue: coach.disc,
+      tierRequired: "basic",
+      risk: "bajo",
+      durationRounds: 2,
+      summary: "Nadie asoma solo: disciplina de doble contacto para no regalar ventajas numéricas.",
+      radarHint: "slow_control",
+      situations: ["threw_man_adv", "enemy_clutches", "enemy_carry"],
+      side: "both",
+      modifiers: { midRoundMult: 1 + 0.034 * baseScale, clutchBonus: 3, varianceDelta: -0.009 }
+    },
+    {
+      id: "fast_rush_hit",
+      title: "Golpe Rápido al Sitio Débil",
+      shortTag: "EXPLOSIÓN",
+      statGate: "MIC",
+      statValue: coach.micro,
+      tierRequired: "basic",
+      risk: "alto",
+      durationRounds: 2,
+      summary: `Acelera la entrada en ${map.mapName} antes de que ${oppName} complete sus rotaciones.`,
+      radarHint: "fast_exec",
+      situations: ["side_stall_atk", "econ_spiral", "opening_bleed"],
+      side: "atk",
+      modifiers: { openingMult: 1 + 0.048 * baseScale, ecoBoost: 0.06, varianceDelta: 0.007 }
+    },
+    {
+      id: "compact_site_anchor",
+      title: "Anclaje Compacto de Sitio",
+      shortTag: "ANCLA",
+      statGate: "MAC",
+      statValue: coach.macro,
+      tierRequired: "basic",
+      risk: "bajo",
+      durationRounds: 2,
+      summary: "Prioriza supervivencia de anclas y ángulos cruzados en sitio antes de ceder terreno.",
+      radarHint: "stack_retake",
+      situations: ["side_stall_def", "threw_man_adv", "matchpoint_defense"],
+      side: "def",
+      modifiers: { midRoundMult: 1 + 0.036 * baseScale, varianceDelta: -0.007 }
+    },
+    {
+      id: "calm_comms_reset",
+      title: "Limpieza de Comms & Calma",
+      shortTag: "TEMPLE",
+      statGate: "DISC",
+      statValue: coach.disc,
+      tierRequired: "basic",
+      risk: "bajo",
+      durationRounds: 2,
+      summary: "Corta el ruido en voz y ordena prioridades en los últimos 30 segundos de ronda.",
+      radarHint: "slow_control",
+      situations: ["matchpoint_defense", "overtime", "enemy_clutches"],
+      side: "both",
+      modifiers: { clutchBonus: 5, midRoundMult: 1 + 0.028 * baseScale, varianceDelta: -0.01 }
     }
   ];
 
-  const tacticalPool: TacticalDirective[] = [
+  const tacticalPool: SituationalDirective[] = [
     {
       id: "anti_strat_macro",
       title: "Anti-Strat Macro & Rotaciones",
@@ -798,8 +1096,10 @@ export function generateCoachTimeoutPrompt(
       tierRequired: "tactical",
       risk: "bajo",
       durationRounds: 3,
-      summary: `Reorganiza defaults y timings contra ${oppName} (+Macro y control de sitio durante 3 rondas).`,
+      summary: `Reorganiza defaults y timings contra ${oppName} (+Macro y control de mapa durante 3 rondas).`,
       radarHint: "stack_retake",
+      situations: ["side_stall_atk", "side_stall_def", "any"],
+      side: "both",
       modifiers: {
         midRoundMult: 1 + (0.038 + Math.max(0, coach.macro - 78) * 0.0022),
         openingMult: 1 + 0.018
@@ -807,15 +1107,18 @@ export function generateCoachTimeoutPrompt(
     },
     {
       id: "utility_setplay",
-      title: "Set-Plays de Utilidad & Trades",
+      title: "Set-Plays de Utilidad & Flashes",
       shortTag: "MICRO",
       statGate: "MIC",
       statValue: coach.micro,
       tierRequired: "tactical",
       risk: "medio",
       durationRounds: 3,
-      summary: "Ejecuciones coordinadas de flashes y trades garantizados (+Aperturas y ventaja en rondas forzadas).",
+      summary: "Ejecuciones coordinadas de flashes y trades garantizados (+Aperturas y ventaja en forzadas).",
       radarHint: "fast_exec",
+      situations: ["opening_bleed", "side_stall_atk", "econ_spiral"],
+      side: "both",
+      avoidWhenHighFb: true,
       modifiers: {
         openingMult: 1 + (0.045 + Math.max(0, coach.micro - 78) * 0.0024),
         ecoBoost: 0.08
@@ -830,10 +1133,12 @@ export function generateCoachTimeoutPrompt(
       tierRequired: "tactical",
       risk: "bajo",
       durationRounds: 3,
-      summary: "Corta el tilt tras la racha rival: máxima sangre fría en situaciones 1vX y post-plant.",
+      summary: "Corta el tilt tras la racha rival: máxima sangre fría en situaciones 1vX y cierres ajustados.",
       radarHint: "slow_control",
+      situations: ["enemy_clutches", "matchpoint_defense", "overtime"],
+      side: "both",
       modifiers: {
-        clutchBonus: 5 + Math.round(Math.max(0, coach.disc - 75) * 0.35),
+        clutchBonus: 6 + Math.round(Math.max(0, coach.disc - 75) * 0.35),
         midRoundMult: 1 + 0.03,
         varianceDelta: -0.012
       }
@@ -847,80 +1152,350 @@ export function generateCoachTimeoutPrompt(
       tierRequired: "tactical",
       risk: "medio",
       durationRounds: 3,
-      summary: "Alterna fakes lentos con explosiones tardías para descolocar las lecturas del IGL rival.",
+      summary: "Alterna pausas lentas con aceleraciones tardías para descolocar las lecturas del IGL rival.",
       radarHint: "fast_exec",
+      situations: ["side_stall_atk", "side_stall_def", "overtime", "any"],
+      side: "both",
       modifiers: {
-        openingMult: 1 + 0.035,
+        openingMult: 1 + 0.032,
         midRoundMult: 1 + (0.036 + Math.max(0, coach.adapt - 78) * 0.0024)
+      }
+    },
+    {
+      id: "postplant_lockdown",
+      title: "Disciplina de Post-Plant & Crossfire",
+      shortTag: "POST-PLANT",
+      statGate: "DISC",
+      statValue: coach.disc,
+      tierRequired: "tactical",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Cero peeks innecesarios tras plantar o ganar ventaja: ángulos cruzados y juego al tiempo.",
+      radarHint: "slow_control",
+      situations: ["threw_man_adv", "enemy_clutches", "matchpoint_defense"],
+      side: "both",
+      modifiers: {
+        midRoundMult: 1 + (0.044 + Math.max(0, coach.disc - 78) * 0.002),
+        clutchBonus: 5,
+        varianceDelta: -0.011
+      }
+    },
+    {
+      id: "man_adv_conversion",
+      title: "Cierre Clínico de Ventajas 5v4",
+      shortTag: "CIERRE",
+      statGate: "MAC",
+      statValue: coach.macro,
+      tierRequired: "tactical",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Capitaliza el buen inicio reagrupando el quinteto tras la primera baja sin regalar duelos aislados.",
+      radarHint: "slow_control",
+      situations: ["threw_man_adv", "overtime"],
+      side: "both",
+      modifiers: {
+        midRoundMult: 1 + (0.046 + Math.max(0, coach.macro - 78) * 0.0022),
+        varianceDelta: -0.01
+      }
+    },
+    {
+      id: "mid_control_default",
+      title: "Toma Metódica de Medio",
+      shortTag: "MEDIO",
+      statGate: "MAC",
+      statValue: coach.macro,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: `Rompe la estructura defensiva de ${oppName} asegurando el centro de ${map.mapName} antes de dividir sitios.`,
+      radarHint: "slow_control",
+      situations: ["side_stall_atk", "opening_bleed", "any"],
+      side: "atk",
+      modifiers: {
+        midRoundMult: 1 + (0.04 + Math.max(0, coach.macro - 78) * 0.002),
+        openingMult: 1 + 0.025
+      }
+    },
+    {
+      id: "double_fake_split",
+      title: "Doble Fake & Split Tardío",
+      shortTag: "FAKE SPLIT",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: "Fuerza rotaciones prematuras con ruido en un extremo y ejecuta el split sobre el sitio vacío.",
+      radarHint: "fast_exec",
+      situations: ["side_stall_atk", "matchpoint_defense", "overtime"],
+      side: "atk",
+      modifiers: {
+        midRoundMult: 1 + (0.042 + Math.max(0, coach.adapt - 78) * 0.0025),
+        openingMult: 1 + 0.022
+      }
+    },
+    {
+      id: "silent_lurk_punish",
+      title: "Lurk Silencioso a Rotaciones",
+      shortTag: "LURK",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: `Castiga las rotaciones agresivas de ${oppName} cortando espaldas en los segundos clave del mid-round.`,
+      radarHint: "slow_control",
+      situations: ["side_stall_atk", "threw_man_adv", "enemy_carry"],
+      side: "atk",
+      modifiers: {
+        midRoundMult: 1 + (0.041 + Math.max(0, coach.adapt - 78) * 0.0022),
+        clutchBonus: 4
+      }
+    },
+    {
+      id: "calculated_site_stack",
+      title: "Stack Calculado & Lectura de Sitio",
+      shortTag: "STACK",
+      statGate: "MAC",
+      statValue: coach.macro,
+      tierRequired: "tactical",
+      risk: "alto",
+      durationRounds: 2,
+      summary: `Sobrecarga el sitio favorito de ${oppName} en ${map.mapName} para destrozar su ejecución y romper su economía.`,
+      radarHint: "stack_retake",
+      situations: ["side_stall_def", "econ_spiral", "matchpoint_defense"],
+      side: "def",
+      modifiers: {
+        midRoundMult: 1 + (0.048 + Math.max(0, coach.macro - 78) * 0.0024),
+        ecoBoost: 0.1,
+        varianceDelta: 0.008
+      }
+    },
+    {
+      id: "full_util_retake",
+      title: "Retake Coordinado con Utilidad Full",
+      shortTag: "RETAKE",
+      statGate: "MIC",
+      statValue: coach.micro,
+      tierRequired: "tactical",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Cede el contacto inicial para retomar 5v5 sincronizando humos, flashes y mollys sobre el spike.",
+      radarHint: "stack_retake",
+      situations: ["side_stall_def", "enemy_clutches", "threw_man_adv"],
+      side: "def",
+      modifiers: {
+        midRoundMult: 1 + (0.043 + Math.max(0, coach.micro - 78) * 0.0021),
+        clutchBonus: 4,
+        varianceDelta: -0.008
+      }
+    },
+    {
+      id: "info_aggro_defense",
+      title: "Info-Play Agresivo en Defensa",
+      shortTag: "INFO-PLAY",
+      statGate: "MIC",
+      statValue: coach.micro,
+      tierRequired: "tactical",
+      risk: "alto",
+      durationRounds: 2,
+      summary: "Pelea un extremo al segundo cero con flash de soporte para ganar mapa e información gratis.",
+      radarHint: "fast_exec",
+      situations: ["opening_bleed", "side_stall_def", "overtime"],
+      side: "def",
+      avoidWhenHighFb: true,
+      modifiers: {
+        openingMult: 1 + (0.052 + Math.max(0, coach.micro - 78) * 0.0024),
+        midRoundMult: 1.02,
+        varianceDelta: 0.008
+      }
+    },
+    {
+      id: "thrifty_trap_econ",
+      title: "Trampa de Corta Distancia (Thrifty)",
+      shortTag: "ECON",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "tactical",
+      risk: "alto",
+      durationRounds: 2,
+      summary: "Emboscadas en ángulos cerrados y compra inteligente para robar armas y quebrar la economía rival.",
+      radarHint: "stack_retake",
+      situations: ["econ_spiral"],
+      side: "both",
+      modifiers: {
+        ecoBoost: 0.14,
+        openingMult: 1.03,
+        midRoundMult: 1.032,
+        varianceDelta: 0.009
+      }
+    },
+    {
+      id: "anti_carry_util",
+      title: `Utilidad de Aislamiento a ${mvpName}`,
+      shortTag: "ANTI-CARRY",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: `Ciega y desplaza de sus ángulos cómodos a ${mvpName}${tel.enemyMvpKills >= 6 ? ` (${tel.enemyMvpKills}K)` : ""} para neutralizar su impacto.`,
+      radarHint: "stack_retake",
+      situations: ["enemy_carry", "opening_bleed"],
+      side: "both",
+      modifiers: {
+        suppressEnemyMvp: 0.1,
+        midRoundMult: 1.032,
+        openingMult: 1.02
+      }
+    },
+    {
+      id: "play_around_hot_hand",
+      title: `Plan Alrededor de ${hotName}`,
+      shortTag: "ESTRELLA",
+      statGate: "MIC",
+      statValue: coach.micro,
+      tierRequired: "tactical",
+      risk: "medio",
+      durationRounds: 3,
+      summary: `Vuelca utilidad de soporte y re-peeks para potenciar a ${hotName}${tel.myHotKills >= 5 ? ` (${tel.myHotKills}K)` : ""} en los duelos decisivos.`,
+      radarHint: "fast_exec",
+      situations: ["matchpoint_defense", "overtime", "side_stall_atk", "any"],
+      side: "both",
+      modifiers: {
+        openingMult: 1 + (0.04 + Math.max(0, coach.micro - 78) * 0.002),
+        clutchBonus: 4,
+        midRoundMult: 1.028
       }
     }
   ];
-  tacticalPool.sort((a, b) => b.statValue - a.statValue);
 
-  const options: TacticalDirective[] = [];
+  const masterPool: SituationalDirective[] = [
+    {
+      id: "mastermind_antimvp",
+      title: `Jugada Maestra: Aislamiento Total a ${mvpName}`,
+      shortTag: "MASTERMIND",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "mastermind",
+      risk: "medio",
+      durationRounds: 3,
+      summary: `Protocolo de doble utilidad y re-peek coordinado para anular a ${mvpName}${tel.enemyMvpKills >= 6 ? ` (${tel.enemyMvpKills}K)` : ""} + bono macro global.`,
+      radarHint: "stack_retake",
+      situations: ["enemy_carry", "opening_bleed"],
+      side: "both",
+      modifiers: {
+        suppressEnemyMvp: 0.15,
+        midRoundMult: 1.056,
+        openingMult: 1.04
+      }
+    },
+    {
+      id: "mastermind_econ_fake",
+      title: "Jugada Maestra: Trampa Económica & Contragolpe",
+      shortTag: "MASTERMIND",
+      statGate: "MAC",
+      statValue: coach.macro,
+      tierRequired: "mastermind",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Lectura exacta de economía y rotaciones rivales: doble bonificación en mid-round y rondas de bajo presupuesto.",
+      radarHint: "slow_control",
+      situations: ["econ_spiral", "side_stall_def", "any"],
+      side: "both",
+      modifiers: {
+        openingMult: 1.048,
+        midRoundMult: 1.058,
+        clutchBonus: 6,
+        ecoBoost: 0.14,
+        varianceDelta: -0.01
+      }
+    },
+    {
+      id: "mastermind_postplant_choke",
+      title: "Jugada Maestra: Estrangulamiento 5v4 & Post-Plant",
+      shortTag: "MASTERMIND",
+      statGate: "DISC",
+      statValue: coach.disc,
+      tierRequired: "mastermind",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Cierra cada ventaja numérica con timing milimétrico de utilidad y crossfires imposibles de romper.",
+      radarHint: "slow_control",
+      situations: ["threw_man_adv", "enemy_clutches"],
+      side: "both",
+      modifiers: {
+        midRoundMult: 1.066,
+        clutchBonus: 8,
+        varianceDelta: -0.013
+      }
+    },
+    {
+      id: "mastermind_tempo_overload",
+      title: `Jugada Maestra: Sobrecarga de Rotaciones en ${map.mapName}`,
+      shortTag: "MASTERMIND",
+      statGate: "ADP",
+      statValue: coach.adapt,
+      tierRequired: "mastermind",
+      risk: "medio",
+      durationRounds: 3,
+      summary: `Desarma la defensa/ataque de ${oppName} combinando presión simultánea en dos carriles y ejecución perfecta.`,
+      radarHint: "fast_exec",
+      situations: ["side_stall_atk", "side_stall_def", "opening_bleed"],
+      side: "both",
+      modifiers: {
+        openingMult: 1.055,
+        midRoundMult: 1.058,
+        ecoBoost: 0.08
+      }
+    },
+    {
+      id: "mastermind_clutch_protocol",
+      title: "Jugada Maestra: Protocolo de Cierre & Sangre Fría",
+      shortTag: "MASTERMIND",
+      statGate: "DISC",
+      statValue: coach.disc,
+      tierRequired: "mastermind",
+      risk: "bajo",
+      durationRounds: 3,
+      summary: "Máximo rendimiento bajo presión extrema en match point/OT: control total del tempo y precisión en clutches.",
+      radarHint: "slow_control",
+      situations: ["matchpoint_defense", "overtime"],
+      side: "both",
+      modifiers: {
+        midRoundMult: 1.06,
+        openingMult: 1.045,
+        clutchBonus: 9,
+        varianceDelta: -0.012
+      }
+    }
+  ];
+
+  let options: TacticalDirective[] = [];
   if (tier === "basic") {
-    options.push(...basicOptions);
+    options = pickWeightedDirectives(basicPool, 2, situation, tel, recentSet, veryRecentSet, []);
   } else if (tier === "tactical") {
-    options.push(tacticalPool[0], tacticalPool[1], basicOptions[0]);
+    const tacPicks = pickWeightedDirectives(tacticalPool, 3, situation, tel, recentSet, veryRecentSet, []);
+    options = tacPicks;
   } else {
-    // Mastermind (OVR >= 87): 4 options including a telemetry-driven Mastermind signature call!
-    const mvpLabel = tel.enemyMvpName ? `Aislamiento Total a ${tel.enemyMvpName}` : "Anulación del Carry Rival";
-    const masterPlay: TacticalDirective =
-      tel.enemyMvpName && tel.enemyMvpKills >= 8
-        ? {
-            id: "mastermind_antimvp",
-            title: `Jugada Maestra: ${mvpLabel}`,
-            shortTag: "MASTERMIND",
-            statGate: "ADP",
-            statValue: coach.adapt,
-            tierRequired: "mastermind",
-            risk: "medio",
-            durationRounds: 3,
-            summary: `Protocolo de doble utilidad y re-peek coordinado para neutralizar a ${tel.enemyMvpName} (${tel.enemyMvpKills} kills) + bono macro global.`,
-            radarHint: "stack_retake",
-            modifiers: {
-              suppressEnemyMvp: 0.14,
-              midRoundMult: 1.055,
-              openingMult: 1.04
-            }
-          }
-        : {
-            id: "mastermind_econ_fake",
-            title: "Jugada Maestra: Lectura Total & Contragolpe",
-            shortTag: "MASTERMIND",
-            statGate: "MAC",
-            statValue: coach.macro,
-            tierRequired: "mastermind",
-            risk: "bajo",
-            durationRounds: 3,
-            summary: "Lectura exacta de economía y rotaciones rivales: doble bonificación en aperturas, mid-round y rondas de bajo presupuesto.",
-            radarHint: "slow_control",
-            modifiers: {
-              openingMult: 1.052,
-              midRoundMult: 1.058,
-              clutchBonus: 6,
-              ecoBoost: 0.12,
-              varianceDelta: -0.01
-            }
-          };
-
-    options.push(masterPlay, tacticalPool[0], tacticalPool[1], tacticalPool[2]);
+    const masterPick = pickWeightedDirectives(masterPool, 1, situation, tel, recentSet, veryRecentSet, []);
+    options = pickWeightedDirectives(tacticalPool, 4, situation, tel, recentSet, veryRecentSet, masterPick);
   }
 
-  let diagnosis: string;
-  if (tier === "mastermind") {
-    const mvpNote = tel.enemyMvpName
-      ? `${tel.enemyMvpName} lleva ${tel.enemyMvpKills} bajas marcando el ritmo rival.`
-      : `${oppName} está ganando las rotaciones intermedias.`;
-    diagnosis = `Diagnóstico Mastermind (OVR ${coachOvr}): ganamos solo el ${tel.myFbPct}% de primeras bajas en ${map.mapName}. ${mvpNote} Recomiendo golpe táctico inmediato para quebrar su economía.`;
-  } else if (tier === "tactical") {
-    diagnosis = `Lectura de DT ${coach.n} (OVR ${coachOvr}): tenemos ${tel.myFbPct}% en duelos de apertura contra ${oppName}. Hay margen claro para ajustar el plan de las próximas 3 rondas.`;
-  } else {
-    diagnosis = `DT ${coach.n} (OVR ${coachOvr}) pide pausa básica para ordenar al equipo. Mejora o ficha un Head Coach de élite para desbloquear lecturas avanzadas y jugadas maestras.`;
-  }
+  const diagnosis = buildSituationalDiagnosis(
+    situation,
+    tier,
+    coach.n,
+    coachOvr,
+    map.mapName,
+    oppName,
+    tel,
+    userTeamIdx
+  );
 
   return {
     mapIdx,
+    mapName: map.mapName,
     roundNum: shownRounds + 1,
     teamIdx: userTeamIdx,
     coachName: coach.n,

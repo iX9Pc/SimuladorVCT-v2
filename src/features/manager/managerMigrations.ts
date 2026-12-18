@@ -1,4 +1,5 @@
 import { BALANCE_CONFIG, makeStablePlayerId } from "../../core/balanceConfig.ts";
+import { seedHistoricRivalries } from "./dilemmasAndRivalries.ts";
 import type {
   ClubDivision,
   ClubRivalryMatchEntry,
@@ -195,6 +196,9 @@ export function hydrateManagerCareer(raw: ManagerCareerState): ManagerCareerStat
     const week = typeof state.week === "number" && Number.isFinite(state.week) ? state.week : 1;
 
     state.rivalries = sanitizeRivalries(state.rivalries);
+    if (state.userTeam && state.clubs) {
+      state.rivalries = seedHistoricRivalries(state.userTeam, state.clubs, state.rivalries);
+    }
     state.talks = sanitizeTalkState(state.talks, season, week);
     state.customClub = sanitizeCustomClubState(state.customClub, season);
     state.rosterChemistry =

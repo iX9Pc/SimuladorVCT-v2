@@ -714,17 +714,32 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
             statusLabel = `${s0}-${s1} · R${liveShown}`;
           }
 
+          const hasPendingTimeoutHere = Boolean(
+            props.externalTimeoutPrompt && props.externalTimeoutPrompt.mapIdx === idx
+          );
+          const isLiveNowHere = !liveFinished && !mapConcluded && idx === liveMapIdx;
+
           return (
             <button
               key={`${m.mapName}-${idx}`}
               type="button"
               disabled={locked}
               onClick={() => selectTab(idx)}
-              title={winnerName ? `Mapa ganado por ${winnerName}` : undefined}
+              title={
+                hasPendingTimeoutHere
+                  ? `Pausa táctica activa en Mapa ${idx + 1} (${m.mapName})`
+                  : winnerName
+                    ? `Mapa finalizado · Ganado por ${winnerName}`
+                    : undefined
+              }
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-mono text-[11px] font-semibold uppercase transition-colors cursor-pointer disabled:opacity-35 ${
                 isAct
-                  ? "bg-elevated text-ink border border-line-strong"
-                  : "text-ink-muted hover:text-ink"
+                  ? hasPendingTimeoutHere
+                    ? "bg-purple-tac/15 text-ink border border-purple-tac/60"
+                    : "bg-elevated text-ink border border-line-strong"
+                  : hasPendingTimeoutHere
+                    ? "border border-purple-tac/45 bg-purple-tac/10 text-purple-tac hover:text-ink"
+                    : "text-ink-muted hover:text-ink"
               }`}
             >
               {winnerColor && (
@@ -737,6 +752,19 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
               <span>
                 M{idx + 1} · {m.mapName} <span className="opacity-75">({statusLabel})</span>
               </span>
+              {hasPendingTimeoutHere ? (
+                <span className="rounded bg-purple-tac/25 px-1 py-0.5 text-[9px] font-bold tracking-wider text-purple-tac leading-none">
+                  PAUSA
+                </span>
+              ) : mapConcluded && !liveFinished ? (
+                <span className="rounded bg-canvas/80 px-1 py-0.5 text-[9px] font-semibold tracking-wider text-ink-muted leading-none">
+                  FIN
+                </span>
+              ) : isLiveNowHere ? (
+                <span className="rounded bg-vct/20 px-1 py-0.5 text-[9px] font-bold tracking-wider text-vct leading-none">
+                  VIVO
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -861,16 +889,45 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
         </div>
       </section>
 
-      {/* LIVE HEAD COACH TACTICAL TIMEOUT BRIEFING */}
+      {/* LIVE HEAD COACH TACTICAL TIMEOUT BRIEFING (aislado estrictamente al mapa en pausa) */}
       {props.externalTimeoutPrompt &&
         props.onExternalChooseDirective &&
-        props.onExternalAutoDirective && (
+        props.onExternalAutoDirective &&
+        (!isSeriesView && activeMapIdx === props.externalTimeoutPrompt.mapIdx ? (
           <CoachTimeoutPanel
             prompt={props.externalTimeoutPrompt}
             onChooseDirective={props.onExternalChooseDirective}
             onAutoDecide={props.onExternalAutoDirective}
           />
-        )}
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-tac/45 bg-purple-tac/10 px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-secondary">
+              <span className="rounded border border-purple-tac/50 bg-purple-tac/20 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-purple-tac">
+                PAUSA EN M{props.externalTimeoutPrompt.mapIdx + 1}
+              </span>
+              <span>
+                DT <b className="text-ink">{props.externalTimeoutPrompt.coachName}</b> espera tu decisión en{" "}
+                <b className="text-ink">
+                  M{props.externalTimeoutPrompt.mapIdx + 1} ·{" "}
+                  {props.externalTimeoutPrompt.mapName ||
+                    series.maps[props.externalTimeoutPrompt.mapIdx]?.mapName ||
+                    "Mapa en vivo"}
+                </b>{" "}
+                (R{props.externalTimeoutPrompt.roundNum}).{" "}
+                {!isSeriesView && activeMapIdx < props.externalTimeoutPrompt.mapIdx
+                  ? `Estás consultando el mapa finalizado M${activeMapIdx + 1} (${activeMap.mapName}).`
+                  : ""}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => selectTab(props.externalTimeoutPrompt!.mapIdx)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-purple-tac/60 bg-purple-tac/20 px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wide text-purple-tac hover:bg-purple-tac/30 transition-colors cursor-pointer shrink-0"
+            >
+              <span>Volver a M{props.externalTimeoutPrompt.mapIdx + 1} en vivo →</span>
+            </button>
+          </div>
+        ))}
 
       {/* FULL COMPOSITION SIDE CARDS (Single Map View) */}
       {!isSeriesView && (
