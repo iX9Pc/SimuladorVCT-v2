@@ -1,4 +1,5 @@
 import { BALANCE_CONFIG, makeStablePlayerId } from "../../core/balanceConfig.ts";
+import { sanitizeVctRecordBook } from "../../core/index.ts";
 import { seedHistoricRivalries } from "./dilemmasAndRivalries.ts";
 import type {
   ClubDivision,
@@ -205,6 +206,20 @@ export function hydrateManagerCareer(raw: ManagerCareerState): ManagerCareerStat
       typeof state.rosterChemistry === "number" && Number.isFinite(state.rosterChemistry)
         ? Math.max(45, Math.min(100, state.rosterChemistry))
         : 84;
+    const intlCounts: Record<string, number> = {};
+    if (Array.isArray(state.seasonHistory)) {
+      for (const sh of state.seasonHistory) {
+        if (sh.m1 && sh.m1 !== "-") intlCounts[sh.m1] = (intlCounts[sh.m1] || 0) + 1;
+        if (sh.m2 && sh.m2 !== "-") intlCounts[sh.m2] = (intlCounts[sh.m2] || 0) + 1;
+        if (sh.champions && sh.champions !== "-") {
+          intlCounts[sh.champions] = (intlCounts[sh.champions] || 0) + 1;
+        }
+      }
+    }
+    state.recordBook = sanitizeVctRecordBook(state.recordBook, season, {
+      existingIntlTitlesByClub: intlCounts,
+      legacyCareerHistoryCount: Array.isArray(state.seasonHistory) ? state.seasonHistory.length : 0
+    });
     state.schemaVersion = CURRENT_MANAGER_SCHEMA_VERSION;
     return state;
   } catch (err) {
@@ -214,6 +229,7 @@ export function hydrateManagerCareer(raw: ManagerCareerState): ManagerCareerStat
       rivalries: sanitizeRivalries((raw as Partial<ManagerCareerState>)?.rivalries),
       talks: createEmptyManagerTalkState(raw?.season ?? 2027, raw?.week ?? 1),
       customClub: sanitizeCustomClubState((raw as Partial<ManagerCareerState>)?.customClub, raw?.season ?? 2027),
+      recordBook: sanitizeVctRecordBook((raw as Partial<ManagerCareerState>)?.recordBook, raw?.season ?? 2027),
       schemaVersion: CURRENT_MANAGER_SCHEMA_VERSION
     };
   }

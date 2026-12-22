@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { getRegionalVenue, getSeasonVenues } from "../../core/index.ts";
+import { RecordBookPanel } from "../../components/RecordBookPanel.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -1350,8 +1351,10 @@ export function NewsTab() {
   if (!M) return null;
 
   const list = M.news.filter((n) => newsFilter === "ALL" || n.cat === newsFilter);
+  const recordNewsCount = M.news.filter((n) => n.cat === "RECORD").length;
   const cats: ReadonlyArray<["ALL" | NewsCategory, string]> = [
     ["ALL", `TODOS (${M.news.length})`],
+    ["RECORD", recordNewsCount > 0 ? `RÉCORDS (${recordNewsCount})` : "RÉCORDS"],
     ["RUMOR", "RUMORES"],
     ["UPSET", "UPSETS"],
     ["DRAMA", "DRAMA"],
@@ -1382,10 +1385,15 @@ export function NewsTab() {
       <div className="news-grid">
         {list.length > 0 ? (
           list.map((n) => (
-            <article key={n.id} className={`news-card news-card-full ${n.hot ? "is-hot" : ""}`}>
+            <article
+              key={n.id}
+              className={`news-card news-card-full ${n.cat === "RECORD" ? "is-record" : n.hot ? "is-hot" : ""}`}
+            >
               <div className="news-head mono">
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>{n.cat}</span>
+                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>
+                    {n.cat === "RECORD" ? "RÉCORD" : n.cat}
+                  </span>
                   {n.source && <span className="news-source">{n.source}</span>}
                 </div>
                 <span style={{ color: "var(--mut)" }}>
@@ -1393,6 +1401,21 @@ export function NewsTab() {
                 </span>
               </div>
               <h3>{n.headline}</h3>
+              {n.recordComparison && (
+                <div className="news-record-compare">
+                  <span>
+                    Antes: <b>{n.recordComparison.before}</b>
+                  </span>
+                  <span>
+                    Nueva marca: <b className="val-new">{n.recordComparison.after}</b>
+                  </span>
+                  {n.recordComparison.dethroned && (
+                    <span>
+                      Destronado: <b>{n.recordComparison.dethroned}</b>
+                    </span>
+                  )}
+                </div>
+              )}
               <p>{n.body}</p>
               {n.quote && <blockquote className="news-quote">{n.quote}</blockquote>}
               {n.teams.length > 0 && (
@@ -1421,13 +1444,16 @@ export function NewsTab() {
 
 export function FinanceTab() {
   const M = useManagerStore((s) => s.career);
-  const [subView, setSubView] = useState<"finance" | "hof" | "awards" | "achievements">("finance");
+  const [subView, setSubView] = useState<"finance" | "records" | "hof" | "awards" | "achievements">("finance");
   if (!M) return null;
 
   const club = M.clubs[M.userTeam];
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
   const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
+  const brokenRecordsCount = M.recordBook
+    ? Object.values(M.recordBook.worldRecords).filter((e) => e.current?.isOriginalSeed === false).length
+    : 0;
 
   return (
     <>
@@ -1439,6 +1465,13 @@ export function FinanceTab() {
             onClick={() => setSubView("finance")}
           >
             FINANZAS &amp; PALMARÉS
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "records" ? "active" : ""}`}
+            onClick={() => setSubView("records")}
+          >
+            LIBRO DE RÉCORDS{brokenRecordsCount > 0 ? ` (${brokenRecordsCount})` : ""}
           </button>
           <button
             type="button"
@@ -1469,7 +1502,14 @@ export function FinanceTab() {
         />
       </div>
 
-      {subView === "hof" ? (
+      {subView === "records" && M.recordBook ? (
+        <RecordBookPanel
+          recordBook={M.recordBook}
+          season={M.season}
+          userClub={M.userTeam}
+          userRegion={club.reg}
+        />
+      ) : subView === "hof" ? (
         <HallOfFamePanel />
       ) : subView === "awards" ? (
         <SeasonAwardsPanel />

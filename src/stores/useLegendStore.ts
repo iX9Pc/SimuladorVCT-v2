@@ -3,25 +3,39 @@ import {
   AGENTS,
   ALL_MAPS,
   DEFAULT_ACTIVE_MAPS,
+  PRE_2027_INTL_TITLES,
   ROLE_DEFAULT_AGENTS,
   STORAGE_KEYS,
+  buildRecordNewsDrafts,
+  checkRecordAnniversaries,
+  computeLegendRecordBonuses,
+  createInitialVctRecordBook,
+  evaluateClubIntlTitlesRecord,
+  evaluateClubSeriesOutcome,
+  evaluateSeriesForRecords,
   formatTournamentVenueBanner,
   getSeasonVenues,
+  getWorldThresholdsSnapshot,
+  resetRecordBookSeasonBests,
   resimulateMapFromCheckpoint,
   rotateActiveMapPool,
   runCoachVeto,
+  sanitizeVctRecordBook,
   simMatch
 } from "../core/index.ts";
 import type {
   Coach,
+  LiveRecordBreakAlert,
   MapName,
   MatchResult,
   Player,
+  RecordId,
   Region,
   RoleName,
   SeriesResult,
   TeamInput,
-  TeamMeta
+  TeamMeta,
+  VctRecordBook
 } from "../core/index.ts";
 import { applyTeamColorsForPair, computeSeriesStats } from "../features/broadcast/stats.ts";
 import {
@@ -206,7 +220,77 @@ function hydrateLegendCareer(raw: LegendCareerState): LegendCareerState {
   if (raw.pendingSeasonRecap === undefined) raw.pendingSeasonRecap = null;
   if (!Array.isArray(raw.seasonRecaps)) raw.seasonRecaps = [];
   if (typeof raw.mvpInterviewsCompleted !== "number") raw.mvpInterviewsCompleted = 0;
+  if (!Array.isArray(raw.recordMilestones)) raw.recordMilestones = [];
+  const intlCounts: Record<string, number> = {};
+  if (Array.isArray(raw.trophies)) {
+    for (const tr of raw.trophies) {
+      if ((tr.tier === "MASTERS" || tr.tier === "CHAMPIONS") && tr.club) {
+        intlCounts[tr.club] = (intlCounts[tr.club] || 0) + 1;
+      }
+    }
+  }
+  raw.recordBook = sanitizeVctRecordBook(raw.recordBook, raw.season || 2027, {
+    existingIntlTitlesByClub: intlCounts,
+    legacyCareerHistoryCount: Array.isArray(raw.seasonHistory) ? raw.seasonHistory.length : 0
+  });
   return migrateLegendSave(raw);
+}
+
+const OFFICIAL_VCT_LEGEND_PHASES = new Set<string>([
+  "KICKOFF",
+  "MASTERS_1",
+  "PLAYINS_C1",
+  "CUP_1",
+  "MASTERS_2",
+  "PLAYINS_C2",
+  "CUP_2",
+  "CHAMPIONS"
+]);
+
+function isLegendFixtureOfficialVct(fixture: LegendMatchFixture): boolean {
+  return OFFICIAL_VCT_LEGEND_PHASES.has(fixture.phase);
+}
+
+function ensureLegendRecordBook(C: LegendCareerState): VctRecordBook {
+  if (!C.recordBook || !C.recordBook.worldRecords) {
+    C.recordBook = sanitizeVctRecordBook(C.recordBook, C.season || 2027);
+  }
+  return C.recordBook;
+}
+
+function buildLegendActivePlayerMap(
+  teamsDb: Record<string, Player[]>
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const [club, roster] of Object.entries(teamsDb || {})) {
+    for (const pl of roster || []) {
+      map[pl.n.trim().toLowerCase()] = club;
+    }
+  }
+  return map;
+}
+
+function previewLegendLiveRecordAlerts(
+  C: LegendCareerState,
+  fixture: LegendMatchFixture,
+  series: SeriesResult,
+  teamsDb: Record<string, Player[]>
+): { liveRecordAlerts: LiveRecordBreakAlert[]; preMatchRecordThresholds: Record<RecordId, number> } {
+  const cloneBook = structuredClone(ensureLegendRecordBook(C));
+  const preMatchRecordThresholds = getWorldThresholdsSnapshot(cloneBook);
+  const res = evaluateSeriesForRecords(cloneBook, series, {
+    matchId: `L_${C.season}_${fixture.id}_preview`,
+    tournament: fixture.stageLabel,
+    season: C.season,
+    week: C.stepInSeason + 1,
+    regionA: C.club.territory,
+    regionB: fixture.opponentTerritory,
+    userClub: C.club.name,
+    userPlayerName: C.player.username,
+    isOfficialVct: isLegendFixtureOfficialVct(fixture),
+    activePlayerClubMap: buildLegendActivePlayerMap(teamsDb)
+  });
+  return { liveRecordAlerts: res.liveAlerts, preMatchRecordThresholds };
 }
 
 function maybeTriggerFatigueInjury(C: LegendCareerState, cause: string): LegendInjuryState | null {
@@ -1789,7 +1873,98 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       isMvp
     });
     const globalBatch = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 3);
-    prependLegendNews(C, userMatchArticle ? [userMatchArticle, ...globalBatch] : globalBatch);
+
+    // Evaluate VCT Historical Records (3 tiers: World, Club/Region, Personal)
+    const recBook = ensureLegendRecordBook(C);
+    const activeMap = buildLegendActivePlayerMap(db.teams);
+    const isOfficialVct = isLegendFixtureOfficialVct(payload.fixture);
+    const matchId = `L_${C.season}_S${C.stepInSeason}_${payload.fixture.id}`;
+    const seriesRecEval = evaluateSeriesForRecords(recBook, series, {
+      matchId,
+      tournament: payload.fixture.stageLabel,
+      season: C.season,
+      week: C.stepInSeason,
+      regionA: C.club.territory,
+      regionB: payload.fixture.opponentTerritory,
+      userClub: C.club.name,
+      userPlayerName: p.username,
+      isOfficialVct,
+      activePlayerClubMap: activeMap
+    });
+    const winClub = won ? C.club.name : payload.fixture.opponentName;
+    const loseClub = won ? payload.fixture.opponentName : C.club.name;
+    const streakRecEvs = evaluateClubSeriesOutcome(recBook, {
+      matchId,
+      winnerClub: winClub,
+      loserClub: loseClub,
+      tournament: payload.fixture.stageLabel,
+      season: C.season,
+      week: C.stepInSeason,
+      isOfficialVct
+    });
+    const intlTitleEvs =
+      won &&
+      payload.fixture.isFinal &&
+      (payload.fixture.phase === "MASTERS_1" ||
+        payload.fixture.phase === "MASTERS_2" ||
+        payload.fixture.phase === "CHAMPIONS")
+        ? evaluateClubIntlTitlesRecord(recBook, {
+            matchId: `${matchId}_title`,
+            clubName: C.club.name,
+            totalIntlTitles:
+              (PRE_2027_INTL_TITLES[C.club.name] || 0) +
+              (C.trophies || []).filter(
+                (t) => t.club === C.club.name && (t.tier === "MASTERS" || t.tier === "CHAMPIONS")
+              ).length,
+            tournament: payload.fixture.stageLabel,
+            season: C.season,
+            week: C.stepInSeason
+          })
+        : [];
+
+    const allRecEvs = [...seriesRecEval.events, ...streakRecEvs, ...intlTitleEvs];
+    const recDrafts = [
+      ...buildRecordNewsDrafts(allRecEvs, { activePlayerClubMap: activeMap }),
+      ...checkRecordAnniversaries(recBook, C.season, C.stepInSeason)
+    ];
+    const phaseShort = getPhaseMeta(payload.fixture.phase, C.season, C.club.territory).short;
+    const recNewsItems: LegendNewsItem[] = recDrafts.map((d) => ({
+      id: `LREC-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      season: C.season,
+      phaseLabel: phaseShort,
+      cat: d.cat,
+      source: d.source,
+      headline: d.title,
+      body: d.body,
+      quote: d.quote,
+      teams: d.teams,
+      hot: d.hot,
+      recordTier: d.tier,
+      recordId: d.recordId,
+      recordComparison: d.comparison,
+      isNearMiss: d.isNearMiss,
+      isBitterFeat: d.isBitterFeat
+    }));
+
+    const legBon = computeLegendRecordBonuses(allRecEvs, p.username, C.club.name);
+    if (legBon.hypeDelta > 0) p.hype = clamp(p.hype + legBon.hypeDelta, 0, 100);
+    if (legBon.moraleDelta > 0) p.morale = clamp(p.morale + legBon.moraleDelta, 0, 100);
+    if (legBon.coachTrustDelta > 0) p.coachTrust = clamp(p.coachTrust + legBon.coachTrustDelta, 0, 100);
+    if (legBon.marketBoostPct > 0) {
+      p.reputation = clamp(p.reputation + Math.round(legBon.marketBoostPct / 3), 0, 100);
+      const sponsorSpot = Math.round((legBon.marketBoostPct / 100) * Math.max(15000, p.annualSalary * 0.25));
+      if (sponsorSpot > 0) {
+        pushFinance(C, `Bono mediático por Récord Histórico VCT`, sponsorSpot);
+      }
+    }
+    if (legBon.milestones.length > 0) {
+      C.recordMilestones = [...legBon.milestones, ...(C.recordMilestones || [])].slice(0, 40);
+    }
+
+    prependLegendNews(
+      C,
+      [...recNewsItems, ...(userMatchArticle ? [userMatchArticle] : []), ...globalBatch]
+    );
 
     // Update mid-season Contract RT transparency & refine hidden POT range
     const midRt = calcSeasonContractRT(C);
@@ -2303,6 +2478,8 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           }
         ],
         injury: null,
+        recordBook: createInitialVctRecordBook("2027-01-01", 2027),
+        recordMilestones: [],
         retired: false,
         lastSavedAt: nowTimeStr()
       };
@@ -2416,6 +2593,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
       const { series } = simulateSeriesForFixture(cur, fixture);
       const meta = buildLegendMatchMeta(fixture, cur.club.name, cur.season, cur.club.territory);
+      const liveRecPreview = previewLegendLiveRecordAlerts(cur, fixture, series, db.teams);
       const payload: LegendViewerPayload = {
         teamA: cur.club.name,
         teamB: fixture.opponentName,
@@ -2424,7 +2602,9 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         meta,
         userTeamIdx: 0,
         fixture,
-        preMatchFocus: cur.preMatchFocus
+        preMatchFocus: cur.preMatchFocus,
+        liveRecordAlerts: liveRecPreview.liveRecordAlerts,
+        preMatchRecordThresholds: liveRecPreview.preMatchRecordThresholds
       };
 
       if (watchLive) {
@@ -2836,6 +3016,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       C.seasonSeriesWins = 0;
       C.seasonSeriesLosses = 0;
       C.offseasonTryoutsLeft = 3;
+      if (C.recordBook) resetRecordBookSeasonBests(C.recordBook);
 
       if (p.contractSeasonsLeft <= 0) p.contractSeasonsLeft = 1;
       p.contractEndSeason = getContractEndSeason(C.season, p.contractSeasonsLeft);
@@ -4154,8 +4335,19 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
           hypeDelta: resolved.hypeDelta
         };
 
+        const refreshedRecPreview = previewLegendLiveRecordAlerts(
+          career,
+          payload.fixture,
+          nextSeries,
+          useDbStore.getState().teams
+        );
         set({
-          viewerPayload: { ...payload, series: nextSeries },
+          viewerPayload: {
+            ...payload,
+            series: nextSeries,
+            liveRecordAlerts: refreshedRecPreview.liveRecordAlerts,
+            preMatchRecordThresholds: refreshedRecPreview.preMatchRecordThresholds
+          },
           viewerDecisionPrompt: null,
           viewerDecisionOutcomes: [...st.viewerDecisionOutcomes, outcome],
           viewerAutoPlaying: true

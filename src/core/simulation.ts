@@ -570,7 +570,7 @@ export function simMatch(
       score: [sc[0], sc[1]]
     });
 
-    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 40) break;
+    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 100) break;
   }
 
   return {
@@ -1561,7 +1561,7 @@ export function resimulateMapFromCheckpoint(
   }
 
   while (true) {
-    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 40) break;
+    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 100) break;
     n++;
     if (n === 13 || n === 25) {
       if (n === 13) {
@@ -1803,7 +1803,7 @@ export function resimulateMapFromCheckpoint(
     });
 
     if (directiveLeft > 0) directiveLeft--;
-    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 40) break;
+    if (((sc[0] >= 13 || sc[1] >= 13) && Math.abs(sc[0] - sc[1]) >= 2) || n >= 100) break;
   }
 
   return {

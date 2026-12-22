@@ -2,25 +2,45 @@ import { create } from "zustand";
 import {
   ALL_MAPS,
   DEFAULT_ACTIVE_MAPS,
+  PRE_2027_INTL_TITLES,
   ROLE_DEFAULT_AGENTS,
   STORAGE_KEYS,
+  buildRecordNewsDrafts,
+  checkRecordAnniversaries,
+  computeManagerRecordBonuses,
+  createInitialVctRecordBook,
+  evaluateClubIntlTitlesRecord,
+  evaluateClubSeriesOutcome,
+  evaluateSeriesForRecords,
+  findPendingRecordRematch,
   generateCoachTimeoutPrompt,
+  getPlayerActiveWorldRecords,
   getPrimaryRoleFromStr,
+  getRecordMarketValueMultiplier,
+  getRecordSalaryDemandMultiplier,
   getSeasonVenues,
+  getWorldThresholdsSnapshot,
+  resetRecordBookSeasonBests,
   resimulateMapFromCheckpoint,
   rotateActiveMapPool,
   runCoachVeto,
+  sanitizeVctRecordBook,
   shouldCoachCallLiveTimeout,
   simMatch
 } from "../core/index.ts";
 import { useAudioStore } from "./useAudioStore.ts";
 import type {
+  LiveRecordBreakAlert,
   LiveTimeoutPrompt,
   MapName,
+  RecordBreakEvent,
+  RecordId,
+  RecordNewsDraft,
   SeriesFormat,
   SeriesResult,
   TacticalDirective,
-  TeamInput
+  TeamInput,
+  VctRecordBook
 } from "../core/index.ts";
 import { applyTeamColorsForPair, computeSeriesStats } from "../features/broadcast/stats.ts";
 import {
@@ -263,7 +283,197 @@ function pushNewsDraft(M: ManagerCareerState, draft: NewsDraft): void {
     w: M.week,
     ...draft
   });
-  if (M.news.length > 45) M.news = M.news.slice(0, 45);
+  if (M.news.length > 55) M.news = M.news.slice(0, 55);
+}
+
+function ensureRecordBook(M: ManagerCareerState): VctRecordBook {
+  if (!M.recordBook || !M.recordBook.worldRecords) {
+    M.recordBook = sanitizeVctRecordBook(M.recordBook, M.season || 2027);
+  }
+  return M.recordBook;
+}
+
+function buildActivePlayerClubMap(M: ManagerCareerState): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const [clubName, club] of Object.entries(M.clubs || {})) {
+    for (const pl of club.players || []) {
+      map[pl.n.trim().toLowerCase()] = clubName;
+    }
+  }
+  return map;
+}
+
+function pushRecordDraftsToManager(M: ManagerCareerState, drafts: RecordNewsDraft[]): void {
+  if (!drafts.length) return;
+  M.news = M.news || [];
+  for (const d of drafts) {
+    M.news.unshift({
+      id: `REC-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      s: M.season,
+      w: M.week,
+      cat: d.cat,
+      headline: d.title,
+      body: d.body,
+      quote: d.quote,
+      source: d.source,
+      teams: d.teams,
+      hot: d.hot,
+      recordTier: d.tier,
+      recordId: d.recordId,
+      recordComparison: d.comparison,
+      isNearMiss: d.isNearMiss,
+      isBitterFeat: d.isBitterFeat
+    });
+  }
+  if (M.news.length > 55) M.news = M.news.slice(0, 55);
+}
+
+function applyManagerRecordEventsAndBonuses(
+  M: ManagerCareerState,
+  events: RecordBreakEvent[],
+  activeMap: Record<string, string>
+): void {
+  if (!events.length) return;
+  const drafts = buildRecordNewsDrafts(events, { activePlayerClubMap: activeMap });
+  pushRecordDraftsToManager(M, drafts);
+
+  // Boost rivalry heat when a dethronement creates a rematch involving userTeam
+  const book = ensureRecordBook(M);
+  for (const ev of events) {
+    if (ev.tier === "world" && ev.kind === "broken" && ev.dethronedHolders.length > 0) {
+      const deth = ev.dethronedHolders[0];
+      const dClub = activeMap[deth.name.trim().toLowerCase()] || deth.club || "";
+      if (dClub && dClub !== ev.holderClub) {
+        const rivalClub =
+          ev.holderClub === M.userTeam ? dClub : dClub === M.userTeam ? ev.holderClub : null;
+        if (rivalClub && M.clubs[rivalClub]) {
+          M.rivalries = M.rivalries || {};
+          const prev = M.rivalries[rivalClub];
+          M.rivalries[rivalClub] = {
+            opponent: rivalClub,
+            heat: Math.min(100, (prev?.heat || 25) + 14),
+            wins: prev?.wins || 0,
+            losses: prev?.losses || 0,
+            lastSeason: M.season,
+            lastWeek: M.week,
+            reason: `Revancha por récord histórico (${ev.recordLabel})`,
+            history: prev?.history || [],
+            streak: prev?.streak || 0,
+            preMatchStance: prev?.preMatchStance ?? null
+          };
+        }
+      }
+    }
+  }
+
+  // Apply capped Manager Mode bonuses if user club/player achieved a record
+  const bon = computeManagerRecordBonuses(events, M.userTeam);
+  if (bon.boardDelta > 0 || bon.cashBonus > 0 || bon.teamMoraleDelta > 0) {
+    if (bon.boardDelta > 0) {
+      adjustBoard(M, bon.boardDelta, "Récord Histórico VCT");
+    }
+    if (bon.cashBonus > 0 && M.clubs[M.userTeam]) {
+      M.clubs[M.userTeam].budget += bon.cashBonus;
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Bono comercial por Récord VCT (${bon.summaryLabels[0] || "Hito"})`,
+        amount: bon.cashBonus
+      });
+    }
+    if (bon.repDelta > 0) {
+      M.career.objectiveRepBonus = (M.career.objectiveRepBonus || 0) + bon.repDelta;
+    }
+    const myClub = M.clubs[M.userTeam];
+    if (myClub) {
+      myClub.players.forEach((p) => {
+        const extra = bon.protagonistMorale[p.n] || 0;
+        const delta = extra > 0 ? extra : !p.sub ? bon.teamMoraleDelta : 0;
+        if (delta > 0) p.morale = clamp(p.morale + delta, 15, 100);
+      });
+    }
+    addInbox(
+      M,
+      "RÉCORD",
+      `¡Récord VCT en ${M.userTeam}!`,
+      `${bon.summaryLabels.join(" · ")}. Impacto: +${bon.boardDelta} Confianza, +${fmtMoney(bon.cashBonus)} comercial y +${bon.teamMoraleDelta} Moral al equipo.`
+    );
+  }
+  void book;
+}
+
+function evaluateManagerMatchRecords(
+  M: ManagerCareerState,
+  m: ManagerMatch,
+  series: SeriesResult
+): { liveAlerts: LiveRecordBreakAlert[]; preMatchThresholds: Record<RecordId, number> } {
+  const book = ensureRecordBook(M);
+  const preMatchThresholds = getWorldThresholdsSnapshot(book);
+  if (!m.teamA || !m.teamB) return { liveAlerts: [], preMatchThresholds };
+
+  const isOfficialVct = !m.stage.startsWith("challengers") && m.stage !== "ascension";
+  const activeMap = buildActivePlayerClubMap(M);
+  const tournamentLabel = m.label || m.stage.toUpperCase();
+
+  // Check if this match resolves a pending record rematch
+  const pendingRematch = findPendingRecordRematch(book, m.teamA, m.teamB);
+  if (pendingRematch) {
+    pendingRematch.resolved = true;
+    const winClub = series.seriesScore[0] >= series.seriesScore[1] ? m.teamA : m.teamB;
+    const loseClub = winClub === m.teamA ? m.teamB : m.teamA;
+    pushNewsDraft(M, {
+      cat: "DRAMA",
+      source: "VLR.GG · REVANCHA HISTÓRICA",
+      headline: `Revancha por el récord resuelta: ${winClub} se impone ${series.seriesScore[0]}-${series.seriesScore[1]} a ${loseClub}`,
+      body: `El esperado reencuentro entre ${pendingRematch.newHolderName} (${pendingRematch.newHolderClub}) y el destronado ${pendingRematch.dethronedName} (${pendingRematch.dethronedClub}) tras el récord de ${pendingRematch.recordLabel.toLowerCase()} cayó del lado de ${winClub} en ${tournamentLabel}.`,
+      quote: `"Estos partidos con historia detrás se juegan con el corazón a mil." — Broadcast Desk`,
+      teams: [m.teamA, m.teamB],
+      hot: m.teamA === M.userTeam || m.teamB === M.userTeam
+    });
+  }
+
+  const res = evaluateSeriesForRecords(book, series, {
+    matchId: `M_${M.season}_W${M.week}_${m.id}`,
+    tournament: tournamentLabel,
+    season: M.season,
+    week: M.week,
+    regionA: M.clubs[m.teamA]?.reg,
+    regionB: M.clubs[m.teamB]?.reg,
+    userClub: M.userTeam,
+    isOfficialVct,
+    activePlayerClubMap: activeMap
+  });
+
+  const winnerClub = series.seriesScore[0] >= series.seriesScore[1] ? m.teamA : m.teamB;
+  const loserClub = winnerClub === m.teamA ? m.teamB : m.teamA;
+  const streakEvs = evaluateClubSeriesOutcome(book, {
+    matchId: `M_${M.season}_W${M.week}_${m.id}`,
+    winnerClub,
+    loserClub,
+    tournament: tournamentLabel,
+    season: M.season,
+    week: M.week,
+    isOfficialVct
+  });
+
+  applyManagerRecordEventsAndBonuses(M, [...res.events, ...streakEvs], activeMap);
+  return { liveAlerts: res.liveAlerts, preMatchThresholds };
+}
+
+function countClubIntlTitlesInCareer(M: ManagerCareerState, clubName: string): number {
+  let total = PRE_2027_INTL_TITLES[clubName] || 0;
+  for (const sh of M.seasonHistory || []) {
+    if (sh.m1 === clubName) total++;
+    if (sh.m2 === clubName) total++;
+    if (sh.champions === clubName) total++;
+  }
+  // Include current season completed titles if not yet pushed into seasonHistory
+  if (!M.schedule.seasonClosed) {
+    if (M.schedule.stage1.mastersChamp === clubName) total++;
+    if (M.schedule.stage2.mastersChamp === clubName) total++;
+    if (M.schedule.championsChamp === clubName) total++;
+  }
+  return total;
 }
 
 function adjustBoard(M: ManagerCareerState, delta: number, reason: string | null = null): void {
@@ -1887,6 +2097,19 @@ function processStageTransitions(
         "Gran campaña internacional: +$150,000 (+16 Confianza)."
       );
     }
+
+    // Check VCT all-time international titles record
+    const book = ensureRecordBook(M);
+    const totalTitles = countClubIntlTitlesInCareer(M, stageObj.mastersChamp);
+    const titleEvs = evaluateClubIntlTitlesRecord(book, {
+      matchId: `M_${M.season}_MASTERS${stageNum}_${gfMs.id}`,
+      clubName: stageObj.mastersChamp,
+      totalIntlTitles: totalTitles,
+      tournament: `VCT Masters ${mVenueEnd.city}`,
+      season: M.season,
+      week: M.week
+    });
+    applyManagerRecordEventsAndBonuses(M, titleEvs, buildActivePlayerClubMap(M));
   }
 }
 
@@ -2295,6 +2518,31 @@ function closeCurrentSeason(
         `Premio de $400,000 ingresado (+25 Confianza) en el ${closeVenues.champions.arena}.`
       );
     }
+
+    // Check VCT all-time international titles record for Champions winner
+    const book = ensureRecordBook(M);
+    const prevCount =
+      (PRE_2027_INTL_TITLES[sc.championsChamp] || 0) +
+      (M.seasonHistory || []).reduce(
+        (acc, sh) =>
+          acc +
+          (sh.m1 === sc.championsChamp ? 1 : 0) +
+          (sh.m2 === sc.championsChamp ? 1 : 0) +
+          (sh.champions === sc.championsChamp ? 1 : 0),
+        0
+      ) +
+      (sc.stage1.mastersChamp === sc.championsChamp ? 1 : 0) +
+      (sc.stage2.mastersChamp === sc.championsChamp ? 1 : 0) +
+      1;
+    const chTitleEvs = evaluateClubIntlTitlesRecord(book, {
+      matchId: `M_${M.season}_CHAMPIONS_${gfCh.id}`,
+      clubName: sc.championsChamp,
+      totalIntlTitles: prevCount,
+      tournament: `VALORANT Champions ${closeVenues.champions.city}`,
+      season: M.season,
+      week: M.week
+    });
+    applyManagerRecordEventsAndBonuses(M, chTitleEvs, buildActivePlayerClubMap(M));
   }
 
   M.seasonHistory.unshift({
@@ -2959,6 +3207,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         applyMatchImpactToClub(M, m.teamA, userSeries, 0, m.stage);
         applyMatchImpactToClub(M, m.teamB, userSeries, 1, m.stage);
         recordMatchNews(M, m, userSeries);
+        const userRecordEval = evaluateManagerMatchRecords(M, m, userSeries);
 
         if (m.nextId) {
           const list = findBracketListForMatch(M, m);
@@ -3067,7 +3316,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             meta: matchMeta,
             matchId: m.id,
             interactiveLive: opts.watchLive,
-            userTeamIdx: userIdx
+            userTeamIdx: userIdx,
+            liveRecordAlerts: userRecordEval.liveAlerts,
+            preMatchRecordThresholds: userRecordEval.preMatchThresholds
           };
         }
       }
@@ -3082,6 +3333,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
     evaluateObjectiveProgressAndMeetings(M, false);
     maybeGenerateIncomingOffer(M);
     generateWeeklyRumorsAndDrama(M);
+    const annDrafts = checkRecordAnniversaries(M.recordBook, M.season, M.week);
+    if (annDrafts.length > 0) pushRecordDraftsToManager(M, annDrafts);
 
     if (M.graceWeeks > 0) M.graceWeeks--;
     M.week++;
@@ -3401,6 +3654,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         pendingDilemma: null,
         lastDilemmaWeek: 0,
         rivalries: seedHistoricRivalries(teamName, clubs),
+        recordBook: createInitialVctRecordBook("2027-01-01", 2027),
         scoutMissions: [],
         scoutedPool: [],
         rookieDraft: null,
@@ -3618,6 +3872,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         freeCoaches: FREE_COACHES_SEED.map((c) => ({ ...c })),
         academy: [],
         inbox: [],
+        recordBook: createInitialVctRecordBook("2027-01-01", 2027),
         transferLog: draftedPlayers.map((p) => ({
           s: 2027,
           w: 1,
@@ -3778,6 +4033,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M.pendingSponsorOffer = null;
         M.pendingBoardMeeting = null;
         M.pendingSeasonRecap = null;
+        if (M.recordBook) resetRecordBookSeasonBests(M.recordBook);
         const rot =
           recap && recap.nextActivePool.length === 7
             ? {
@@ -3912,6 +4168,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         applyMatchImpactToClub(M, m.teamA, s, 0, m.stage);
         applyMatchImpactToClub(M, m.teamB, s, 1, m.stage);
         recordMatchNews(M, m, s);
+        evaluateManagerMatchRecords(M, m, s);
 
         if (m.nextId) {
           const list = findBracketListForMatch(M, m);
@@ -4613,17 +4870,25 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       if (!p) return;
       const diffMult = getDiffCfg(cur).costMult;
       const demands = calcChampionRenewalDemands(p, diffMult);
+      const recSalMult = getRecordSalaryDemandMultiplier(cur.recordBook, p.n);
+      const recValMult = getRecordMarketValueMultiplier(cur.recordBook, p.n);
+      const heldRecords = getPlayerActiveWorldRecords(cur.recordBook, p.n);
+      const wantedSalary = Math.round((demands.wantedSalary * recSalMult) / 100) * 100;
+      const reasonParts = [
+        demands.reasonTag,
+        heldRecords.length > 0 ? `Poseedor de Récord Histórico VCT (+${Math.round((recSalMult - 1) * 100)}% caché)` : ""
+      ].filter(Boolean);
       set({
         activeNeg: null,
         activeRenew: {
           idx,
           playerName: p.n,
           years: 2,
-          salary: demands.wantedSalary,
+          salary: wantedSalary,
           promisedRole: calcPlayerOvr(p) >= 85 ? "starter" : p.promisedRole || "rotation",
-          releaseClause: Math.round((calcPlayerValue(p) * 1.4) / 1000) * 1000,
+          releaseClause: Math.round((calcPlayerValue(p) * recValMult * 1.4) / 1000) * 1000,
           winBonus: demands.wantedWinBonus,
-          feedback: demands.reasonTag ? `Nota del agente: ${demands.reasonTag}.` : ""
+          feedback: reasonParts.length > 0 ? `Nota del agente: ${reasonParts.join(" · ")}.` : ""
         }
       });
     },
@@ -4646,7 +4911,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const diffMult = getDiffCfg(M).costMult;
       const ovr = calcPlayerOvr(p);
       const demands = calcChampionRenewalDemands(p, diffMult);
-      const wantedSal = demands.wantedSalary;
+      const recSalMult = getRecordSalaryDemandMultiplier(M.recordBook, p.n);
+      const heldRecords = getPlayerActiveWorldRecords(M.recordBook, p.n);
+      const wantedSal = Math.round((demands.wantedSalary * recSalMult) / 100) * 100;
       const wantsStarter = ovr >= 86;
 
       if (wantsStarter && activeRenew.promisedRole !== "starter" && activeRenew.salary < wantedSal * 1.18) {
@@ -4659,11 +4926,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         return;
       }
       if (activeRenew.salary < wantedSal * 0.94) {
+        const extraTag = [demands.reasonTag, heldRecords.length > 0 ? "Poseedor de Récord VCT" : ""]
+          .filter(Boolean)
+          .join(" · ");
         set({
           activeRenew: {
             ...activeRenew,
             feedback: `Oferta rechazada: ${p.n} pide al menos ${fmtMoney(wantedSal)}/sem${
-              demands.reasonTag ? ` (${demands.reasonTag})` : ""
+              extraTag ? ` (${extraTag})` : ""
             } para renovar ${activeRenew.years} temporada(s).`
           }
         });
@@ -4720,7 +4990,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         return;
       }
 
-      const rawVal = calcPlayerValue(target) || 50000;
+      const recValMult = getRecordMarketValueMultiplier(cur.recordBook, target.n);
+      const rawVal = Math.round(((calcPlayerValue(target) || 50000) * recValMult) / 1000) * 1000;
       const val = Math.round((rawVal * oppInfo.discountMult) / 1000) * 1000;
       const targetClause = target.releaseClause || Math.round((rawVal * 1.35) / 1000) * 1000;
       const baseSal = target.salary || calcPlayerSalary(target);
@@ -5862,7 +6133,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           liveWeekCtx.callsAppliedThisMatch += 1;
           const rebuiltM = cloneCareer(liveWeekCtx.baseCareer);
           const otherSeriesMap = new Map<string, SeriesResult>(liveWeekCtx.otherSeriesEntries);
-          finalizeWeekWithUserSeries(
+          const resyncedPayload = finalizeWeekWithUserSeries(
             rebuiltM,
             payload.matchId,
             updatedSeries,
@@ -5873,9 +6144,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
               extraCoachingCalls: liveWeekCtx.callsAppliedThisMatch
             }
           );
+          const finalPayload: ManagerViewerPayload = {
+            ...updatedPayload,
+            liveRecordAlerts: resyncedPayload?.liveRecordAlerts ?? updatedPayload.liveRecordAlerts,
+            preMatchRecordThresholds:
+              resyncedPayload?.preMatchRecordThresholds ?? updatedPayload.preMatchRecordThresholds
+          };
           commit(rebuiltM, {
-            lastSeriesRef: updatedPayload,
-            viewerPayload: updatedPayload,
+            lastSeriesRef: finalPayload,
+            viewerPayload: finalPayload,
             viewerTimeoutPrompt: null,
             viewerUsedTimeoutsByMap: nextUsedMap,
             viewerChallengeUsedTimeout: true

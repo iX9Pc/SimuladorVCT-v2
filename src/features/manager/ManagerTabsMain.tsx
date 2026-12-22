@@ -1,4 +1,4 @@
-import { Flame, MessageSquare, X } from "lucide-react";
+import { Award, Flame, MessageSquare, X } from "lucide-react";
 import { useState } from "react";
 import {
   AGENTS,
@@ -7,7 +7,10 @@ import {
   HUSH_MASTERY,
   calcCoachOvr,
   draftTeamComp,
+  findPendingRecordRematch,
+  formatRecordValue,
   getCoachTier,
+  getPlayerActiveWorldRecords,
   getSeasonVenues,
   resolveClubAccent,
   resolveHeroOpponentAccent
@@ -117,6 +120,7 @@ export function HubTab() {
     : null;
   const oppClub = oppName ? M.clubs[oppName] : null;
   const oppRivalry = oppName ? getRivalryRecord(M, oppName) : null;
+  const oppRecordRematch = oppName ? findPendingRecordRematch(M.recordBook, M.userTeam, oppName) : null;
   const isNextMatchClasico = Boolean(oppRivalry && isClasicoHeat(oppRivalry.heat));
   const objEval = evaluateSeasonObjective(M);
   const diffCfg = getDiffCfg(M);
@@ -484,6 +488,23 @@ export function HubTab() {
                   <span className="t-fmt-tag mono">BO{nextMatch.fmt}</span>
                 </div>
               </div>
+
+              {oppRecordRematch && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/45 bg-warn/10 px-3.5 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Award className="h-3.5 w-3.5 text-warn shrink-0" />
+                    <span className="text-ink truncate">
+                      <b className="text-warn">REVANCHA DE RÉCORD VCT:</b>{" "}
+                      <b>{oppRecordRematch.newHolderName}</b> ({oppRecordRematch.newHolderClub}) destronó a{" "}
+                      <b>{oppRecordRematch.dethronedName}</b> en {oppRecordRematch.recordLabel.toLowerCase()}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold text-warn tabular-nums shrink-0">
+                    {formatRecordValue(oppRecordRematch.recordId, oppRecordRematch.newValue)} vs{" "}
+                    {formatRecordValue(oppRecordRematch.recordId, oppRecordRematch.oldValue)}
+                  </span>
+                </div>
+              )}
 
               {/* H2H & Rivalry Pulse + Pre-Match Press Stance */}
               <div
@@ -1132,12 +1153,24 @@ export function SquadTab() {
               const talkCheck = canTalkToPlayer(syncedTalks, p.n, M.season, M.week);
               const concern = getTalkConcernMeta(p);
               const activePromise = getActivePromiseForPlayer(syncedTalks, p.n);
+              const activeWorldRecs = getPlayerActiveWorldRecords(M.recordBook, p.n);
 
               return (
                 <tr key={`${p.n}-${idx}`}>
                   <td style={{ textAlign: "left" }}>
                     <div>
                       <b>{p.n}</b>
+                      {activeWorldRecs.length > 0 && (
+                        <span
+                          className="igl-tag"
+                          style={{ color: "var(--gold)", borderColor: "var(--gold)" }}
+                          title={`Poseedor de Récord Histórico VCT: ${activeWorldRecs
+                            .map((r) => `${r.label} (${formatRecordValue(r.id, r.current?.value ?? 0)})`)
+                            .join(" · ")}`}
+                        >
+                          ★ RÉCORD VCT{activeWorldRecs.length > 1 ? ` ×${activeWorldRecs.length}` : ""}
+                        </span>
+                      )}
                       {p.isAcademy && (
                         <span className="igl-tag" style={{ color: "var(--ok)", borderColor: "var(--ok)" }}>
                           ACAD

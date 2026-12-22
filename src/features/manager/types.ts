@@ -1,12 +1,16 @@
 import type {
   Coach,
   CustomCompMap,
+  LiveRecordBreakAlert,
   MapName,
   MapPrepMap,
   Player,
+  RecordId,
+  RecordImpactTier,
   Region,
   SeriesFormat,
-  SeriesResult
+  SeriesResult,
+  VctRecordBook
 } from "../../core/index.ts";
 
 export type DifficultyId = "easy" | "normal" | "hard";
@@ -37,7 +41,7 @@ export type ManagerTabId =
   | "finance"
   | "challenges";
 
-export type NewsCategory = "RUMOR" | "UPSET" | "DRAMA" | "OFICIAL";
+export type NewsCategory = "RUMOR" | "UPSET" | "DRAMA" | "OFICIAL" | "RECORD";
 
 export type DeltaStatKey = "aim" | "fd" | "clutch" | "entry" | "util" | "igl" | "conf" | "cons";
 
@@ -304,6 +308,11 @@ export interface ManagerNewsItem {
   hot: boolean;
   source?: string;
   quote?: string;
+  recordTier?: RecordImpactTier;
+  recordId?: RecordId;
+  recordComparison?: { before: string; after: string; dethroned: string };
+  isNearMiss?: boolean;
+  isBitterFeat?: boolean;
 }
 
 export interface TransferLogEntry {
@@ -672,6 +681,8 @@ export interface ManagerCareerState {
   retiredLegends?: RetiredPlayerSummary[];
   /** Estado de club propio fundado y progresión Challengers -> VCT */
   customClub?: CustomClubState;
+  /** Libro de Récords Históricos VCT (3 niveles + idempotencia + revanchas) */
+  recordBook?: VctRecordBook;
 }
 
 export interface ActiveNegotiation {
@@ -719,6 +730,8 @@ export interface ManagerViewerPayload {
   interactiveLive?: boolean;
   userTeamIdx?: 0 | 1;
   challengeId?: string;
+  liveRecordAlerts?: LiveRecordBreakAlert[];
+  preMatchRecordThresholds?: Record<RecordId, number>;
 }
 
 export interface ManagerSaveV3Payload {

@@ -8,6 +8,7 @@ import {
   Search
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { RecordBookPanel } from "../../components/RecordBookPanel.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import {
   formatRegionalVenueTag,
@@ -705,9 +706,11 @@ export function LegendNewsTab() {
   if (!career) return null;
 
   const list = normalizedNews.filter((n) => catFilter === "ALL" || n.cat === catFilter);
+  const recordCount = normalizedNews.filter((n) => n.cat === "RECORD").length;
 
   const filterButtons: Array<{ id: "ALL" | LegendNewsCategory; label: string }> = [
     { id: "ALL", label: `TODOS (${normalizedNews.length})` },
+    { id: "RECORD", label: recordCount > 0 ? `RÉCORDS (${recordCount})` : "RÉCORDS" },
     { id: "RUMOR", label: "RUMORES" },
     { id: "UPSET", label: "UPSETS" },
     { id: "DRAMA", label: "DRAMA" },
@@ -750,11 +753,13 @@ export function LegendNewsTab() {
           list.map((n) => (
             <article
               key={n.id}
-              className={`news-card ${n.hot ? "is-hot" : ""}`}
+              className={`news-card ${n.cat === "RECORD" ? "is-record" : n.hot ? "is-hot" : ""}`}
             >
               <div className="news-head">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>{n.cat}</span>
+                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>
+                    {n.cat === "RECORD" ? "RÉCORD" : n.cat}
+                  </span>
                   <span className="news-source font-mono uppercase tracking-wider truncate">
                     {n.source}
                   </span>
@@ -765,6 +770,21 @@ export function LegendNewsTab() {
               </div>
 
               <h3>{n.headline}</h3>
+              {n.recordComparison && (
+                <div className="news-record-compare">
+                  <span>
+                    Antes: <b>{n.recordComparison.before}</b>
+                  </span>
+                  <span>
+                    Nueva marca: <b className="val-new">{n.recordComparison.after}</b>
+                  </span>
+                  {n.recordComparison.dethroned && (
+                    <span>
+                      Destronado: <b>{n.recordComparison.dethroned}</b>
+                    </span>
+                  )}
+                </div>
+              )}
               <p>{n.body}</p>
 
               {n.quote && <blockquote className="news-quote">{n.quote}</blockquote>}
@@ -794,6 +814,7 @@ export function LegendNewsTab() {
 export function LegacyTab() {
   const career = useLegendStore((s) => s.career);
   const openSeasonRecap = useLegendStore((s) => s.openSeasonRecap);
+  const [legacySubView, setLegacySubView] = useState<"overview" | "records">("overview");
 
   if (!career) return null;
   const p = career.player;
@@ -802,6 +823,17 @@ export function LegacyTab() {
   const avgAcs = p.careerMaps > 0 ? Math.round(p.careerAcsSum / p.careerMaps) : 0;
   const kd = p.careerMaps > 0 ? (p.careerKills / Math.max(1, p.careerDeaths)).toFixed(2) : "—";
   const recaps = career.seasonRecaps || [];
+  const brokenWorldCount = career.recordBook
+    ? Object.values(career.recordBook.worldRecords).filter((e) => e.current?.isOriginalSeed === false).length
+    : 0;
+  const isOpenCircuit =
+    career.club.tier === "OPEN" ||
+    career.phase === "OQ1" ||
+    career.phase === "OQ2" ||
+    career.phase === "QUAL_PLAYOFFS";
+  const openCircuitNotice = isOpenCircuit
+    ? "En circuitos Open y Qualifiers tus marcas suman a tus récords personales y de club; los Récords Mundiales VCT se desbloquean en fases oficiales Tier-1 (Kickoff, Stage, Masters y Champions)."
+    : undefined;
 
   return (
     <div className="space-y-6">
@@ -853,6 +885,70 @@ export function LegacyTab() {
         </div>
       </div>
 
+      {/* Sub-view switcher: Resumen & Trofeos | Libro de Récords VCT */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setLegacySubView("overview")}
+            className={`rounded-md border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+              legacySubView === "overview"
+                ? "border-ink bg-ink text-canvas"
+                : "border-line-strong bg-canvas text-ink-secondary hover:border-vct/50 hover:text-ink"
+            }`}
+          >
+            RESUMEN &amp; TROFEOS
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegacySubView("records")}
+            className={`rounded-md border px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wide transition-colors cursor-pointer whitespace-nowrap ${
+              legacySubView === "records"
+                ? "border-ink bg-ink text-canvas"
+                : "border-line-strong bg-canvas text-ink-secondary hover:border-vct/50 hover:text-ink"
+            }`}
+          >
+            LIBRO DE RÉCORDS VCT{brokenWorldCount > 0 ? ` (${brokenWorldCount})` : ""}
+          </button>
+        </div>
+        {(career.recordMilestones?.length ?? 0) > 0 && (
+          <span className="font-mono text-[11px] text-warn font-semibold">
+            {career.recordMilestones!.length} Hito{career.recordMilestones!.length === 1 ? "" : "s"} de Récord Propios
+          </span>
+        )}
+      </div>
+
+      {legacySubView === "records" && career.recordBook ? (
+        <div className="space-y-4">
+          {(career.recordMilestones?.length ?? 0) > 0 && (
+            <div className="rounded-lg border border-warn/40 bg-warn/5 p-4 space-y-2">
+              <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-warn">
+                Tus Récords Históricos en Carrera
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                {career.recordMilestones!.map((m, idx) => (
+                  <div
+                    key={`rm-${idx}`}
+                    className="rounded-md border border-line bg-surface px-3 py-2 flex items-center gap-2"
+                  >
+                    <Award className="h-3.5 w-3.5 text-warn shrink-0" />
+                    <span className="font-medium text-ink leading-snug">{m}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <RecordBookPanel
+            recordBook={career.recordBook}
+            season={career.season}
+            userClub={career.club.name}
+            userRegion={career.club.territory}
+            userPlayerName={p.username}
+            openCircuitNotice={openCircuitNotice}
+          />
+        </div>
+      ) : (
+        <>
       {/* Trophies & Achievements */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
         <div className="lg:col-span-6 rounded-lg border border-line bg-surface p-5">
@@ -988,6 +1084,8 @@ export function LegacyTab() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

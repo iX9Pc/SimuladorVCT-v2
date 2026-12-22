@@ -1,11 +1,15 @@
 import type {
   Coach,
+  LiveRecordBreakAlert,
   MapName,
   Player,
+  RecordId,
+  RecordImpactTier,
   Region,
   RoleName,
   SeriesFormat,
-  SeriesResult
+  SeriesResult,
+  VctRecordBook
 } from "../../core/index.ts";
 import type { BroadcastMatchMeta } from "../broadcast/broadcastMeta.ts";
 
@@ -449,7 +453,7 @@ export interface LegendDilemma {
   options: LegendDilemmaOption[];
 }
 
-export type LegendNewsCategory = "OFICIAL" | "RUMOR" | "UPSET" | "DRAMA";
+export type LegendNewsCategory = "OFICIAL" | "RUMOR" | "UPSET" | "DRAMA" | "RECORD";
 
 export interface LegendNewsItem {
   id: string;
@@ -464,6 +468,11 @@ export interface LegendNewsItem {
   hot?: boolean;
   /** Legacy tag kept optional for smooth migration of older JSON saves */
   tag?: "OFICIAL" | "SCOUTING" | "RANKED" | "PLAY-INS" | "TROFEO" | "DRAMA" | "FICHAJE";
+  recordTier?: RecordImpactTier;
+  recordId?: RecordId;
+  recordComparison?: { before: string; after: string; dethroned: string };
+  isNearMiss?: boolean;
+  isBitterFeat?: boolean;
 }
 
 export interface LegendTrophy {
@@ -856,6 +865,8 @@ export interface LegendCareerState {
   dayOffState?: LegendDayOffState;
   playoffTalkBonus?: LegendPlayoffTalkBonus | null;
   injury?: LegendInjuryState | null;
+  recordBook?: VctRecordBook;
+  recordMilestones?: string[];
   retired: boolean;
   lastSavedAt: string;
 }
@@ -869,6 +880,8 @@ export interface LegendViewerPayload {
   userTeamIdx: 0 | 1;
   fixture: LegendMatchFixture;
   preMatchFocus: LegendMatchFocusId;
+  liveRecordAlerts?: LiveRecordBreakAlert[];
+  preMatchRecordThresholds?: Record<RecordId, number>;
 }
 
 export interface LegendSavePayload {

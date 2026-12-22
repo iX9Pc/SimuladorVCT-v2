@@ -107,12 +107,15 @@ export function computeStatsForMatch(
     });
   });
 
+  const multiKillBonus: Record<string, number> = {};
   for (let r = 0; r < maxRounds; r++) {
     const R = M.rounds[r];
     if (!R) break;
     const roundKast = new Set<string>(R.survivors || []);
+    const roundKills: Record<string, number> = {};
     R.ev.forEach((e) => {
       S[e.k].k++;
+      roundKills[e.k] = (roundKills[e.k] || 0) + 1;
       S[e.v].d++;
       roundKast.add(e.k);
       if (e.as && S[e.as]) {
@@ -125,6 +128,9 @@ export function computeStatsForMatch(
         S[e.v].fd++;
       }
     });
+    for (const [kid, cnt] of Object.entries(roundKills)) {
+      if (cnt >= 2) multiKillBonus[kid] = (multiKillBonus[kid] || 0) + (cnt - 1) * 55;
+    }
     if (R.cl && R.cl.won && S[R.cl.id]) S[R.cl.id].cl++;
     roundKast.forEach((id) => {
       if (S[id]) S[id].kastRounds++;
@@ -134,7 +140,10 @@ export function computeStatsForMatch(
   for (const id of Object.keys(S)) {
     const s = S[id];
     const rds = Math.max(1, maxRounds);
-    s.acs = maxRounds ? Math.round((s.k * 150 + s.a * 40 + s.cl * 100) / rds + 90) : 0;
+    const mk = multiKillBonus[id] || 0;
+    s.acs = maxRounds
+      ? Math.round((s.k * 195 + s.a * 30 + s.fb * 30 + s.cl * 95 + mk) / rds + 38)
+      : 0;
     s.kast = maxRounds ? Math.round((s.kastRounds / rds) * 100) : 0;
     const kpr = s.k / rds;
     const dpr = s.d / rds;
@@ -208,7 +217,7 @@ export function computeSeriesStats(
   for (const id of Object.keys(S)) {
     const s = S[id];
     const rds = Math.max(1, s.totalRounds ?? 1);
-    s.acs = Math.round((s.k * 150 + s.a * 40 + s.cl * 100) / rds + 90);
+    s.acs = Math.round((s.k * 192 + s.a * 30 + s.fb * 30 + s.cl * 90) / rds + 50);
     s.kast = Math.round((s.kastRounds / rds) * 100);
     const kpr = s.k / rds;
     const dpr = s.d / rds;

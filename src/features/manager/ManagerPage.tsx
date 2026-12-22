@@ -275,6 +275,8 @@ export function ManagerPage() {
               externalContextLabel={viewerPayload.label}
               externalMatchMeta={viewerPayload.meta}
               externalTimeoutPrompt={viewerTimeoutPrompt}
+              externalRecordAlerts={viewerPayload.liveRecordAlerts}
+              externalRecordThresholds={viewerPayload.preMatchRecordThresholds}
               onExternalSelectTab={selectViewerTab}
               onExternalStepRound={stepViewerRound}
               onExternalToggleAutoPlay={toggleViewerAutoPlay}

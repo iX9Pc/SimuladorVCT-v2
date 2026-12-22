@@ -1,16 +1,23 @@
-import { ArrowLeft, ChevronDown, ChevronRight, Pause, Play, SkipForward, Trophy } from "lucide-react";
+import { ArrowLeft, Award, ChevronDown, ChevronRight, Flame, Pause, Play, SkipForward, Trophy } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  computeLiveRecordChase,
+  formatRecordValue
+} from "../../core/index.ts";
 import type {
   AxisName,
   HighlightEvent,
+  LiveRecordBreakAlert,
   LiveTimeoutPrompt,
   MatchResult,
+  RecordId,
   SeriesResult,
   TacticalDirective
 } from "../../core/index.ts";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import { VCTSound } from "../../lib/sound.ts";
 import { ShareBar } from "../social/ShareBar.tsx";
 import { useAudioStore } from "../../stores/useAudioStore.ts";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -49,6 +56,8 @@ export interface BroadcastViewerProps {
   onExternalClose?: () => void;
   showShareBar?: boolean;
   highlightPlayerName?: string | null;
+  externalRecordAlerts?: LiveRecordBreakAlert[];
+  externalRecordThresholds?: Record<RecordId, number>;
 }
 
 const HL_META: Record<
@@ -377,6 +386,49 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
     useAudioStore.getState().playChampionsAnthem(metaSeason);
   }, [isChampionsMatch, metaSeason]);
 
+  // Spoiler-free live VCT record alerts (only unlocked once broadcast reaches exact trigger round/map-end)
+  const playedRecordAlertsRef = useRef<Set<string>>(new Set());
+  const unlockedRecordAlerts = useMemo(() => {
+    const alerts = props.externalRecordAlerts;
+    if (!series || !alerts || alerts.length === 0) return [];
+    return alerts.filter((alert) => {
+      if (liveFinished) return true;
+      if (alert.triggerMapIdx < liveMapIdx) return true;
+      if (alert.triggerMapIdx === liveMapIdx) {
+        const liveMapRounds = series.maps[liveMapIdx]?.rounds.length ?? 999;
+        return alert.confirmAtMapEnd
+          ? liveShown >= liveMapRounds
+          : liveShown >= alert.triggerRound;
+      }
+      return false;
+    });
+  }, [props.externalRecordAlerts, series, liveFinished, liveMapIdx, liveShown]);
+
+  useEffect(() => {
+    if (!series) {
+      playedRecordAlertsRef.current.clear();
+      return;
+    }
+    if (liveFinished && unlockedRecordAlerts.length > 0 && playedRecordAlertsRef.current.size === 0) {
+      unlockedRecordAlerts.forEach((a) => playedRecordAlertsRef.current.add(a.eventId));
+      return;
+    }
+    let shouldPlay = false;
+    for (const alert of unlockedRecordAlerts) {
+      if (!playedRecordAlertsRef.current.has(alert.eventId)) {
+        playedRecordAlertsRef.current.add(alert.eventId);
+        shouldPlay = true;
+      }
+    }
+    if (shouldPlay) {
+      VCTSound.ace();
+    }
+  }, [series, liveFinished, unlockedRecordAlerts]);
+
+  useEffect(() => {
+    playedRecordAlertsRef.current.clear();
+  }, [series]);
+
   if (!series || !activeMap || !broadcastMeta) return null;
 
   const teamAName = activeMap.teams[0].name;
@@ -443,6 +495,41 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
   const isMapDone = liveFinished || activeMapIdx < liveMapIdx || shownRounds >= activeMap.rounds.length;
   const showFormCol = isSeriesView ? liveFinished : isMapDone;
+
+  const visibleRecordAlerts = useMemo(() => {
+    if (unlockedRecordAlerts.length === 0) return [];
+    if (isSeriesView || liveFinished) return unlockedRecordAlerts;
+    return unlockedRecordAlerts.filter((a) => a.triggerMapIdx === activeMapIdx);
+  }, [unlockedRecordAlerts, isSeriesView, liveFinished, activeMapIdx]);
+
+  const liveRecordChase = useMemo(() => {
+    if (
+      liveFinished ||
+      isSeriesView ||
+      isMapDone ||
+      shownRounds <= 0 ||
+      !props.externalRecordThresholds ||
+      visibleRecordAlerts.length > 0
+    ) {
+      return null;
+    }
+    return computeLiveRecordChase(
+      series,
+      activeMapIdx,
+      shownRounds,
+      props.externalRecordThresholds,
+      isMapDone
+    );
+  }, [
+    liveFinished,
+    isSeriesView,
+    isMapDone,
+    shownRounds,
+    props.externalRecordThresholds,
+    visibleRecordAlerts.length,
+    series,
+    activeMapIdx
+  ]);
 
   // Halftime-split round timeline groups
   const timelineGroups = useMemo(() => {
@@ -769,6 +856,68 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           );
         })}
       </div>
+
+      {/* LIVE VCT RECORD BREAK / CHASE BROADCAST RIBBON (SPOILER-FREE) */}
+      {visibleRecordAlerts.length > 0 && (
+        <div className="space-y-1.5">
+          {visibleRecordAlerts.map((alert) => (
+            <div
+              key={alert.eventId}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn/55 bg-warn/10 px-4 py-2.5"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Award className="h-4 w-4 text-warn shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-warn">
+                    {alert.kind === "tied"
+                      ? "IGUALA EL RÉCORD HISTÓRICO VCT"
+                      : "¡RÉCORD HISTÓRICO VCT ROTO!"}
+                    {alert.mapName ? ` · ${alert.mapName}` : ""}
+                  </div>
+                  <div className="text-xs sm:text-sm font-semibold text-ink truncate">
+                    {alert.holderName}
+                    {alert.holderClub && alert.holderClub !== alert.holderName ? ` (${alert.holderClub})` : ""} ·{" "}
+                    <span className="text-ink-secondary font-normal">{alert.recordLabel}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 font-mono text-xs tabular-nums shrink-0">
+                <span className="text-ink-muted">
+                  Antes: <b className="text-ink-secondary">{formatRecordValue(alert.recordId, alert.oldValue)}</b>
+                  {alert.dethronedLabel ? ` (${alert.dethronedLabel})` : ""}
+                </span>
+                <span className="text-warn font-bold text-sm">
+                  {formatRecordValue(alert.recordId, alert.newValue)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {liveRecordChase && visibleRecordAlerts.length === 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-vct/45 bg-vct/10 px-4 py-2 font-mono text-xs tabular-nums">
+          <div className="flex items-center gap-2 min-w-0">
+            <Flame className="h-3.5 w-3.5 text-vct shrink-0" />
+            <span className="font-bold uppercase tracking-wider text-vct">A TIRO DE RÉCORD VCT</span>
+            <span className="text-ink truncate">
+              <b>{liveRecordChase.holderName}</b>
+              {liveRecordChase.holderClub && liveRecordChase.holderClub !== liveRecordChase.holderName
+                ? ` (${liveRecordChase.holderClub})`
+                : ""}{" "}
+              · {liveRecordChase.recordLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-bold text-ink">
+              {liveRecordChase.currentValue} / {liveRecordChase.targetValue} {liveRecordChase.unit}
+            </span>
+            <span className="text-vct font-semibold">
+              (a {liveRecordChase.remainingToBreak} de romperlo)
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* BROADCAST SCOREBOARD HUD */}
       <section

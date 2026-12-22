@@ -290,6 +290,8 @@ export function LegendPage() {
               externalIsAutoPlaying={viewerAutoPlaying}
               externalContextLabel={viewerPayload.label}
               externalMatchMeta={viewerPayload.meta}
+              externalRecordAlerts={viewerPayload.liveRecordAlerts}
+              externalRecordThresholds={viewerPayload.preMatchRecordThresholds}
               onExternalSelectTab={selectViewerTab}
               onExternalStepRound={stepViewerRound}
               onExternalToggleAutoPlay={toggleViewerAutoPlay}
