@@ -140,6 +140,21 @@ export interface ManagerPlayer extends Player {
   /** Origen deportivo para descartes de academias rivales y libres */
   originClub?: string;
   originReason?: string;
+  /** Adaptación individual al club (0..100, perfil oculto hasta scouting o rodaje) */
+  adaptationPct?: number;
+  adaptationSpeed?: "prodigy" | "normal" | "slow" | "project";
+  adaptationRevealed?: boolean;
+  adaptationOrigin?:
+    | "academy"
+    | "rookie_draft"
+    | "scouted_t2"
+    | "transfer_import"
+    | "free_agent"
+    | "transfer_same_reg";
+  adaptationMapsInClub?: number;
+  adaptationMatchesInClub?: number;
+  adaptationWeeksInClub?: number;
+  clubAdaptationHistory?: Record<string, number>;
 }
 
 export interface ManagerCoach extends Coach {
@@ -603,6 +618,7 @@ export interface ActiveChallengeState {
 }
 
 export interface ManagerCareerState {
+  saveId?: string;
   userTeam: string;
   season: number;
   week: number;

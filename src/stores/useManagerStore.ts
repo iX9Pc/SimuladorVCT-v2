@@ -178,6 +178,18 @@ import {
   normalizeManagerProfile,
   refineUncertainPotRange
 } from "../features/manager/managerProfile.ts";
+import {
+  ADAPTATION_CONFIG,
+  advanceWeeklyPlayerAdaptation,
+  ensurePlayerAdaptationSpeed,
+  evaluateLineupAdaptation,
+  formatAdaptationSpeedDisplay,
+  getAdaptationGrowthFactor,
+  getPlayerAdaptationPct,
+  initializePlayerAdaptationForClub,
+  markPlayerFullyAdapted,
+  recordPlayerOfficialMatchForAdaptation
+} from "../features/manager/adaptationEngine.ts";
 import type {
   ActiveNegotiation,
   ActiveRenewal,
@@ -511,6 +523,7 @@ function ensureHealthyLineupForAI(M: ManagerCareerState, club: ManagerClub): voi
     const need = 5 - healthy.length;
     for (let i = 0; i < need; i++) {
       const kid = generateAcademyProspect(used, club.name, db.academies, db.teamMeta, M.clubs);
+      initializePlayerAdaptationForClub(kid, club.name, "academy", M.saveId);
       kid.sub = 0;
       club.players.push(kid);
     }
@@ -534,7 +547,11 @@ function ensureHealthyLineupForAI(M: ManagerCareerState, club: ManagerClub): voi
 function getPlayerMgrMod(p: ManagerPlayer, extraPrep = 0): number {
   const moraleMod = ((p.morale - 75) / 100) * 0.1;
   const fatiguePen = p.fatigue > 55 ? -((p.fatigue - 55) / 45) * 0.06 : 0;
-  return clamp(moraleMod + fatiguePen + extraPrep, -0.085, 0.065);
+  return clamp(
+    moraleMod + fatiguePen + extraPrep,
+    ADAPTATION_CONFIG.playerModFloor,
+    ADAPTATION_CONFIG.playerModCeil
+  );
 }
 
 function buildTeamPayloadForEngine(M: ManagerCareerState, clubName: string): TeamInput {
@@ -548,10 +565,15 @@ function buildTeamPayloadForEngine(M: ManagerCareerState, clubName: string): Tea
     : 0;
   const diffMod = isUser ? 0 : diffCfg.rivalMod;
 
-  const activePlayers = club.players
+  const starters = club.players
     .filter((p) => !p.sub && !(p.injuredWeeks > 0))
-    .slice(0, 5)
-    .map((p) => ({ ...p, _mgrMod: getPlayerMgrMod(p, prep + chemMod + diffMod) }));
+    .slice(0, 5);
+  const adaptEval = evaluateLineupAdaptation(starters);
+
+  const activePlayers = starters.map((p) => {
+    const adaptMod = (adaptEval.indivPenalties[p.n] || 0) + adaptEval.collectivePenalty;
+    return { ...p, _mgrMod: getPlayerMgrMod(p, prep + chemMod + diffMod + adaptMod) };
+  });
 
   // Permanent Analytics Dept map prep bonus across all active maps
   let mergedMapPrep: Partial<Record<MapName, number>> | undefined = undefined;
@@ -737,9 +759,18 @@ function grantPlayerProgression(
   const ageMult = p.age <= 19 ? 1.65 : p.age <= 21 ? 1.35 : p.age <= 24 ? 1.0 : 0.5;
   const gapMult = potGap > 0 ? 0.8 + Math.min(1.8, potGap * 0.16) : 0.15;
   const moraleMult = p.morale >= 80 ? 1.15 : p.morale <= 45 ? 0.7 : 1.0;
-  const academyMatchMult = p.isAcademy && fromMatch ? 2.4 : p.isAcademy ? 1.25 : 1.0;
+  const academyMatchMult =
+    p.isAcademy && fromMatch
+      ? ADAPTATION_CONFIG.progression.academyMatchMult
+      : p.isAcademy
+        ? 1.25
+        : 1.0;
+  const adaptGrowthFactor =
+    getPlayerAdaptationPct(p) < 100 ? getAdaptationGrowthFactor(p) : 1.0;
 
-  p.xp = (p.xp || 0) + rawXp * devMult * ageMult * gapMult * moraleMult * academyMatchMult;
+  p.xp =
+    (p.xp || 0) +
+    rawXp * devMult * ageMult * gapMult * moraleMult * academyMatchMult * adaptGrowthFactor;
 
   while (p.xp >= 100) {
     p.xp -= 100;
@@ -934,6 +965,8 @@ function executeTransferDeal(
   buyer.budget -= cash;
   seller.budget += cash - prevSellCut;
 
+  const transferOrigin = buyer.reg === seller.reg ? "transfer_same_reg" : "transfer_import";
+
   if (swapPlayerName) {
     const sIdx = buyer.players.findIndex((p) => p.n === swapPlayerName);
     if (sIdx >= 0) {
@@ -941,6 +974,7 @@ function executeTransferDeal(
       swapped.sub = 1;
       swapped.forSale = false;
       swapped.transferRequested = false;
+      initializePlayerAdaptationForClub(swapped, sellerName, transferOrigin, M.saveId);
       seller.players.push(swapped);
     }
   }
@@ -949,6 +983,7 @@ function executeTransferDeal(
     if (M.freeAgents.length) {
       const rep = M.freeAgents.shift()!;
       rep.sub = 0;
+      initializePlayerAdaptationForClub(rep, sellerName, "free_agent", M.saveId);
       seller.players.push(rep);
     } else {
       ensureHealthyLineupForAI(M, seller);
@@ -973,6 +1008,7 @@ function executeTransferDeal(
     moved.winBonus = contractObj.winBonus || 2500;
   }
 
+  initializePlayerAdaptationForClub(moved, buyerName, transferOrigin, M.saveId);
   const activeCount = buyer.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).length;
   moved.sub = activeCount >= 5 ? 1 : 0;
   buyer.players.push(moved);
@@ -980,7 +1016,6 @@ function executeTransferDeal(
   const isUserBuy = buyerName === M.userTeam;
   if (isUserBuy) {
     M.rosterChemistry = clamp((M.rosterChemistry ?? 84) - 6, 45, 100);
-    M.adaptationWeeks = clamp((M.adaptationWeeks ?? 0) + 2, 0, 4);
   }
   const swapTxt = swapPlayerName ? ` (+ ${swapPlayerName})` : "";
   const sellTxt = sellOnPct > 0 ? ` · ${sellOnPct}% fut. venta` : "";
@@ -1045,6 +1080,7 @@ function runAiTransferMarket(M: ManagerCareerState): void {
     if (roll < 0.28 && club.players.length < 7) {
       const used = collectUsedNames(M, db.teams);
       const kid = generateAcademyProspect(used, clubName, db.academies, db.teamMeta, M.clubs);
+      initializePlayerAdaptationForClub(kid, clubName, "academy", M.saveId);
       kid.sub = club.players.length >= 5 ? 1 : 0;
       club.players.push(kid);
       M.transferLog.unshift({
@@ -1083,6 +1119,7 @@ function runAiTransferMarket(M: ManagerCareerState): void {
         const [fa] = M.freeAgents.splice(pick.idx, 1);
         club.budget -= fee;
         fa.salary = calcFreeAgentDemandSalary(fa);
+        initializePlayerAdaptationForClub(fa, clubName, "free_agent", M.saveId);
         fa.sub = club.players.length >= 5 ? 1 : 0;
         club.players.push(fa);
         M.transferLog.unshift({
@@ -1390,6 +1427,17 @@ function applyMatchImpactToClub(
         grantPlayerProgression(M, p, club.coach, 55, ["aim", "util", "cons"], isUser, true, 1.0);
       }
 
+      const revealedByMatch = recordPlayerOfficialMatchForAdaptation(p, mapsPlayed);
+      if (isUser && revealedByMatch && getPlayerAdaptationPct(p) < 100) {
+        const disp = formatAdaptationSpeedDisplay(p);
+        addInbox(
+          M,
+          "ADAPTACIÓN",
+          `Ritmo de adaptación evaluado: ${p.n}`,
+          `Tras 3 partidos oficiales, el cuerpo técnico confirma el perfil de ${p.n}: ${disp.label} (${disp.estWeeksText} restantes).`
+        );
+      }
+
       maybeRevealPlayerPotential(M, p, isUser, false);
       checkPlayerInjury(M, club, p, 1.0, isUser);
     } else if (!(p.injuredWeeks > 0)) {
@@ -1692,6 +1740,7 @@ function generateWeeklyRumorsAndDrama(M: ManagerCareerState): void {
 
 function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
   const travel = isTravelWeek(M.week);
+  const weekMatches = getMatchesForWeek(M.schedule, M.week);
 
   for (const clubName of Object.keys(M.clubs)) {
     const club = M.clubs[clubName];
@@ -1828,8 +1877,40 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
       ? getGamingHouseFatigueConfig(club)
       : { gainMult: 1, passiveRecovery: 0, injuryMult: 1 };
     const byeClubWeek = Boolean(getUserByeInfoForWeek(M.schedule, clubName, M.week));
+    const clubStarters = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).slice(0, 5);
+    const lineupAdapt = evaluateLineupAdaptation(clubStarters);
+    const hasClubMatchThisWeek = weekMatches.some(
+      (m) => m.teamA === clubName || m.teamB === clubName
+    );
 
     club.players.forEach((p) => {
+      const adaptTick = advanceWeeklyPlayerAdaptation(p, {
+        club,
+        starters: clubStarters,
+        lineupEval: lineupAdapt,
+        training: isUser ? M.training : "balanced",
+        hasOfficialMatchThisWeek: hasClubMatchThisWeek,
+        isOffseason: false,
+        saveId: M.saveId
+      });
+      if (isUser && adaptTick.revealedNow && !adaptTick.completedNow && getPlayerAdaptationPct(p) < 100) {
+        const disp = formatAdaptationSpeedDisplay(p);
+        addInbox(
+          M,
+          "ADAPTACIÓN",
+          `Ritmo de adaptación evaluado: ${p.n}`,
+          `Tras 4 semanas en el primer equipo, el staff confirma el perfil de ${p.n}: ${disp.label} (${disp.estWeeksText} restantes).`
+        );
+      }
+      if (isUser && adaptTick.completedNow) {
+        addInbox(
+          M,
+          "ADAPTACIÓN",
+          `Adaptación completada: ${p.n} (100%)`,
+          `${p.n} se integró por completo al sistema de ${M.userTeam} y rinde sin penalización de adaptación.`
+        );
+      }
+
       if (p.injuredWeeks > 0) {
         p.injuredWeeks--;
         p.fatigue = clamp(
@@ -2640,6 +2721,7 @@ function closeCurrentSeason(
       if (cName !== M.userTeam && clubObj.players.length < 5) {
         const used = collectUsedNames(M, db.teams);
         const replacement = generateAcademyProspect(used, cName, db.academies, db.teamMeta, M.clubs);
+        initializePlayerAdaptationForClub(replacement, cName, "academy", M.saveId);
         replacement.sub = 0;
         replacement.potRevealed = true;
         clubObj.players.push(replacement);
@@ -2977,8 +3059,10 @@ interface ManagerStoreState {
   deepScoutProspect: (prospectId: string) => void;
   signScoutedProspect: (prospectId: string) => void;
   pickRookieDraftProspect: (prospectId: string) => void;
+  interviewDraftProspect: (prospectId: string) => void;
   skipRookieDraft: () => void;
   signFreeAgent: (faIdx: number) => void;
+  scoutMarketPlayerAdaptation: (clubName: string | null, playerName: string) => void;
   hireCoach: (coachIdx: number) => void;
   toggleForSale: (idx: number) => void;
   setAskingPrice: (idx: number, val: number) => void;
@@ -3574,7 +3658,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           logo: "vct.png",
           logoCls: ""
         };
-        const players = db.teams[t].map((p) => enrichPlayer(p, false));
+        const players = db.teams[t].map((p) => {
+          const ep = enrichPlayer(p, false);
+          markPlayerFullyAdapted(ep, t);
+          return ep;
+        });
         const baseC = db.coaches[t] || { n: "Coach", macro: 82, micro: 82, adapt: 82, dev: 82, disc: 82 };
         const cAvg = Math.round((baseC.macro + baseC.micro + baseC.adapt + baseC.dev + baseC.disc) / 5);
         const coach = { ...baseC, pot: clamp(cAvg + 4, 84, 96), exp: 5, tier: "established" as const };
@@ -3599,8 +3687,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       const activePool: MapName[] = [...DEFAULT_ACTIVE_MAPS];
       const schedule = buildFullYearSchedule(clubs, teamName, 2027);
+      const saveId = `save-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       const M: ManagerCareerState = {
+        saveId,
         userTeam: teamName,
         season: 2027,
         week: 1,
@@ -3753,7 +3843,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         };
         const players = db.teams[t].map((p) => {
           usedNames.add(p.n.toLowerCase());
-          return enrichPlayer(p, false);
+          const ep = enrichPlayer(p, false);
+          markPlayerFullyAdapted(ep, t);
+          return ep;
         });
         const baseC = db.coaches[t] || { n: "Coach", macro: 82, micro: 82, adapt: 82, dev: 82, disc: 82 };
         const cAvg = Math.round((baseC.macro + baseC.micro + baseC.adapt + baseC.dev + baseC.disc) / 5);
@@ -3777,11 +3869,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         };
       }
 
+      const saveId = `save-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
       // Reserve drafted player names before building Challengers rival rosters
       const draftedPlayers = input.players.map((p, idx) => {
         const cloned = structuredClone(p);
         cloned.sub = idx < 5 ? 0 : 1;
         cloned.morale = 84;
+        markPlayerFullyAdapted(cloned, cleanName, saveId);
         usedNames.add(cloned.n.toLowerCase());
         return cloned;
       });
@@ -3795,6 +3890,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             err: `El nombre "${cleanName}" coincide con un rival de Challengers ${input.reg}. Elige otro.`
           };
         }
+        rivalChallengers[rName].players.forEach((rp) => markPlayerFullyAdapted(rp, rName, saveId));
         clubs[rName] = rivalChallengers[rName];
       }
       const challengersClubNames = Object.keys(rivalChallengers);
@@ -3834,6 +3930,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
 
       const M: ManagerCareerState = {
+        saveId,
         userTeam: cleanName,
         season: 2027,
         week: 1,
@@ -3899,7 +3996,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         pendingJobOffers: [],
         pendingBoardMeeting: null,
         rosterChemistry: 76,
-        adaptationWeeks: 1,
+        adaptationWeeks: 0,
         pendingDilemma: null,
         lastDilemmaWeek: 0,
         rivalries: seedHistoricRivalries(cleanName, clubs),
@@ -4628,6 +4725,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         kid.potSignedSeason = M.season;
         kid.potSignedWeek = M.week;
       }
+      initializePlayerAdaptationForClub(kid, M.userTeam, "academy", M.saveId);
+      const adaptDisp = formatAdaptationSpeedDisplay(kid, "academy");
       club.players.push(kid);
       M.transferLog.unshift({
         s: M.season,
@@ -4648,7 +4747,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "ACADEMIA",
         `Fichaje juvenil: ${kid.n}`,
-        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt}) se incorpora al club.${
+        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt}) se incorpora al club con ${kid.adaptationPct}% de adaptación (${adaptDisp.revealed ? `${adaptDisp.label} · ${adaptDisp.estWeeksText}` : "ritmo por evaluar en 3 partidos o 4 semanas"}).${
           isPlayerPotHidden(kid)
             ? ` Su techo real se revelará tras disputar ${kid.potRevealMapsTarget} mapas oficiales o completar 1 split.`
             : ""
@@ -4664,8 +4763,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const M = cloneCareer(cur);
       const club = M.clubs[M.userTeam];
       const kid = M.academy[idx];
-      if (kid.potIndivScouted || kid.potRevealed !== false) return;
-      const cost = 5000;
+      if (kid.potIndivScouted && kid.adaptationRevealed) return;
+      const cost = ADAPTATION_CONFIG.scoutingCosts.academyReport;
       if (club.budget < cost) {
         notify(`Necesitas ${fmtMoney(cost)} para pedir un informe individual de ${kid.n}.`, "error");
         return;
@@ -4674,10 +4773,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const acadLvl = clamp(club.facilities?.academyLab ?? 1, 1, 5);
       const ovr = calcPlayerOvr(kid);
       const refined = refineUncertainPotRange(kid.pot, ovr, acadLvl);
-      kid.potEstMin = refined.potEstMin;
-      kid.potEstMax = refined.potEstMax;
-      kid.potScoutTag = refined.potScoutTag;
+      if (kid.potRevealed === false) {
+        kid.potEstMin = refined.potEstMin;
+        kid.potEstMax = refined.potEstMax;
+        kid.potScoutTag = refined.potScoutTag;
+      }
       kid.potIndivScouted = true;
+      ensurePlayerAdaptationSpeed(kid, M.saveId);
+      kid.adaptationRevealed = true;
+      const adaptDisp = formatAdaptationSpeedDisplay(kid, "academy");
       M.financeLog.unshift({
         s: M.season,
         w: M.week,
@@ -4686,7 +4790,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
       commit(M);
       notify(
-        `Informe afinado para ${kid.n}: proyección ajustada a ${refined.potEstMin}–${refined.potEstMax}? (${refined.potScoutTag}).`,
+        `Informe de ${kid.n}: POT ${refined.potEstMin}–${refined.potEstMax}? · ${adaptDisp.label} (${adaptDisp.estWeeksText}).`,
         "success"
       );
     },
@@ -4747,10 +4851,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       fa.sub = activeCount >= 5 ? 1 : 0;
       fa.morale = 85;
       fa.salary = demandedSalary;
+      initializePlayerAdaptationForClub(fa, M.userTeam, "free_agent", M.saveId);
+      const adaptDisp = formatAdaptationSpeedDisplay(fa, "free_agent");
       club.players.push(fa);
 
       M.rosterChemistry = clamp((M.rosterChemistry ?? 84) - 7, 45, 100);
-      M.adaptationWeeks = clamp((M.adaptationWeeks ?? 0) + 2, 0, 4);
 
       M.transferLog.unshift({
         s: M.season,
@@ -4771,7 +4876,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "FICHAJE",
         `Fichado: ${fa.n}`,
-        `${fa.n} (OVR ${calcPlayerOvr(fa)} / POT ${fa.pot}) se une a ${M.userTeam} por ${fmtMoney(signBonus)} de prima y ${fmtMoney(demandedSalary)}/sem. El equipo entra en periodo de adaptación (${M.adaptationWeeks} sem).`
+        `${fa.n} (OVR ${calcPlayerOvr(fa)} / POT ${fa.pot}) se une a ${M.userTeam} por ${fmtMoney(signBonus)} de prima y ${fmtMoney(demandedSalary)}/sem. Adaptación inicial: ${fa.adaptationPct}% (${adaptDisp.revealed ? `${adaptDisp.label} · ${adaptDisp.estWeeksText}` : "ritmo por evaluar"}).`
       );
       evaluateAndUnlockAchievements(M);
       const payrollNow = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
@@ -4785,6 +4890,46 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       } else {
         notify(`${fa.n} fichado como Agente Libre (${fmtMoney(signBonus)}).`, "success");
       }
+    },
+
+    scoutMarketPlayerAdaptation: (clubName, playerName) => {
+      const cur = get().career;
+      if (!cur) return;
+      const M = cloneCareer(cur);
+      const userClub = M.clubs[M.userTeam];
+      const cost = ADAPTATION_CONFIG.scoutingCosts.marketLockerRoom;
+      if (userClub.budget < cost) {
+        notify(`Necesitas ${fmtMoney(cost)} para pedir un Informe de Vestuario.`, "error");
+        return;
+      }
+
+      let target: ManagerPlayer | undefined;
+      let origin: "free_agent" | "transfer_same_reg" | "transfer_import" = "free_agent";
+      if (!clubName) {
+        target = M.freeAgents.find((p) => p.n === playerName);
+        origin = "free_agent";
+      } else {
+        const srcClub = M.clubs[clubName];
+        target = srcClub?.players.find((p) => p.n === playerName);
+        origin = srcClub && srcClub.reg === userClub.reg ? "transfer_same_reg" : "transfer_import";
+      }
+      if (!target || target.adaptationRevealed) return;
+
+      userClub.budget -= cost;
+      ensurePlayerAdaptationSpeed(target, M.saveId);
+      target.adaptationRevealed = true;
+      const disp = formatAdaptationSpeedDisplay(target, origin);
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Informe de Vestuario: ${target.n}`,
+        amount: -cost
+      });
+      commit(M);
+      notify(
+        `Informe de Vestuario (${target.n}): ${disp.label} (${disp.estWeeksText} en tu club).`,
+        "success"
+      );
     },
 
     hireCoach: (coachIdx) => {
@@ -5671,7 +5816,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const club = M.clubs[M.userTeam];
       const target = (M.scoutedPool || []).find((sp) => sp.id === prospectId);
       if (!target || target.scoutedLevel >= 2) return;
-      const cost = 6000;
+      const cost = ADAPTATION_CONFIG.scoutingCosts.scoutDeep;
       if (club.budget < cost) {
         notify(`Necesitas ${fmtMoney(cost)} para realizar un informe profundo.`, "error");
         return;
@@ -5686,6 +5831,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       target.player.potEstMax = refined.potEstMax;
       target.player.potScoutTag = refined.potScoutTag;
       target.player.potIndivScouted = true;
+      ensurePlayerAdaptationSpeed(target.player, M.saveId);
+      target.player.adaptationRevealed = true;
+      const adaptDisp = formatAdaptationSpeedDisplay(target.player, "scouted_t2");
       target.player.hireCost = Math.round(((target.player.hireCost || calcAcademyPriceByPot(target.player.pot)) * 0.85) / 1000) * 1000;
       M.financeLog.unshift({
         s: M.season,
@@ -5695,7 +5843,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
       commit(M);
       notify(
-        `Informe completo: ${target.player.n} proyecta ${refined.potEstMin}–${refined.potEstMax}? · ${target.trait} y 15% de descuento.`,
+        `Informe completo: ${target.player.n} proyecta ${refined.potEstMin}–${refined.potEstMax}? · ${adaptDisp.label} (${adaptDisp.estWeeksText}) y 15% dto.`,
         "success"
       );
     },
@@ -5725,6 +5873,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4);
       kid.potSignedSeason = M.season;
       kid.potSignedWeek = M.week;
+      initializePlayerAdaptationForClub(kid, M.userTeam, "scouted_t2", M.saveId);
       club.players.push(kid);
       const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
       M.transferLog.unshift({
@@ -5746,7 +5895,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "OJEO",
         `Prospecto fichado: ${kid.n}`,
-        `${kid.n} (${kid.r}, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${sp.trait}) se suma a ${M.userTeam}. Su techo real se revelará en competición oficial.`
+        `${kid.n} (${kid.r}, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${sp.trait}) se suma a ${M.userTeam} con ${kid.adaptationPct}% de adaptación inicial.`
       );
       commit(M);
       notify(`${kid.n} fichado desde la Red de Ojeo.`, "success");
@@ -5788,6 +5937,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4);
       kid.potSignedSeason = M.season;
       kid.potSignedWeek = M.week;
+      initializePlayerAdaptationForClub(kid, M.userTeam, "rookie_draft", M.saveId);
       club.players.push(kid);
       const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
 
@@ -5804,7 +5954,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "DRAFT",
         `Pick #${draft.userPickNumber}: ${kid.n} elegido en el Rookie Draft`,
-        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${target.trait}) firma contrato Rookie Scale de $1,200/sem por 3 temporadas.`
+        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${target.trait}) firma contrato Rookie Scale de $1,200/sem por 3 temporadas (adaptación inicial ${kid.adaptationPct}%).`
       );
       pushNewsDraft(M, {
         cat: "OFICIAL",
@@ -5817,6 +5967,35 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
       commit(M);
       notify(`¡Draft completado! ${kid.n} se une con contrato Rookie ($1,200/sem).`, "success");
+    },
+
+    interviewDraftProspect: (prospectId) => {
+      const cur = get().career;
+      if (!cur?.rookieDraft || cur.rookieDraft.completed) return;
+      const M = cloneCareer(cur);
+      const club = M.clubs[M.userTeam];
+      const target = M.rookieDraft!.prospects.find((p) => p.id === prospectId && !p.draftedBy);
+      if (!target || target.player.adaptationRevealed) return;
+      const cost = ADAPTATION_CONFIG.scoutingCosts.draftCombine;
+      if (club.budget < cost) {
+        notify(`Necesitas ${fmtMoney(cost)} para realizar la Entrevista Combine.`, "error");
+        return;
+      }
+      club.budget -= cost;
+      ensurePlayerAdaptationSpeed(target.player, M.saveId);
+      target.player.adaptationRevealed = true;
+      const disp = formatAdaptationSpeedDisplay(target.player, "rookie_draft");
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Entrevista Combine: ${target.player.n}`,
+        amount: -cost
+      });
+      commit(M);
+      notify(
+        `Combine (${target.player.n}): ${disp.label} (${disp.estWeeksText}).`,
+        "success"
+      );
     },
 
     skipRookieDraft: () => {

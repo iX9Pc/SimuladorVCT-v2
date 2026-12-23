@@ -450,18 +450,17 @@ export interface RosterChemistrySummary {
 
 export function getRosterChemistrySummary(
   chemistry: number,
-  adaptationWeeks: number
+  _adaptationWeeks = 0
 ): RosterChemistrySummary {
   const chem = clamp(Math.round(chemistry), 40, 100);
-  const adaptPenalty = adaptationWeeks > 0 ? adaptationWeeks * 0.009 : 0;
   const chemDelta = (chem - 80) * 0.0012;
-  const matchMod = Number(clamp(chemDelta - adaptPenalty, -0.045, 0.025).toFixed(4));
+  const matchMod = Number(clamp(chemDelta, -0.045, 0.025).toFixed(4));
 
-  if (adaptationWeeks > 0 || chem < 68) {
+  if (chem < 68) {
     return {
       chemistry: chem,
-      adaptationWeeks,
-      label: adaptationWeeks > 0 ? `EN ADAPTACIÓN (${adaptationWeeks}S)` : "TENSA",
+      adaptationWeeks: 0,
+      label: "TENSA",
       tone: chem < 62 ? "bad" : "warn",
       matchMod
     };

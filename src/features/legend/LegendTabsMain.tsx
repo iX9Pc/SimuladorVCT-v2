@@ -981,13 +981,18 @@ export function WeekTab() {
                   <td className="px-2 py-2.5 text-right text-ink">{player.util}</td>
                   <td className="px-3 py-2.5 text-right text-ink-secondary">{player.age}</td>
                 </tr>
-                {club.teammates.slice(0, 4).map((m) => {
+                {club.teammates.map((m) => {
                   const tmRecs = getPlayerActiveWorldRecords(career.recordBook, m.n);
                   return (
-                    <tr key={m.n} className="hover:bg-elevated/40">
+                    <tr key={m.id || m.n} className="hover:bg-elevated/40">
                       <td className="px-4 py-2.5 font-sans font-medium text-ink">
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <span>{m.n}</span>
+                          {m.sub === 1 && (
+                            <span className="font-mono text-[10px] text-ink-muted">
+                              · 6º Hombre
+                            </span>
+                          )}
                           {tmRecs.length > 0 && (
                             <span
                               className="inline-flex items-center gap-1 rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-warn"
@@ -1612,7 +1617,7 @@ export function ProfileTab() {
               </div>
             ) : (
               <div className="space-y-2">
-                {career.club.teammates.slice(0, 4).map((tm) => {
+                {career.club.teammates.map((tm) => {
                   const pid = makeStablePlayerId(tm.n);
                   const bond = career.socialGraph?.teammateBonds?.[pid];
                   const aff = bond?.affinity ?? 55;

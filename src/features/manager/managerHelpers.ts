@@ -7,9 +7,14 @@ import {
   getPrimaryRoleFromStr,
   getRegionalVenue,
   getSeasonVenues,
+  getStablePlayerId,
   parsePlayerRoles
 } from "../../core/index.ts";
 import type { AcademiesJson, Coach, Player, Region, RoleName, TeamMeta } from "../../core/index.ts";
+import {
+  ADAPTATION_CONFIG,
+  ensurePlayerAdaptationSpeed
+} from "./adaptationEngine.ts";
 import {
   ACADEMY_NICKS,
   ACADEMY_ROLES,
@@ -144,6 +149,8 @@ export function enrichPlayer(
   isFreeAgent = false
 ): ManagerPlayer {
   const basePlayer: Player = {
+    id: getStablePlayerId(raw, isFreeAgent && !raw.isAcademy),
+    vlrId: raw.vlrId,
     n: raw.n,
     r: raw.r,
     aim: raw.aim,
@@ -206,8 +213,32 @@ export function enrichPlayer(
     sellOn: raw.sellOn || null,
     salary: 2500,
     releaseClause: 50000,
-    askingPrice: 50000
+    askingPrice: 50000,
+    adaptationPct:
+      typeof raw.adaptationPct === "number"
+        ? raw.adaptationPct
+        : raw.isAcademy
+          ? ADAPTATION_CONFIG.origins.academy.initPct
+          : isFreeAgent
+            ? ADAPTATION_CONFIG.origins.free_agent.initPct
+            : 100,
+    adaptationSpeed: raw.adaptationSpeed,
+    adaptationRevealed:
+      typeof raw.adaptationRevealed === "boolean" ? raw.adaptationRevealed : false,
+    adaptationOrigin:
+      raw.adaptationOrigin ||
+      (raw.isAcademy ? "academy" : isFreeAgent ? "free_agent" : undefined),
+    adaptationMapsInClub:
+      typeof raw.adaptationMapsInClub === "number"
+        ? raw.adaptationMapsInClub
+        : !isFreeAgent && !raw.isAcademy
+          ? ADAPTATION_CONFIG.benchCap.minOfficialMapsToFinish
+          : 0,
+    adaptationMatchesInClub: raw.adaptationMatchesInClub || 0,
+    adaptationWeeksInClub: raw.adaptationWeeksInClub || 0,
+    clubAdaptationHistory: raw.clubAdaptationHistory ? { ...raw.clubAdaptationHistory } : {}
   };
+  ensurePlayerAdaptationSpeed(obj, `gen|${raw.n}|${estAge}|${basePlayer.pot}`);
   obj.salary = calcPlayerSalary(obj);
   obj.releaseClause =
     raw.releaseClause || Math.round((calcPlayerValue(obj) * 1.35) / 1000) * 1000;
@@ -384,6 +415,18 @@ export function generateAcademyProspect(
   // El coste se calcula sobre el punto medio visible para no delatar sleepers ni busts
   const estMidPot = Math.round((uncertain.potEstMin + uncertain.potEstMax) / 2);
   prospect.hireCost = calcAcademyPriceByPot(estMidPot);
+  // Pre-roll hidden adaptation profile at generation time (anti-save-scum)
+  prospect.adaptationSpeed = undefined;
+  ensurePlayerAdaptationSpeed(
+    prospect,
+    `acad|${clubName}|${prospect.n}|${prospect.aim}|${prospect.pot}|${Math.floor(Math.random() * 1e9)}`
+  );
+  prospect.adaptationPct = ADAPTATION_CONFIG.origins.academy.initPct;
+  prospect.adaptationOrigin = "academy";
+  prospect.adaptationRevealed = false;
+  prospect.adaptationMapsInClub = 0;
+  prospect.adaptationMatchesInClub = 0;
+  prospect.adaptationWeeksInClub = 0;
   return prospect;
 }
 

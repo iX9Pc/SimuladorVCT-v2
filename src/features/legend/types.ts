@@ -177,6 +177,7 @@ export interface LegendInjuryState {
 }
 
 export interface LegendPlayerState {
+  id?: string;
   username: string;
   countryCode: string;
   countryName: string;
@@ -797,6 +798,9 @@ export interface LegendCareerState {
   version: number;
   saveVersion?: number;
   saveId?: string;
+  originMode?: "custom" | "real_pro";
+  realPlayerId?: string;
+  realPlayerOriginClub?: string | null;
   season: number;
   stepInSeason: number;
   phase: LegendPhaseId;

@@ -53,6 +53,7 @@ import {
   SUBREGIONS
 } from "../features/legend/constants.ts";
 import {
+  assignPartnerClubTeammatesForTransfer,
   buildLegendMatchMeta,
   buildOpponentFixture,
   buildUserTeamInputForEngine,
@@ -61,7 +62,6 @@ import {
   calcStatUpgradeCost,
   checkResidencyCompliance,
   clamp,
-  cloneDbRosterIsolated,
   computeInitialLegendStats,
   createInitialPhaseLog,
   evaluateLegendAchievements,
@@ -72,6 +72,7 @@ import {
   getPhaseMeta,
   resolveLivePlayerDecision
 } from "../features/legend/legendHelpers.ts";
+import { createRealProLegendCareer } from "../features/legend/realProCareer.ts";
 import {
   buildLegendSeasonRecap,
   generateMvpInterview,
@@ -1567,6 +1568,7 @@ interface LegendStoreState {
     scoutingOrigin: ScoutingOriginId;
     startingClubName: string;
   }) => void;
+  startRealPlayerCareer: (playerId: string) => void;
 
   setWeeklyTraining: (id: LegendTrainingId) => void;
   setPreMatchFocus: (id: LegendMatchFocusId) => void;
@@ -2548,6 +2550,68 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       notify(`Carrera iniciada: ${country.flag} ${cleanName} en ${club.name}`, "success");
     },
 
+    startRealPlayerCareer: (playerId) => {
+      const db = useDbStore.getState();
+      const C = createRealProLegendCareer(playerId, db.teams, db.coaches, db.teamMeta);
+      if (!C) {
+        notify("No se pudo localizar el jugador seleccionado en la base de datos.", "error");
+        return;
+      }
+
+      C.lastSavedAt = nowTimeStr();
+      C.cpTable = buildInitialCpTable(C.club, db.teams, db.teamMeta);
+
+      if (C.isFreeAgent) {
+        pushNews(
+          C,
+          "FICHAJE",
+          `${C.player.flag} ${C.player.username} entra al mercado VCT 2027 como Agente Libre de impacto inmediato`,
+          `Con OVR ${calcLegendOvr(C.player)} y ${C.offers.length} ofertas sobre la mesa antes del Kickoff, la escena entera aguarda su decisión.`,
+          {
+            cat: "RUMOR",
+            source: "MERCADO VCT",
+            quote: `"${C.player.username} puede cambiar el techo competitivo de cualquier franquicia en 2027." — VLR.GG Insider`,
+            teams: C.offers.slice(0, 2).map((o) => o.clubName),
+            hot: true
+          }
+        );
+      } else {
+        pushNews(
+          C,
+          "OFICIAL",
+          `${C.player.flag} ${C.player.username} lidera a ${C.club.name} hacia el debut en VCT ${C.club.territory} Kickoff LAN`,
+          `${
+            C.player.rosterRole === "SIXTH_MAN"
+              ? `Inicia la temporada como 6º hombre en ${C.club.name} listo para ganarse la titularidad en LAN.`
+              : `Arranca la temporada VCT 2027 directamente en Kickoff LAN defendiendo los colores de ${C.club.name}.`
+          }`,
+          {
+            cat: "OFICIAL",
+            source: "VCT OFICIAL",
+            quote: `"La temporada 2027 arranca fuerte para ${C.club.name} con ${C.player.username} en el quinteto." — Mesa de Análisis`,
+            teams: [C.club.name],
+            hot: true
+          }
+        );
+      }
+
+      const openingWorldNews = generateGlobalLegendNewsBatch(C, db.teams, db.coaches, db.teamMeta, 4);
+      prependLegendNews(C, openingWorldNews);
+      updateRosterLock(C);
+
+      commit(C, {
+        activeTab: C.isFreeAgent ? "offers" : "week",
+        viewerOpen: false,
+        viewerPayload: null
+      });
+      notify(
+        C.isFreeAgent
+          ? `Carrera iniciada como Agente Libre: ${C.player.flag} ${C.player.username} (${C.offers.length} ofertas activas)`
+          : `Carrera iniciada: ${C.player.flag} ${C.player.username} en ${C.club.name} (Kickoff LAN)`,
+        "success"
+      );
+    },
+
     setWeeklyTraining: (id) => {
       const cur = get().career;
       if (!cur) return;
@@ -3477,17 +3541,22 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const C = cloneLegendCareer(cur);
       const db = useDbStore.getState();
       const prevClub = C.club.name;
+      const wasInitialPreKickoffFA =
+        Boolean(cur.isFreeAgent) &&
+        cur.stepInSeason <= 1 &&
+        cur.player.seasonMaps === 0 &&
+        cur.phase !== "OFFSEASON";
 
       // Build new isolated club state
       if (offer.tier === "PARTNER" && db.teams[offer.clubName]) {
         const meta = db.teamMeta[offer.clubName];
-        const clonedMates = cloneDbRosterIsolated(
+        const clonedMates = assignPartnerClubTeammatesForTransfer(
           db.teams[offer.clubName],
           meta?.reg || offer.territory,
-          C.player.username
-        )
-          .filter((pl) => !pl.sub)
-          .slice(0, 4);
+          C.player.role,
+          C.player.username,
+          C.realPlayerId || C.player.id
+        );
         const clonedCoach: Coach = db.coaches[offer.clubName]
           ? { ...db.coaches[offer.clubName] }
           : { n: "Head Coach", macro: 86, micro: 85, adapt: 85, dev: 85, disc: 86 };
@@ -3549,6 +3618,16 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (offer.tier === "PARTNER") {
         const signBonus = Math.round(offer.annualSalary * 0.15);
         pushFinance(C, `Prima de fichaje Partner (${offer.clubName})`, signBonus);
+      }
+
+      // Pre-Kickoff Free Agent debut: route cleanly to KICKOFF (Partner/Visitor) or OQ1 (Open/GC)
+      if (wasInitialPreKickoffFA) {
+        const directKickoff = offer.tier === "PARTNER" || offer.tier === "VISITOR_CN";
+        C.phase = directKickoff ? "KICKOFF" : "OQ1";
+        C.phaseMatchIndex = 0;
+        C.phaseLog = createInitialPhaseLog(offer.tier, C.season);
+        C.eliminatedCurrentSplit = false;
+        C.recessWeeksRemaining = 0;
       }
 
       // If switching during eliminated recess to an active Partner club, end recess cleanly into next Play-In/Kickoff
@@ -3615,20 +3694,25 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       pushNews(
         C,
         "FICHAJE",
-        `OFICIAL: ${C.player.flag} ${C.player.username} deja ${prevClub} y firma por ${C.club.name}`,
+        prevClub === "Agencia Libre"
+          ? `OFICIAL: ${C.player.flag} ${C.player.username} sale de la Agencia Libre y firma por ${C.club.name}`
+          : `OFICIAL: ${C.player.flag} ${C.player.username} deja ${prevClub} y firma por ${C.club.name}`,
         offer.tier === "PARTNER"
           ? `Contrato Partner protegido de ${fmtMoney(offer.annualSalary)}/año (${offer.rosterRole}). ${offer.residencyNote}.`
           : `Nuevo proyecto en ${C.club.territory} (${offer.tier}).`,
         {
           cat: "OFICIAL",
           source: "MERCADO VCT",
-          teams: prevClub && prevClub !== C.club.name ? [C.club.name, prevClub] : [C.club.name],
+          teams:
+            prevClub && prevClub !== "Agencia Libre" && prevClub !== C.club.name
+              ? [C.club.name, prevClub]
+              : [C.club.name],
           hot: offer.tier === "PARTNER"
         }
       );
 
       evaluateLegendAchievements(C);
-      commit(C);
+      commit(C, wasInitialPreKickoffFA ? { activeTab: "week" } : undefined);
       notify(`¡Fichado por ${C.club.name}!`, "success");
     },
 

@@ -1,5 +1,9 @@
-import { BALANCE_CONFIG, makeStablePlayerId } from "../../core/balanceConfig.ts";
-import { sanitizeVctRecordBook } from "../../core/index.ts";
+import { BALANCE_CONFIG, fnv1aHash, makeStablePlayerId } from "../../core/balanceConfig.ts";
+import { getStablePlayerId, sanitizeVctRecordBook } from "../../core/index.ts";
+import {
+  ensurePlayerAdaptationSpeed,
+  markPlayerFullyAdapted
+} from "./adaptationEngine.ts";
 import { seedHistoricRivalries } from "./dilemmasAndRivalries.ts";
 import type {
   ClubDivision,
@@ -216,6 +220,61 @@ export function hydrateManagerCareer(raw: ManagerCareerState): ManagerCareerStat
         }
       }
     }
+    if (!state.saveId || typeof state.saveId !== "string") {
+      state.saveId = `mgr-${fnv1aHash(`${state.userTeam || "club"}|${season}|${state.startBudget || 0}`).toString(36)}`;
+    }
+    const saveId = state.saveId;
+
+    // Migrate club rosters: existing players on clubs without adaptationPct are treated as 100% adapted
+    if (state.clubs && typeof state.clubs === "object") {
+      for (const [cName, club] of Object.entries(state.clubs)) {
+        if (!club || !Array.isArray(club.players)) continue;
+        for (const p of club.players) {
+          if (!p.id) p.id = getStablePlayerId(p, false);
+          if (typeof p.adaptationPct !== "number" || !Number.isFinite(p.adaptationPct)) {
+            markPlayerFullyAdapted(p, cName, saveId);
+          } else {
+            ensurePlayerAdaptationSpeed(p, saveId);
+            if (!p.clubAdaptationHistory) p.clubAdaptationHistory = { [cName]: p.adaptationPct };
+          }
+        }
+      }
+    }
+
+    // Unsigned prospects / FAs receive deterministic adaptationSpeed from saveId + playerId (anti-reload)
+    if (Array.isArray(state.academy)) {
+      for (const p of state.academy) {
+        if (!p.id) p.id = getStablePlayerId(p, false);
+        ensurePlayerAdaptationSpeed(p, saveId);
+        if (typeof p.adaptationRevealed !== "boolean") p.adaptationRevealed = false;
+      }
+    }
+    if (Array.isArray(state.freeAgents)) {
+      for (const p of state.freeAgents) {
+        if (!p.id) p.id = getStablePlayerId(p, true);
+        ensurePlayerAdaptationSpeed(p, saveId);
+        if (typeof p.adaptationRevealed !== "boolean") p.adaptationRevealed = false;
+      }
+    }
+    if (Array.isArray(state.scoutedPool)) {
+      for (const sp of state.scoutedPool) {
+        if (!sp?.player) continue;
+        if (!sp.player.id) sp.player.id = getStablePlayerId(sp.player, false);
+        ensurePlayerAdaptationSpeed(sp.player, saveId);
+        if (typeof sp.player.adaptationRevealed !== "boolean") {
+          sp.player.adaptationRevealed = sp.scoutedLevel >= 2;
+        }
+      }
+    }
+    if (state.rookieDraft && Array.isArray(state.rookieDraft.prospects)) {
+      for (const pr of state.rookieDraft.prospects) {
+        if (!pr?.player) continue;
+        if (!pr.player.id) pr.player.id = getStablePlayerId(pr.player, false);
+        ensurePlayerAdaptationSpeed(pr.player, saveId);
+        if (typeof pr.player.adaptationRevealed !== "boolean") pr.player.adaptationRevealed = false;
+      }
+    }
+
     state.recordBook = sanitizeVctRecordBook(state.recordBook, season, {
       existingIntlTitlesByClub: intlCounts,
       legacyCareerHistoryCount: Array.isArray(state.seasonHistory) ? state.seasonHistory.length : 0
