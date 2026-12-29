@@ -19,6 +19,7 @@ import type { CoreRole, MapName, RoleName } from "../../core/index.ts";
 import { BALANCE_CONFIG } from "../../core/balanceConfig.ts";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { Meter } from "../../components/Meter.tsx";
+import { NewsCarousel, type CarouselNewsItem } from "../../components/NewsCarousel.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
@@ -1001,42 +1002,32 @@ export function HubTab() {
             </div>
           </div>
 
-          <div className="mgr-panel">
-            <div className="t-group-head">
-              <b className="mono">PRENSA VLR &amp; RUMORES</b>
-              <button
-                type="button"
-                className="t-btn-sm mono"
-                onClick={() => setActiveTab("news")}
-              >
-                Ver Feed ({M.news.length})
-              </button>
-            </div>
-            <div className="news-feed">
-              {M.news.length > 0 ? (
-                M.news.slice(0, 4).map((n) => (
-                  <div key={n.id} className={`news-card ${n.hot ? "is-hot" : ""}`}>
-                    <div className="news-head mono">
-                      <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                        <span className={`news-tag cat-${n.cat.toLowerCase()}`}>{n.cat}</span>
-                        {n.source && <span className="news-source">{n.source}</span>}
-                      </div>
-                      <span style={{ color: "var(--mut)" }}>
-                        T{n.s} · S{n.w}
-                      </span>
-                    </div>
-                    <b>{n.headline}</b>
-                    <p>{n.body}</p>
-                  </div>
-                ))
-              ) : (
-                <span className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
-                  Avanza una semana para generar rumores y cobertura de prensa.
-                </span>
-              )}
-            </div>
-          </div>
         </div>
+      </div>
+
+      <div className="mt-3">
+        <NewsCarousel
+          variant="hub"
+          sectionTitle="Prensa VLR & Titulares VCT"
+          items={M.news.map(
+            (n): CarouselNewsItem => ({
+              id: n.id,
+              cat: n.cat,
+              headline: n.headline,
+              body: n.body,
+              quote: n.quote,
+              source: n.source,
+              dateLabel: `T${n.s} · S${n.w}`,
+              teams: n.teams.filter((t) => Boolean(M.clubs[t])),
+              hot: n.hot,
+              recordComparison: n.recordComparison
+            })
+          )}
+          onViewAll={() => setActiveTab("news")}
+          viewAllLabel={`Ver todas en Noticias (${M.news.length})`}
+          emptyTitle="Sin titulares de prensa todavía"
+          emptyBody="Avanza una semana competitiva para generar rumores de mercado, resultados destacados y récords del circuito VCT."
+        />
       </div>
     </>
   );

@@ -9,8 +9,16 @@ import {
   X
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ConfettiCanvas } from "../../components/ConfettiCanvas.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import {
+  ChampionsCupSvg,
+  MastersCupSvg,
+  RegionalCupSvg,
+  TrophyGraphic
+} from "../../components/TrophyGraphic.tsx";
+import { resolveTrophyGraphicTier } from "../../components/mediaAssets.ts";
 import { useDbStore } from "../../stores/useDbStore.ts";
 import { useManagerStore } from "../../stores/useManagerStore.ts";
 import { getSafeTeamGlowColor } from "../broadcast/broadcastMeta.ts";
@@ -158,6 +166,10 @@ function TrophyVictoryReplayModal({
   }, [onClose]);
 
   const tier = getTrophyTier(trophy);
+  const trophyGraphicTier = resolveTrophyGraphicTier({
+    tier: trophy.tier,
+    title: trophy.title
+  });
   const accent = getTrophyAccent(tier);
   const winnerGlow = getSafeTeamGlowColor(teamMeta, trophy.club);
   const winnerCode = teamMeta[trophy.club]?.code || trophy.club.slice(0, 3).toUpperCase();
@@ -174,6 +186,12 @@ function TrophyVictoryReplayModal({
       className="vct-victory-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/78 backdrop-blur-md"
       onClick={onClose}
     >
+      <ConfettiCanvas
+        active={true}
+        accentColor={winnerGlow}
+        secondaryColor={accent.primary}
+        className="fixed inset-0 z-60"
+      />
       <div
         className="vct-victory-card relative w-full max-w-[580px] overflow-hidden rounded-2xl bg-surface text-ink shadow-2xl"
         style={{
@@ -210,7 +228,7 @@ function TrophyVictoryReplayModal({
             <span className="text-ink-secondary">GRAN FINAL · BO{trophy.format || 5}</span>
           </div>
 
-          <div className="relative mt-5 mb-3 flex items-center justify-center">
+          <div className="relative mt-5 mb-3 flex items-center justify-center gap-4">
             <div
               className="flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-2xl bg-canvas/85 p-3.5"
               style={{
@@ -220,6 +238,12 @@ function TrophyVictoryReplayModal({
             >
               <TeamLogo teamName={trophy.club} className="h-full w-full" />
             </div>
+            <TrophyGraphic
+              tier={trophyGraphicTier}
+              size="hero"
+              showPedestal
+              alt={trophy.title}
+            />
           </div>
 
           <div
@@ -800,14 +824,39 @@ export function FinanceAndLegacyOverview() {
       </section>
 
       {/* 3. VITRINA DE TROFEOS INTERACTIVA (SEPARADA DEL MERCADO GLOBAL) */}
-      <section className="rounded-xl border border-line bg-surface p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Trophy className="h-4 w-4 text-warn shrink-0" />
+      <section className="rounded-xl border border-line bg-surface p-4 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ChampionsCupSvg className="h-4 w-4 shrink-0" />
             <b className="font-mono text-xs uppercase tracking-[0.08em] text-ink">
               Palmarés de {formatManagerDisplay(M.managerProfile)} · Vitrina ({enrichedTrophies.length})
             </b>
+            <span className="hidden sm:inline text-ink-muted" aria-hidden="true">·</span>
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-secondary tabular-nums">
+              <span className="inline-flex items-center gap-1" title="VALORANT Champions">
+                <ChampionsCupSvg className="h-3.5 w-3.5 shrink-0" />
+                <b className="text-ink">
+                  {enrichedTrophies.filter((t) => getTrophyTier(t) === "champions").length}
+                </b>
+                <span className="text-ink-muted">Champions</span>
+              </span>
+              <span className="inline-flex items-center gap-1" title="VCT Masters">
+                <MastersCupSvg className="h-3.5 w-3.5 shrink-0" />
+                <b className="text-ink">
+                  {enrichedTrophies.filter((t) => getTrophyTier(t) === "masters").length}
+                </b>
+                <span className="text-ink-muted">Masters</span>
+              </span>
+              <span className="inline-flex items-center gap-1" title="Títulos Regionales y Kickoff">
+                <RegionalCupSvg className="h-3.5 w-3.5 shrink-0" />
+                <b className="text-ink">
+                  {enrichedTrophies.filter((t) => getTrophyTier(t) === "regional").length}
+                </b>
+                <span className="text-ink-muted">Regionales</span>
+              </span>
+            </div>
           </div>
+
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-[11px] text-ink-muted tabular-nums">
               RÉCORD MANAGER: <b className="text-ink">{M.career.wins}W-{M.career.losses}L</b> · MEJOR RACHA:{" "}
@@ -828,6 +877,7 @@ export function FinanceAndLegacyOverview() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {enrichedTrophies.map((t, i) => {
               const tier = getTrophyTier(t);
+              const graphicTier = resolveTrophyGraphicTier({ tier: t.tier, title: t.title });
               const accent = getTrophyAccent(tier);
               const oppCode = t.opponent
                 ? teamMeta[t.opponent]?.code || t.opponent.slice(0, 3).toUpperCase()
@@ -849,27 +899,29 @@ export function FinanceAndLegacyOverview() {
                     }}
                   />
                   <div className="p-3.5 space-y-2.5 w-full">
-                    <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-line bg-elevated/80 p-1.5 shrink-0">
-                          <TeamLogo teamName={t.club} className="h-full w-full" />
-                        </div>
+                        <TrophyGraphic
+                          tier={graphicTier}
+                          size="md"
+                          showPedestal
+                          alt={t.title}
+                        />
                         <div className="min-w-0">
                           <div
-                            className="font-mono text-[10px] font-bold uppercase tracking-[0.1em]"
+                            className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em]"
                             style={{ color: accent.primary }}
                           >
-                            {t.season} · {t.club}
+                            <TeamLogo teamName={t.club} className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {t.season} · {t.club}
+                            </span>
                           </div>
                           <div className="font-display-vct text-lg font-bold uppercase tracking-wide text-ink leading-tight truncate mt-0.5">
                             {t.title}
                           </div>
                         </div>
                       </div>
-                      <Trophy
-                        className="h-5 w-5 shrink-0 opacity-90"
-                        style={{ color: accent.primary }}
-                      />
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line/70 font-mono text-[11px] tabular-nums">

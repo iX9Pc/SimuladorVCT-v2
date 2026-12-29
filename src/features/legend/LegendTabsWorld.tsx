@@ -8,6 +8,7 @@ import {
   Search
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import { NewsCarousel, type CarouselNewsItem } from "../../components/NewsCarousel.tsx";
 import { RecordBookPanel } from "../../components/RecordBookPanel.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import {
@@ -746,6 +747,28 @@ export function LegendNewsTab() {
           <strong className="text-ink">{career.activeMapPool.join(" · ")}</strong>
         </div>
       </div>
+
+      {/* Featured Visual News Carousel synced with active category filter */}
+      <NewsCarousel
+        variant="featured"
+        sectionTitle="Titulares Destacados VCT"
+        items={list.map(
+          (n): CarouselNewsItem => ({
+            id: n.id,
+            cat: n.cat,
+            headline: n.headline,
+            body: n.body,
+            quote: n.quote,
+            source: n.source,
+            dateLabel: `T${n.season} · ${n.phaseLabel}`,
+            teams: n.teams || [],
+            hot: n.hot,
+            recordComparison: n.recordComparison
+          })
+        )}
+        emptyTitle="Sin noticias en esta categoría"
+        emptyBody={`Avanza tu siguiente partido o semana competitiva para recibir cobertura del circuito VCT ${career.season}.`}
+      />
 
       {/* 4-Column Editorial News Grid */}
       <div className="news-grid">
