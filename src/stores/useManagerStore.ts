@@ -2,25 +2,45 @@ import { create } from "zustand";
 import {
   ALL_MAPS,
   DEFAULT_ACTIVE_MAPS,
+  PRE_2027_INTL_TITLES,
   ROLE_DEFAULT_AGENTS,
   STORAGE_KEYS,
+  buildRecordNewsDrafts,
+  checkRecordAnniversaries,
+  computeManagerRecordBonuses,
+  createInitialVctRecordBook,
+  evaluateClubIntlTitlesRecord,
+  evaluateClubSeriesOutcome,
+  evaluateSeriesForRecords,
+  findPendingRecordRematch,
   generateCoachTimeoutPrompt,
+  getPlayerActiveWorldRecords,
   getPrimaryRoleFromStr,
+  getRecordMarketValueMultiplier,
+  getRecordSalaryDemandMultiplier,
   getSeasonVenues,
+  getWorldThresholdsSnapshot,
+  resetRecordBookSeasonBests,
   resimulateMapFromCheckpoint,
   rotateActiveMapPool,
   runCoachVeto,
+  sanitizeVctRecordBook,
   shouldCoachCallLiveTimeout,
   simMatch
 } from "../core/index.ts";
 import { useAudioStore } from "./useAudioStore.ts";
 import type {
+  LiveRecordBreakAlert,
   LiveTimeoutPrompt,
   MapName,
+  RecordBreakEvent,
+  RecordId,
+  RecordNewsDraft,
   SeriesFormat,
   SeriesResult,
   TacticalDirective,
-  TeamInput
+  TeamInput,
+  VctRecordBook
 } from "../core/index.ts";
 import { applyTeamColorsForPair, computeSeriesStats } from "../features/broadcast/stats.ts";
 import {
@@ -63,6 +83,7 @@ import type { FacilityKey } from "../features/manager/economyRules.ts";
 import {
   isClasicoHeat,
   maybeGenerateWeeklyDilemma,
+  seedHistoricRivalries,
   updateRivalryAfterMatch
 } from "../features/manager/dilemmasAndRivalries.ts";
 import {
@@ -124,9 +145,12 @@ import {
   getKnownAgentsForPlayer,
   getMarketCfg,
   getMatchesForWeek,
+  getUserByeInfoForWeek,
   isRookiePlayer,
   isTravelWeek,
   migrateCareerState,
+  selectBalancedChampionsSeedings,
+  selectBalancedMastersSeedings,
   syncLearnedPoolsFromCareer,
   validateStartingLineup
 } from "../features/manager/managerHelpers.ts";
@@ -154,6 +178,18 @@ import {
   normalizeManagerProfile,
   refineUncertainPotRange
 } from "../features/manager/managerProfile.ts";
+import {
+  ADAPTATION_CONFIG,
+  advanceWeeklyPlayerAdaptation,
+  ensurePlayerAdaptationSpeed,
+  evaluateLineupAdaptation,
+  formatAdaptationSpeedDisplay,
+  getAdaptationGrowthFactor,
+  getPlayerAdaptationPct,
+  initializePlayerAdaptationForClub,
+  markPlayerFullyAdapted,
+  recordPlayerOfficialMatchForAdaptation
+} from "../features/manager/adaptationEngine.ts";
 import type {
   ActiveNegotiation,
   ActiveRenewal,
@@ -190,6 +226,22 @@ function clearMgrLiveInterval() {
     window.clearInterval(mgrLiveTimer);
     mgrLiveTimer = null;
   }
+}
+
+interface LiveWeekSyncContext {
+  baseCareer: ManagerCareerState;
+  userMatchId: string;
+  otherSeriesEntries: Array<[string, SeriesResult]>;
+  baseCoachingCalls: number;
+  callsAppliedThisMatch: number;
+}
+
+let liveWeekCtx: LiveWeekSyncContext | null = null;
+let recentLiveDirectiveIds: string[] = [];
+
+function recordShownDirectives(ids: string[]): void {
+  const next = [...ids, ...recentLiveDirectiveIds.filter((x) => !ids.includes(x))];
+  recentLiveDirectiveIds = next.slice(0, 14);
 }
 
 function cloneCareer(c: ManagerCareerState): ManagerCareerState {
@@ -243,7 +295,197 @@ function pushNewsDraft(M: ManagerCareerState, draft: NewsDraft): void {
     w: M.week,
     ...draft
   });
-  if (M.news.length > 45) M.news = M.news.slice(0, 45);
+  if (M.news.length > 55) M.news = M.news.slice(0, 55);
+}
+
+function ensureRecordBook(M: ManagerCareerState): VctRecordBook {
+  if (!M.recordBook || !M.recordBook.worldRecords) {
+    M.recordBook = sanitizeVctRecordBook(M.recordBook, M.season || 2027);
+  }
+  return M.recordBook;
+}
+
+function buildActivePlayerClubMap(M: ManagerCareerState): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const [clubName, club] of Object.entries(M.clubs || {})) {
+    for (const pl of club.players || []) {
+      map[pl.n.trim().toLowerCase()] = clubName;
+    }
+  }
+  return map;
+}
+
+function pushRecordDraftsToManager(M: ManagerCareerState, drafts: RecordNewsDraft[]): void {
+  if (!drafts.length) return;
+  M.news = M.news || [];
+  for (const d of drafts) {
+    M.news.unshift({
+      id: `REC-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      s: M.season,
+      w: M.week,
+      cat: d.cat,
+      headline: d.title,
+      body: d.body,
+      quote: d.quote,
+      source: d.source,
+      teams: d.teams,
+      hot: d.hot,
+      recordTier: d.tier,
+      recordId: d.recordId,
+      recordComparison: d.comparison,
+      isNearMiss: d.isNearMiss,
+      isBitterFeat: d.isBitterFeat
+    });
+  }
+  if (M.news.length > 55) M.news = M.news.slice(0, 55);
+}
+
+function applyManagerRecordEventsAndBonuses(
+  M: ManagerCareerState,
+  events: RecordBreakEvent[],
+  activeMap: Record<string, string>
+): void {
+  if (!events.length) return;
+  const drafts = buildRecordNewsDrafts(events, { activePlayerClubMap: activeMap });
+  pushRecordDraftsToManager(M, drafts);
+
+  // Boost rivalry heat when a dethronement creates a rematch involving userTeam
+  const book = ensureRecordBook(M);
+  for (const ev of events) {
+    if (ev.tier === "world" && ev.kind === "broken" && ev.dethronedHolders.length > 0) {
+      const deth = ev.dethronedHolders[0];
+      const dClub = activeMap[deth.name.trim().toLowerCase()] || deth.club || "";
+      if (dClub && dClub !== ev.holderClub) {
+        const rivalClub =
+          ev.holderClub === M.userTeam ? dClub : dClub === M.userTeam ? ev.holderClub : null;
+        if (rivalClub && M.clubs[rivalClub]) {
+          M.rivalries = M.rivalries || {};
+          const prev = M.rivalries[rivalClub];
+          M.rivalries[rivalClub] = {
+            opponent: rivalClub,
+            heat: Math.min(100, (prev?.heat || 25) + 14),
+            wins: prev?.wins || 0,
+            losses: prev?.losses || 0,
+            lastSeason: M.season,
+            lastWeek: M.week,
+            reason: `Revancha por récord histórico (${ev.recordLabel})`,
+            history: prev?.history || [],
+            streak: prev?.streak || 0,
+            preMatchStance: prev?.preMatchStance ?? null
+          };
+        }
+      }
+    }
+  }
+
+  // Apply capped Manager Mode bonuses if user club/player achieved a record
+  const bon = computeManagerRecordBonuses(events, M.userTeam);
+  if (bon.boardDelta > 0 || bon.cashBonus > 0 || bon.teamMoraleDelta > 0) {
+    if (bon.boardDelta > 0) {
+      adjustBoard(M, bon.boardDelta, "Récord Histórico VCT");
+    }
+    if (bon.cashBonus > 0 && M.clubs[M.userTeam]) {
+      M.clubs[M.userTeam].budget += bon.cashBonus;
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Bono comercial por Récord VCT (${bon.summaryLabels[0] || "Hito"})`,
+        amount: bon.cashBonus
+      });
+    }
+    if (bon.repDelta > 0) {
+      M.career.objectiveRepBonus = (M.career.objectiveRepBonus || 0) + bon.repDelta;
+    }
+    const myClub = M.clubs[M.userTeam];
+    if (myClub) {
+      myClub.players.forEach((p) => {
+        const extra = bon.protagonistMorale[p.n] || 0;
+        const delta = extra > 0 ? extra : !p.sub ? bon.teamMoraleDelta : 0;
+        if (delta > 0) p.morale = clamp(p.morale + delta, 15, 100);
+      });
+    }
+    addInbox(
+      M,
+      "RÉCORD",
+      `¡Récord VCT en ${M.userTeam}!`,
+      `${bon.summaryLabels.join(" · ")}. Impacto: +${bon.boardDelta} Confianza, +${fmtMoney(bon.cashBonus)} comercial y +${bon.teamMoraleDelta} Moral al equipo.`
+    );
+  }
+  void book;
+}
+
+function evaluateManagerMatchRecords(
+  M: ManagerCareerState,
+  m: ManagerMatch,
+  series: SeriesResult
+): { liveAlerts: LiveRecordBreakAlert[]; preMatchThresholds: Record<RecordId, number> } {
+  const book = ensureRecordBook(M);
+  const preMatchThresholds = getWorldThresholdsSnapshot(book);
+  if (!m.teamA || !m.teamB) return { liveAlerts: [], preMatchThresholds };
+
+  const isOfficialVct = !m.stage.startsWith("challengers") && m.stage !== "ascension";
+  const activeMap = buildActivePlayerClubMap(M);
+  const tournamentLabel = m.label || m.stage.toUpperCase();
+
+  // Check if this match resolves a pending record rematch
+  const pendingRematch = findPendingRecordRematch(book, m.teamA, m.teamB);
+  if (pendingRematch) {
+    pendingRematch.resolved = true;
+    const winClub = series.seriesScore[0] >= series.seriesScore[1] ? m.teamA : m.teamB;
+    const loseClub = winClub === m.teamA ? m.teamB : m.teamA;
+    pushNewsDraft(M, {
+      cat: "DRAMA",
+      source: "VLR.GG · REVANCHA HISTÓRICA",
+      headline: `Revancha por el récord resuelta: ${winClub} se impone ${series.seriesScore[0]}-${series.seriesScore[1]} a ${loseClub}`,
+      body: `El esperado reencuentro entre ${pendingRematch.newHolderName} (${pendingRematch.newHolderClub}) y el destronado ${pendingRematch.dethronedName} (${pendingRematch.dethronedClub}) tras el récord de ${pendingRematch.recordLabel.toLowerCase()} cayó del lado de ${winClub} en ${tournamentLabel}.`,
+      quote: `"Estos partidos con historia detrás se juegan con el corazón a mil." — Broadcast Desk`,
+      teams: [m.teamA, m.teamB],
+      hot: m.teamA === M.userTeam || m.teamB === M.userTeam
+    });
+  }
+
+  const res = evaluateSeriesForRecords(book, series, {
+    matchId: `M_${M.season}_W${M.week}_${m.id}`,
+    tournament: tournamentLabel,
+    season: M.season,
+    week: M.week,
+    regionA: M.clubs[m.teamA]?.reg,
+    regionB: M.clubs[m.teamB]?.reg,
+    userClub: M.userTeam,
+    isOfficialVct,
+    activePlayerClubMap: activeMap
+  });
+
+  const winnerClub = series.seriesScore[0] >= series.seriesScore[1] ? m.teamA : m.teamB;
+  const loserClub = winnerClub === m.teamA ? m.teamB : m.teamA;
+  const streakEvs = evaluateClubSeriesOutcome(book, {
+    matchId: `M_${M.season}_W${M.week}_${m.id}`,
+    winnerClub,
+    loserClub,
+    tournament: tournamentLabel,
+    season: M.season,
+    week: M.week,
+    isOfficialVct
+  });
+
+  applyManagerRecordEventsAndBonuses(M, [...res.events, ...streakEvs], activeMap);
+  return { liveAlerts: res.liveAlerts, preMatchThresholds };
+}
+
+function countClubIntlTitlesInCareer(M: ManagerCareerState, clubName: string): number {
+  let total = PRE_2027_INTL_TITLES[clubName] || 0;
+  for (const sh of M.seasonHistory || []) {
+    if (sh.m1 === clubName) total++;
+    if (sh.m2 === clubName) total++;
+    if (sh.champions === clubName) total++;
+  }
+  // Include current season completed titles if not yet pushed into seasonHistory
+  if (!M.schedule.seasonClosed) {
+    if (M.schedule.stage1.mastersChamp === clubName) total++;
+    if (M.schedule.stage2.mastersChamp === clubName) total++;
+    if (M.schedule.championsChamp === clubName) total++;
+  }
+  return total;
 }
 
 function adjustBoard(M: ManagerCareerState, delta: number, reason: string | null = null): void {
@@ -281,6 +523,7 @@ function ensureHealthyLineupForAI(M: ManagerCareerState, club: ManagerClub): voi
     const need = 5 - healthy.length;
     for (let i = 0; i < need; i++) {
       const kid = generateAcademyProspect(used, club.name, db.academies, db.teamMeta, M.clubs);
+      initializePlayerAdaptationForClub(kid, club.name, "academy", M.saveId);
       kid.sub = 0;
       club.players.push(kid);
     }
@@ -304,7 +547,11 @@ function ensureHealthyLineupForAI(M: ManagerCareerState, club: ManagerClub): voi
 function getPlayerMgrMod(p: ManagerPlayer, extraPrep = 0): number {
   const moraleMod = ((p.morale - 75) / 100) * 0.1;
   const fatiguePen = p.fatigue > 55 ? -((p.fatigue - 55) / 45) * 0.06 : 0;
-  return clamp(moraleMod + fatiguePen + extraPrep, -0.085, 0.065);
+  return clamp(
+    moraleMod + fatiguePen + extraPrep,
+    ADAPTATION_CONFIG.playerModFloor,
+    ADAPTATION_CONFIG.playerModCeil
+  );
 }
 
 function buildTeamPayloadForEngine(M: ManagerCareerState, clubName: string): TeamInput {
@@ -318,10 +565,15 @@ function buildTeamPayloadForEngine(M: ManagerCareerState, clubName: string): Tea
     : 0;
   const diffMod = isUser ? 0 : diffCfg.rivalMod;
 
-  const activePlayers = club.players
+  const starters = club.players
     .filter((p) => !p.sub && !(p.injuredWeeks > 0))
-    .slice(0, 5)
-    .map((p) => ({ ...p, _mgrMod: getPlayerMgrMod(p, prep + chemMod + diffMod) }));
+    .slice(0, 5);
+  const adaptEval = evaluateLineupAdaptation(starters);
+
+  const activePlayers = starters.map((p) => {
+    const adaptMod = (adaptEval.indivPenalties[p.n] || 0) + adaptEval.collectivePenalty;
+    return { ...p, _mgrMod: getPlayerMgrMod(p, prep + chemMod + diffMod + adaptMod) };
+  });
 
   // Permanent Analytics Dept map prep bonus across all active maps
   let mergedMapPrep: Partial<Record<MapName, number>> | undefined = undefined;
@@ -507,9 +759,18 @@ function grantPlayerProgression(
   const ageMult = p.age <= 19 ? 1.65 : p.age <= 21 ? 1.35 : p.age <= 24 ? 1.0 : 0.5;
   const gapMult = potGap > 0 ? 0.8 + Math.min(1.8, potGap * 0.16) : 0.15;
   const moraleMult = p.morale >= 80 ? 1.15 : p.morale <= 45 ? 0.7 : 1.0;
-  const academyMatchMult = p.isAcademy && fromMatch ? 2.4 : p.isAcademy ? 1.25 : 1.0;
+  const academyMatchMult =
+    p.isAcademy && fromMatch
+      ? ADAPTATION_CONFIG.progression.academyMatchMult
+      : p.isAcademy
+        ? 1.25
+        : 1.0;
+  const adaptGrowthFactor =
+    getPlayerAdaptationPct(p) < 100 ? getAdaptationGrowthFactor(p) : 1.0;
 
-  p.xp = (p.xp || 0) + rawXp * devMult * ageMult * gapMult * moraleMult * academyMatchMult;
+  p.xp =
+    (p.xp || 0) +
+    rawXp * devMult * ageMult * gapMult * moraleMult * academyMatchMult * adaptGrowthFactor;
 
   while (p.xp >= 100) {
     p.xp -= 100;
@@ -704,6 +965,8 @@ function executeTransferDeal(
   buyer.budget -= cash;
   seller.budget += cash - prevSellCut;
 
+  const transferOrigin = buyer.reg === seller.reg ? "transfer_same_reg" : "transfer_import";
+
   if (swapPlayerName) {
     const sIdx = buyer.players.findIndex((p) => p.n === swapPlayerName);
     if (sIdx >= 0) {
@@ -711,6 +974,7 @@ function executeTransferDeal(
       swapped.sub = 1;
       swapped.forSale = false;
       swapped.transferRequested = false;
+      initializePlayerAdaptationForClub(swapped, sellerName, transferOrigin, M.saveId);
       seller.players.push(swapped);
     }
   }
@@ -719,6 +983,7 @@ function executeTransferDeal(
     if (M.freeAgents.length) {
       const rep = M.freeAgents.shift()!;
       rep.sub = 0;
+      initializePlayerAdaptationForClub(rep, sellerName, "free_agent", M.saveId);
       seller.players.push(rep);
     } else {
       ensureHealthyLineupForAI(M, seller);
@@ -743,6 +1008,7 @@ function executeTransferDeal(
     moved.winBonus = contractObj.winBonus || 2500;
   }
 
+  initializePlayerAdaptationForClub(moved, buyerName, transferOrigin, M.saveId);
   const activeCount = buyer.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).length;
   moved.sub = activeCount >= 5 ? 1 : 0;
   buyer.players.push(moved);
@@ -750,7 +1016,6 @@ function executeTransferDeal(
   const isUserBuy = buyerName === M.userTeam;
   if (isUserBuy) {
     M.rosterChemistry = clamp((M.rosterChemistry ?? 84) - 6, 45, 100);
-    M.adaptationWeeks = clamp((M.adaptationWeeks ?? 0) + 2, 0, 4);
   }
   const swapTxt = swapPlayerName ? ` (+ ${swapPlayerName})` : "";
   const sellTxt = sellOnPct > 0 ? ` · ${sellOnPct}% fut. venta` : "";
@@ -815,6 +1080,7 @@ function runAiTransferMarket(M: ManagerCareerState): void {
     if (roll < 0.28 && club.players.length < 7) {
       const used = collectUsedNames(M, db.teams);
       const kid = generateAcademyProspect(used, clubName, db.academies, db.teamMeta, M.clubs);
+      initializePlayerAdaptationForClub(kid, clubName, "academy", M.saveId);
       kid.sub = club.players.length >= 5 ? 1 : 0;
       club.players.push(kid);
       M.transferLog.unshift({
@@ -853,6 +1119,7 @@ function runAiTransferMarket(M: ManagerCareerState): void {
         const [fa] = M.freeAgents.splice(pick.idx, 1);
         club.budget -= fee;
         fa.salary = calcFreeAgentDemandSalary(fa);
+        initializePlayerAdaptationForClub(fa, clubName, "free_agent", M.saveId);
         fa.sub = club.players.length >= 5 ? 1 : 0;
         club.players.push(fa);
         M.transferLog.unshift({
@@ -1160,6 +1427,17 @@ function applyMatchImpactToClub(
         grantPlayerProgression(M, p, club.coach, 55, ["aim", "util", "cons"], isUser, true, 1.0);
       }
 
+      const revealedByMatch = recordPlayerOfficialMatchForAdaptation(p, mapsPlayed);
+      if (isUser && revealedByMatch && getPlayerAdaptationPct(p) < 100) {
+        const disp = formatAdaptationSpeedDisplay(p);
+        addInbox(
+          M,
+          "ADAPTACIÓN",
+          `Ritmo de adaptación evaluado: ${p.n}`,
+          `Tras 3 partidos oficiales, el cuerpo técnico confirma el perfil de ${p.n}: ${disp.label} (${disp.estWeeksText} restantes).`
+        );
+      }
+
       maybeRevealPlayerPotential(M, p, isUser, false);
       checkPlayerInjury(M, club, p, 1.0, isUser);
     } else if (!(p.injuredWeeks > 0)) {
@@ -1206,7 +1484,7 @@ function applyMatchImpactToClub(
       M.bestStreak = Math.max(M.bestStreak || 0, M.winStreak);
 
       const baseGain = matchStage === "champions" ? 7 : matchStage.startsWith("masters") ? 5 : 3;
-      const upsetBonus = ovrDiff <= -2.5 ? 3 : ovrDiff >= 3.0 ? -1 : 0;
+      const upsetBonus = ovrDiff <= -3.0 ? 4 : ovrDiff <= -1.5 ? 2 : ovrDiff >= 3.0 ? -1 : 0;
       adjustBoard(M, Math.max(1, baseGain + upsetBonus));
 
       if (M.winStreak >= 5) {
@@ -1462,6 +1740,7 @@ function generateWeeklyRumorsAndDrama(M: ManagerCareerState): void {
 
 function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
   const travel = isTravelWeek(M.week);
+  const weekMatches = getMatchesForWeek(M.schedule, M.week);
 
   for (const clubName of Object.keys(M.clubs)) {
     const club = M.clubs[clubName];
@@ -1597,11 +1876,48 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
     const ghCfg = isUser
       ? getGamingHouseFatigueConfig(club)
       : { gainMult: 1, passiveRecovery: 0, injuryMult: 1 };
+    const byeClubWeek = Boolean(getUserByeInfoForWeek(M.schedule, clubName, M.week));
+    const clubStarters = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).slice(0, 5);
+    const lineupAdapt = evaluateLineupAdaptation(clubStarters);
+    const hasClubMatchThisWeek = weekMatches.some(
+      (m) => m.teamA === clubName || m.teamB === clubName
+    );
 
     club.players.forEach((p) => {
+      const adaptTick = advanceWeeklyPlayerAdaptation(p, {
+        club,
+        starters: clubStarters,
+        lineupEval: lineupAdapt,
+        training: isUser ? M.training : "balanced",
+        hasOfficialMatchThisWeek: hasClubMatchThisWeek,
+        isOffseason: false,
+        saveId: M.saveId
+      });
+      if (isUser && adaptTick.revealedNow && !adaptTick.completedNow && getPlayerAdaptationPct(p) < 100) {
+        const disp = formatAdaptationSpeedDisplay(p);
+        addInbox(
+          M,
+          "ADAPTACIÓN",
+          `Ritmo de adaptación evaluado: ${p.n}`,
+          `Tras 4 semanas en el primer equipo, el staff confirma el perfil de ${p.n}: ${disp.label} (${disp.estWeeksText} restantes).`
+        );
+      }
+      if (isUser && adaptTick.completedNow) {
+        addInbox(
+          M,
+          "ADAPTACIÓN",
+          `Adaptación completada: ${p.n} (100%)`,
+          `${p.n} se integró por completo al sistema de ${M.userTeam} y rinde sin penalización de adaptación.`
+        );
+      }
+
       if (p.injuredWeeks > 0) {
         p.injuredWeeks--;
-        p.fatigue = clamp(p.fatigue - (travel ? 30 : 24) - ghCfg.passiveRecovery, 0, 100);
+        p.fatigue = clamp(
+          p.fatigue - (travel ? 30 : byeClubWeek ? 28 : 24) - ghCfg.passiveRecovery,
+          0,
+          100
+        );
         if (p.injuredWeeks === 0) {
           const prevInj = p.injuryType;
           p.injuryType = "";
@@ -1620,8 +1936,9 @@ function runWeeklyTrainingAndHealth(M: ManagerCareerState): void {
           : mode.fatigueDelta;
       fDelta -= ghCfg.passiveRecovery;
       if (travel) fDelta -= 15;
+      else if (byeClubWeek) fDelta -= 12;
       p.fatigue = clamp(p.fatigue + fDelta, 0, 100);
-      p.morale = clamp(p.morale + mode.moraleDelta + (travel ? 2 : 0), 15, 100);
+      p.morale = clamp(p.morale + mode.moraleDelta + (travel ? 2 : byeClubWeek ? 2 : 0), 15, 100);
 
       let focusKeys: DeltaStatKey[] = mode.focus;
       if (mode.roleAdaptive) {
@@ -1794,33 +2111,24 @@ function processStageTransitions(
     const isVctEligible = (t: string) =>
       !M.clubs[t]?.isChallengersClub && !(isUserChallengers && t === M.userTeam);
 
-    const pool = [stageObj.regChamp, runnerUp];
-    const others = Object.keys(M.clubs)
-      .filter((t) => isVctEligible(t) && !pool.includes(t) && !stageObj.leagueTeams.includes(t))
-      .sort(
-        (a, b) =>
-          calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) +
-          Math.random() * 2 -
-          (calcRosterOvr(M.clubs[a].players, M.clubs[a].coach) + Math.random() * 2)
-      );
-    others.forEach((t) => {
-      if (pool.length < 8) pool.push(t);
-    });
-    Object.keys(M.clubs)
-      .filter((t) => isVctEligible(t) && !pool.includes(t))
-      .forEach((t) => {
-        if (pool.length < 8) pool.push(t);
-      });
+    const userReg = M.clubs[stageObj.regChamp]?.reg || M.clubs[M.userTeam].reg;
+    const { qfPairs } = selectBalancedMastersSeedings(
+      M.clubs,
+      M.schedule.vctPoints,
+      userReg,
+      stageObj.regChamp,
+      runnerUp,
+      isVctEligible,
+      2.0
+    );
 
     const ms = stageObj.masters;
-    ms[0].teamA = pool[0];
-    ms[0].teamB = pool[7];
-    ms[1].teamA = pool[3];
-    ms[1].teamB = pool[4];
-    ms[2].teamA = pool[1];
-    ms[2].teamB = pool[6];
-    ms[3].teamA = pool[2];
-    ms[3].teamB = pool[5];
+    qfPairs.forEach(([teamA, teamB], idx) => {
+      if (ms[idx]) {
+        ms[idx].teamA = teamA;
+        ms[idx].teamB = teamB;
+      }
+    });
     stageObj.mastersSeeded = true;
   }
 
@@ -1870,6 +2178,19 @@ function processStageTransitions(
         "Gran campaña internacional: +$150,000 (+16 Confianza)."
       );
     }
+
+    // Check VCT all-time international titles record
+    const book = ensureRecordBook(M);
+    const totalTitles = countClubIntlTitlesInCareer(M, stageObj.mastersChamp);
+    const titleEvs = evaluateClubIntlTitlesRecord(book, {
+      matchId: `M_${M.season}_MASTERS${stageNum}_${gfMs.id}`,
+      clubName: stageObj.mastersChamp,
+      totalIntlTitles: totalTitles,
+      tournament: `VCT Masters ${mVenueEnd.city}`,
+      season: M.season,
+      week: M.week
+    });
+    applyManagerRecordEventsAndBonuses(M, titleEvs, buildActivePlayerClubMap(M));
   }
 }
 
@@ -1891,35 +2212,21 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
   const isUserChallengers = Boolean(
     M.customClub?.isCustomClub && M.customClub.division === "challengers"
   );
-  const ranked = Object.keys(M.clubs)
-    .filter((c) => !M.clubs[c].isChallengersClub && !(isUserChallengers && c === M.userTeam))
-    .sort((a, b) => {
-      const ptsDiff = (sc.vctPoints[b] || 0) - (sc.vctPoints[a] || 0);
-      if (ptsDiff !== 0) return ptsDiff;
-      return (
-        calcRosterOvr(M.clubs[b].players, M.clubs[b].coach) -
-        calcRosterOvr(M.clubs[a].players, M.clubs[a].coach)
-      );
-    });
+  const isVctEligible = (c: string) =>
+    !M.clubs[c]?.isChallengersClub && !(isUserChallengers && c === M.userTeam);
 
-  const top16 = [...guaranteed];
-  ranked.forEach((c) => {
-    if (top16.length < 16 && !top16.includes(c)) top16.push(c);
-  });
+  const { qualifiers: top16, r16Pairs } = selectBalancedChampionsSeedings(
+    M.clubs,
+    sc.vctPoints,
+    guaranteed,
+    isVctEligible
+  );
 
-  const pairIdx: Array<[number, number]> = [
-    [0, 15],
-    [7, 8],
-    [3, 12],
-    [4, 11],
-    [1, 14],
-    [6, 9],
-    [2, 13],
-    [5, 10]
-  ];
-  pairIdx.forEach(([a, b], i) => {
-    sc.champions[i].teamA = top16[a];
-    sc.champions[i].teamB = top16[b];
+  r16Pairs.forEach(([teamA, teamB], i) => {
+    if (sc.champions[i]) {
+      sc.champions[i].teamA = teamA;
+      sc.champions[i].teamB = teamB;
+    }
   });
   sc.championsSeeded = true;
 
@@ -1932,7 +2239,7 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
       M,
       "CHAMPIONS",
       `CLASIFICADOS A CHAMPIONS ${chVenue.city.toUpperCase()} ${M.season}`,
-      `${M.userTeam} entra al Top 16 mundial rumbo al ${chVenue.arena} (${chVenue.city}, ${chVenue.country}). Tienes 2 semanas de viaje y preparación antes de Octavos (Semana 29).`
+      `${M.userTeam} entra al cuadro de 16 (4 cupos/región) rumbo al ${chVenue.arena} (${chVenue.city}, ${chVenue.country}). Tienes 2 semanas de viaje y preparación antes de Octavos (Semana 29).`
     );
   } else {
     adjustBoard(M, -14, "Sin clasificación a Champions");
@@ -1940,7 +2247,7 @@ function seedChampionsIfReady(M: ManagerCareerState): void {
       M,
       "CHAMPIONS",
       `Fuera de VALORANT Champions ${chVenue.city} ${M.season}`,
-      `${M.userTeam} no alcanzó los Puntos VCT para el Top 16 global en ${chVenue.city}.`
+      `${M.userTeam} no alcanzó los 4 cupos regionales ni título directo para Champions ${chVenue.city}.`
     );
   }
 }
@@ -2292,6 +2599,31 @@ function closeCurrentSeason(
         `Premio de $400,000 ingresado (+25 Confianza) en el ${closeVenues.champions.arena}.`
       );
     }
+
+    // Check VCT all-time international titles record for Champions winner
+    const book = ensureRecordBook(M);
+    const prevCount =
+      (PRE_2027_INTL_TITLES[sc.championsChamp] || 0) +
+      (M.seasonHistory || []).reduce(
+        (acc, sh) =>
+          acc +
+          (sh.m1 === sc.championsChamp ? 1 : 0) +
+          (sh.m2 === sc.championsChamp ? 1 : 0) +
+          (sh.champions === sc.championsChamp ? 1 : 0),
+        0
+      ) +
+      (sc.stage1.mastersChamp === sc.championsChamp ? 1 : 0) +
+      (sc.stage2.mastersChamp === sc.championsChamp ? 1 : 0) +
+      1;
+    const chTitleEvs = evaluateClubIntlTitlesRecord(book, {
+      matchId: `M_${M.season}_CHAMPIONS_${gfCh.id}`,
+      clubName: sc.championsChamp,
+      totalIntlTitles: prevCount,
+      tournament: `VALORANT Champions ${closeVenues.champions.city}`,
+      season: M.season,
+      week: M.week
+    });
+    applyManagerRecordEventsAndBonuses(M, chTitleEvs, buildActivePlayerClubMap(M));
   }
 
   M.seasonHistory.unshift({
@@ -2389,6 +2721,7 @@ function closeCurrentSeason(
       if (cName !== M.userTeam && clubObj.players.length < 5) {
         const used = collectUsedNames(M, db.teams);
         const replacement = generateAcademyProspect(used, cName, db.academies, db.teamMeta, M.clubs);
+        initializePlayerAdaptationForClub(replacement, cName, "academy", M.saveId);
         replacement.sub = 0;
         replacement.potRevealed = true;
         clubObj.players.push(replacement);
@@ -2582,6 +2915,7 @@ function switchManagerToClub(
   const mgrProf = normalizeManagerProfile(M.managerProfile);
 
   M.userTeam = targetClubName;
+  M.rivalries = seedHistoricRivalries(targetClubName, M.clubs, M.rivalries);
   M.fired = false;
   M.boardConfidence = 68;
   M.graceWeeks = 8;
@@ -2602,7 +2936,15 @@ function switchManagerToClub(
     M.schedule = buildFullYearSchedule(M.clubs, M.userTeam, M.season);
   } else {
     if (M.week <= 14) {
-      M.schedule.stage2 = buildRegionalLeagueForStage(M.clubs, M.userTeam, M.season, 2, 15);
+      M.schedule.stage2 = buildRegionalLeagueForStage(
+        M.clubs,
+        M.userTeam,
+        M.season,
+        2,
+        15,
+        false,
+        M.schedule.stage1
+      );
     }
     M.schedule.objective = buildSeasonObjective(newOvr);
   }
@@ -2717,8 +3059,10 @@ interface ManagerStoreState {
   deepScoutProspect: (prospectId: string) => void;
   signScoutedProspect: (prospectId: string) => void;
   pickRookieDraftProspect: (prospectId: string) => void;
+  interviewDraftProspect: (prospectId: string) => void;
   skipRookieDraft: () => void;
   signFreeAgent: (faIdx: number) => void;
+  scoutMarketPlayerAdaptation: (clubName: string | null, playerName: string) => void;
   hireCoach: (coachIdx: number) => void;
   toggleForSale: (idx: number) => void;
   setAskingPrice: (idx: number, val: number) => void;
@@ -2834,8 +3178,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           st.viewerLiveShown,
           payload.userTeamIdx,
           check.reason,
-          usedThisMap
+          usedThisMap,
+          recentLiveDirectiveIds
         );
+        recordShownDirectives(prompt.options.map((o) => o.id));
         set({
           viewerAutoPlaying: false,
           viewerActiveTab: st.viewerLiveMapIdx,
@@ -2913,6 +3259,298 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
     });
     finalizeChallengeIfNeeded(payload, st.viewerChallengeUsedTimeout);
     return false;
+  };
+
+  const finalizeWeekWithUserSeries = (
+    M: ManagerCareerState,
+    userMatchId: string | null,
+    userSeries: SeriesResult | null,
+    otherSeriesMap: Map<string, SeriesResult>,
+    opts: { watchLive: boolean; isResync: boolean; extraCoachingCalls?: number }
+  ): ManagerViewerPayload | null => {
+    const weekSeriesMap = new Map<string, SeriesResult>(otherSeriesMap);
+    let userSeriesPlayed: ManagerViewerPayload | null = null;
+
+    if (opts.extraCoachingCalls) {
+      M.liveCoachingCalls = (M.liveCoachingCalls || 0) + opts.extraCoachingCalls;
+    }
+
+    if (userMatchId && userSeries) {
+      const weekMatches = getMatchesForWeek(M.schedule, M.week);
+      const m = weekMatches.find((x) => x.id === userMatchId);
+      if (m && m.teamA && m.teamB) {
+        weekSeriesMap.set(m.id, userSeries);
+        m.scoreA = userSeries.seriesScore[0];
+        m.scoreB = userSeries.seriesScore[1];
+        m.winner = m.scoreA > m.scoreB ? m.teamA : m.teamB;
+        m.played = true;
+        m.mapsLine = userSeries.maps
+          .map((mp) => `${mp.mapName.slice(0, 3).toUpperCase()} ${mp.sc[0]}-${mp.sc[1]}`)
+          .join(" · ");
+
+        applyMatchImpactToClub(M, m.teamA, userSeries, 0, m.stage);
+        applyMatchImpactToClub(M, m.teamB, userSeries, 1, m.stage);
+        recordMatchNews(M, m, userSeries);
+        const userRecordEval = evaluateManagerMatchRecords(M, m, userSeries);
+
+        if (m.nextId) {
+          const list = findBracketListForMatch(M, m);
+          const nextM = list?.find((x) => x.id === m.nextId);
+          if (nextM) {
+            if (m.nextSlot === 0) nextM.teamA = m.winner;
+            else nextM.teamB = m.winner;
+          }
+        }
+
+        if (m.teamA === M.userTeam || m.teamB === M.userTeam) {
+          const userIdx: 0 | 1 = m.teamA === M.userTeam ? 0 : 1;
+          const oppName = userIdx === 0 ? m.teamB : m.teamA;
+          const userWon = m.winner === M.userTeam;
+          const prevHeat = M.rivalries?.[oppName]?.heat || 0;
+          const wasClasico = isClasicoHeat(prevHeat);
+          const scoreStrForUser =
+            userIdx === 0 ? `${m.scoreA}-${m.scoreB}` : `${m.scoreB}-${m.scoreA}`;
+          const rivRes = updateRivalryAfterMatch(
+            M,
+            oppName,
+            userWon,
+            m.stage,
+            Math.abs(m.scoreA - m.scoreB),
+            scoreStrForUser
+          );
+          if (wasClasico && userWon) {
+            M.clasicoWins = (M.clasicoWins || 0) + 1;
+            adjustBoard(M, 5, `Victoria en Clásico VCT ante ${oppName}`);
+            M.clubs[M.userTeam].players.forEach((p) => {
+              p.morale = clamp(p.morale + 4, 15, 100);
+            });
+            addInbox(
+              M,
+              "RIVALIDAD",
+              `TRIUNFO EN CLÁSICO VCT vs ${oppName}`,
+              `Venciste a tu rival clásico ${oppName} (${scoreStrForUser}). La directiva celebra el resultado (+5 Confianza extra) y el vestuario se dispara (+4 Moral).`
+            );
+          }
+          if (rivRes.stanceOutcome.summary) {
+            const stOutcome = rivRes.stanceOutcome;
+            if (stOutcome.boardDelta) adjustBoard(M, stOutcome.boardDelta, `Previa ante ${oppName}`);
+            if (stOutcome.chemistryDelta) {
+              M.rosterChemistry = clamp((M.rosterChemistry ?? 80) + stOutcome.chemistryDelta, 20, 100);
+            }
+            if (stOutcome.moraleDelta) {
+              M.clubs[M.userTeam].players.forEach((p) => {
+                p.morale = clamp(p.morale + stOutcome.moraleDelta, 15, 100);
+              });
+            }
+            addInbox(M, "RIVALIDAD", `Postura previa vs ${oppName}`, stOutcome.summary!);
+          }
+          if (rivRes.becameClasico) {
+            addInbox(
+              M,
+              "RIVALIDAD",
+              `NUEVO CLÁSICO VCT: ${M.userTeam} vs ${oppName}`,
+              `La tensión entre ambos clubes alcanzó Calor ${rivRes.record.heat}/100 (${rivRes.record.reason}). Los próximos enfrentamientos serán de alto voltaje.`
+            );
+            pushNewsDraft(M, {
+              cat: "DRAMA",
+              source: "VLR.GG RIVALIDADES",
+              headline: `Nace una rivalidad feroz: ${M.userTeam} y ${oppName} encienden el circuito`,
+              body: `Tras su último cruce (${rivRes.record.reason}), el cara a cara marcha ${rivRes.record.wins}-${rivRes.record.losses}. Cada serie futura tendrá impacto extra en moral y directiva.`,
+              quote: `"Contra ${oppName} ya no existen partidos amistosos." — Vestuario de ${M.userTeam}`,
+              teams: [M.userTeam, oppName],
+              hot: true
+            });
+          }
+
+          M.lastPlayedMatch = {
+            label: m.label,
+            teamA: m.teamA,
+            teamB: m.teamB,
+            scoreA: m.scoreA,
+            scoreB: m.scoreB,
+            mapsLine: m.mapsLine,
+            fmt: m.fmt
+          };
+          const stageLeagueName =
+            m.stage === "ascension"
+              ? `VCT Ascension ${M.clubs[M.userTeam]?.reg || ""}`.trim()
+              : m.stage.startsWith("challengers2")
+                ? M.schedule.challengers?.split2.leagueName || M.schedule.stage2.leagueName
+                : m.stage.startsWith("challengers1")
+                  ? M.schedule.challengers?.split1.leagueName || M.schedule.stage1.leagueName
+                  : m.stage.startsWith("stage2")
+                    ? M.schedule.stage2.leagueName
+                    : M.schedule.stage1.leagueName;
+          const matchMeta = buildManagerMatchMeta({
+            stage: m.stage,
+            roundKey: m.roundKey,
+            label: m.label,
+            fmt: m.fmt,
+            leagueName: stageLeagueName,
+            season: M.season,
+            week: m.week,
+            userTeam: M.userTeam,
+            prizeMult: getDiffCfg(M).prizeMult
+          });
+          userSeriesPlayed = {
+            teamA: m.teamA,
+            teamB: m.teamB,
+            series: userSeries,
+            label: `${matchMeta.tournamentName}${matchMeta.phaseName ? ` · ${matchMeta.phaseName}` : ""} · ${matchMeta.formatLabel}`,
+            meta: matchMeta,
+            matchId: m.id,
+            interactiveLive: opts.watchLive,
+            userTeamIdx: userIdx,
+            liveRecordAlerts: userRecordEval.liveAlerts,
+            preMatchRecordThresholds: userRecordEval.preMatchThresholds
+          };
+        }
+      }
+    }
+
+    M.nextMatchPrepBonus = 0;
+
+    processStageTransitions(M, 1, weekSeriesMap);
+    processStageTransitions(M, 2, weekSeriesMap);
+    processChallengersTransitions(M, weekSeriesMap);
+    seedChampionsIfReady(M);
+    evaluateObjectiveProgressAndMeetings(M, false);
+    maybeGenerateIncomingOffer(M);
+    generateWeeklyRumorsAndDrama(M);
+    const annDrafts = checkRecordAnniversaries(M.recordBook, M.season, M.week);
+    if (annDrafts.length > 0) pushRecordDraftsToManager(M, annDrafts);
+
+    if (M.graceWeeks > 0) M.graceWeeks--;
+    M.week++;
+
+    const promiseEval = evaluateDuePromises(M);
+    promiseEval.fulfilled.forEach((msg) => {
+      addInbox(M, "VESTUARIO", "Promesa de vestuario cumplida", msg);
+    });
+    promiseEval.breached.forEach((msg) => {
+      addInbox(M, "VESTUARIO", "Promesa de vestuario incumplida", msg);
+    });
+    if (!opts.isResync) {
+      if (promiseEval.breached.length > 0) {
+        notify(promiseEval.breached[0], "warn");
+      } else if (promiseEval.fulfilled.length > 0) {
+        notify(promiseEval.fulfilled[0], "success");
+      }
+    }
+
+    if (
+      M.week === 2 ||
+      M.week === 14 ||
+      M.week === 33 ||
+      (getMarketCfg(M).id === "active" && M.week % 7 === 0)
+    ) {
+      runAiTransferMarket(M);
+    }
+    if (M.week === 14) {
+      const db = useDbStore.getState();
+      M.academy = generateAcademyBatch(12, M.userTeam, M, db.teams, db.academies, db.teamMeta);
+      const isUserChalMid = Boolean(
+        M.customClub?.isCustomClub && M.customClub.division === "challengers"
+      );
+      if (!isUserChalMid && !M.schedule.stage2.leagueTeams.includes(M.userTeam)) {
+        M.schedule.stage2 = buildRegionalLeagueForStage(
+          M.clubs,
+          M.userTeam,
+          M.season,
+          2,
+          15,
+          false,
+          M.schedule.stage1
+        );
+      }
+      addInbox(
+        M,
+        "MERCADO",
+        "Ventana de Mitad de Temporada (Semana 14)",
+        "Se abrió el mercado intermedio con actividad de clubes IA y nueva camada en tu Academia."
+      );
+    }
+    if (M.week === 28) {
+      const expiring = M.clubs[M.userTeam].players
+        .filter((p) => (p.contractYears || 2) <= 1)
+        .map((p) => p.n);
+      if (expiring.length) {
+        addInbox(
+          M,
+          "CONTRATO",
+          `Contratos por vencer (${expiring.length})`,
+          `Quedan 5 semanas de temporada y finalizan contrato: ${expiring.join(", ")}. Renuévalos desde Plantilla.`
+        );
+      }
+    }
+    if (M.week === 29 && !opts.isResync) {
+      useAudioStore.getState().playChampionsAnthem(M.season);
+    }
+    if (M.week === 33) {
+      closeCurrentSeason(M, weekSeriesMap);
+    }
+
+    M.budgetHistory = M.budgetHistory || [];
+    M.budgetHistory.push({ s: M.season, w: M.week, val: M.clubs[M.userTeam].budget });
+    if (M.budgetHistory.length > 42) M.budgetHistory = M.budgetHistory.slice(-42);
+
+    if (!M.pendingBoardMeeting && !M.fired && !M.ended) {
+      const dil = maybeGenerateWeeklyDilemma(M);
+      if (dil) {
+        M.pendingDilemma = dil;
+        M.lastDilemmaWeek = M.week;
+      }
+    }
+
+    const unlocked = evaluateAndUnlockAchievements(M);
+    unlocked.forEach((ach) => {
+      addInbox(
+        M,
+        "LOGRO",
+        `LOGRO DESBLOQUEADO: ${ach.title} (+${ach.repBonus} REP)`,
+        ach.desc
+      );
+    });
+    if (!opts.isResync && unlocked.length) {
+      notify(`Logro desbloqueado: ${unlocked[0].title} (+${unlocked[0].repBonus} REP)`, "success");
+    }
+
+    if (M.activeChallenge && !M.fired) {
+      const cid = M.activeChallenge.id;
+      const clubNow = M.clubs[M.userTeam];
+      const payrollNow = clubNow.players.reduce((s, p) => s + (p.salary || 2500), 0);
+      const capNow = calcClubSalaryCap(clubNow, M.settings.difficulty);
+      let earned: ChallengeMedal | null = null;
+      if (cid === "moneyball_vct") {
+        if (M.trophies.length > 0 && payrollNow <= capNow) earned = "gold";
+        else if ((M.schedule.stage1.poSeeded || M.schedule.stage2.poSeeded) && payrollNow <= capNow) earned = "silver";
+        else if (M.week >= 33 && clubNow.budget > 0) earned = "bronze";
+      } else if (cid === "emergency_rescue") {
+        const inIntl =
+          M.schedule.stage1.masters.some((x) => x.teamA === M.userTeam || x.teamB === M.userTeam) ||
+          M.schedule.stage2.masters.some((x) => x.teamA === M.userTeam || x.teamB === M.userTeam) ||
+          M.schedule.champions.some((x) => x.teamA === M.userTeam || x.teamB === M.userTeam);
+        if (inIntl) earned = "gold";
+        else if (M.boardConfidence >= 40) earned = "silver";
+        else if (M.week >= 15) earned = "bronze";
+      } else if (cid === "youth_revolution") {
+        const acadStarters = clubNow.players.filter((p) => p.isAcademy && !p.sub).length;
+        if (M.trophies.length > 0 && acadStarters >= 2) earned = "gold";
+        else if (acadStarters >= 2 && (M.schedule.stage1.poSeeded || M.schedule.stage2.poSeeded)) earned = "silver";
+        else if (acadStarters >= 1 && M.career.wins >= 1) earned = "bronze";
+      } else if (cid === "dynasty_defense") {
+        if (M.career.championsTitles >= 1) earned = "gold";
+        else if (M.trophies.length >= 2) earned = "silver";
+        else if (M.trophies.length >= 1) earned = "bronze";
+      }
+      if (earned) {
+        const updatedMedals = saveChallengeMedal(cid, earned);
+        set({ challengeMedals: updatedMedals });
+      }
+    }
+
+    checkBoardFiring(M);
+    return userSeriesPlayed;
   };
 
   const openPayloadInViewer = (payload: ManagerViewerPayload, autoPlay: boolean) => {
@@ -3020,7 +3658,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           logo: "vct.png",
           logoCls: ""
         };
-        const players = db.teams[t].map((p) => enrichPlayer(p, false));
+        const players = db.teams[t].map((p) => {
+          const ep = enrichPlayer(p, false);
+          markPlayerFullyAdapted(ep, t);
+          return ep;
+        });
         const baseC = db.coaches[t] || { n: "Coach", macro: 82, micro: 82, adapt: 82, dev: 82, disc: 82 };
         const cAvg = Math.round((baseC.macro + baseC.micro + baseC.adapt + baseC.dev + baseC.disc) / 5);
         const coach = { ...baseC, pot: clamp(cAvg + 4, 84, 96), exp: 5, tier: "established" as const };
@@ -3045,8 +3687,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
       const activePool: MapName[] = [...DEFAULT_ACTIVE_MAPS];
       const schedule = buildFullYearSchedule(clubs, teamName, 2027);
+      const saveId = `save-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       const M: ManagerCareerState = {
+        saveId,
         userTeam: teamName,
         season: 2027,
         week: 1,
@@ -3099,7 +3743,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         adaptationWeeks: 0,
         pendingDilemma: null,
         lastDilemmaWeek: 0,
-        rivalries: {},
+        rivalries: seedHistoricRivalries(teamName, clubs),
+        recordBook: createInitialVctRecordBook("2027-01-01", 2027),
         scoutMissions: [],
         scoutedPool: [],
         rookieDraft: null,
@@ -3198,7 +3843,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         };
         const players = db.teams[t].map((p) => {
           usedNames.add(p.n.toLowerCase());
-          return enrichPlayer(p, false);
+          const ep = enrichPlayer(p, false);
+          markPlayerFullyAdapted(ep, t);
+          return ep;
         });
         const baseC = db.coaches[t] || { n: "Coach", macro: 82, micro: 82, adapt: 82, dev: 82, disc: 82 };
         const cAvg = Math.round((baseC.macro + baseC.micro + baseC.adapt + baseC.dev + baseC.disc) / 5);
@@ -3222,11 +3869,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         };
       }
 
+      const saveId = `save-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
       // Reserve drafted player names before building Challengers rival rosters
       const draftedPlayers = input.players.map((p, idx) => {
         const cloned = structuredClone(p);
         cloned.sub = idx < 5 ? 0 : 1;
         cloned.morale = 84;
+        markPlayerFullyAdapted(cloned, cleanName, saveId);
         usedNames.add(cloned.n.toLowerCase());
         return cloned;
       });
@@ -3240,6 +3890,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             err: `El nombre "${cleanName}" coincide con un rival de Challengers ${input.reg}. Elige otro.`
           };
         }
+        rivalChallengers[rName].players.forEach((rp) => markPlayerFullyAdapted(rp, rName, saveId));
         clubs[rName] = rivalChallengers[rName];
       }
       const challengersClubNames = Object.keys(rivalChallengers);
@@ -3279,6 +3930,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
 
       const M: ManagerCareerState = {
+        saveId,
         userTeam: cleanName,
         season: 2027,
         week: 1,
@@ -3317,6 +3969,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         freeCoaches: FREE_COACHES_SEED.map((c) => ({ ...c })),
         academy: [],
         inbox: [],
+        recordBook: createInitialVctRecordBook("2027-01-01", 2027),
         transferLog: draftedPlayers.map((p) => ({
           s: 2027,
           w: 1,
@@ -3343,10 +3996,10 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         pendingJobOffers: [],
         pendingBoardMeeting: null,
         rosterChemistry: 76,
-        adaptationWeeks: 1,
+        adaptationWeeks: 0,
         pendingDilemma: null,
         lastDilemmaWeek: 0,
-        rivalries: {},
+        rivalries: seedHistoricRivalries(cleanName, clubs),
         scoutMissions: [],
         scoutedPool: [],
         rookieDraft: null,
@@ -3441,6 +4094,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
     resetToClubSelect: () => {
       clearMgrLiveInterval();
+      liveWeekCtx = null;
       persistCareer(null);
       set({
         career: null,
@@ -3476,6 +4130,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M.pendingSponsorOffer = null;
         M.pendingBoardMeeting = null;
         M.pendingSeasonRecap = null;
+        if (M.recordBook) resetRecordBookSeasonBests(M.recordBook);
         const rot =
           recap && recap.nextActivePool.length === 7
             ? {
@@ -3589,14 +4244,16 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         }
       }
 
+      liveWeekCtx = null;
       runWeeklyTrainingAndHealth(M);
 
-      let userSeriesPlayed: ManagerViewerPayload | null = null;
-      const weekSeriesMap = new Map<string, SeriesResult>();
+      // 1) Simular primero todos los partidos de otros clubes de la semana
+      const otherSeriesMap = new Map<string, SeriesResult>();
       weekMatches.forEach((m) => {
         if (m.played || !m.teamA || !m.teamB) return;
+        if (userMatch && m.id === userMatch.id) return;
         const s = simManagerSeries(M, m.teamA, m.teamB, m.fmt);
-        weekSeriesMap.set(m.id, s);
+        otherSeriesMap.set(m.id, s);
         m.scoreA = s.seriesScore[0];
         m.scoreB = s.seriesScore[1];
         m.winner = m.scoreA > m.scoreB ? m.teamA : m.teamB;
@@ -3608,6 +4265,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         applyMatchImpactToClub(M, m.teamA, s, 0, m.stage);
         applyMatchImpactToClub(M, m.teamB, s, 1, m.stage);
         recordMatchNews(M, m, s);
+        evaluateManagerMatchRecords(M, m, s);
 
         if (m.nextId) {
           const list = findBracketListForMatch(M, m);
@@ -3617,238 +4275,33 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             else nextM.teamB = m.winner;
           }
         }
+      });
 
-        if (m.teamA === M.userTeam || m.teamB === M.userTeam) {
-          const userIdx: 0 | 1 = m.teamA === M.userTeam ? 0 : 1;
-          const oppName = userIdx === 0 ? m.teamB : m.teamA;
-          const userWon = m.winner === M.userTeam;
-          const prevHeat = M.rivalries?.[oppName]?.heat || 0;
-          const wasClasico = isClasicoHeat(prevHeat);
-          const scoreStrForUser =
-            userIdx === 0 ? `${m.scoreA}-${m.scoreB}` : `${m.scoreB}-${m.scoreA}`;
-          const rivRes = updateRivalryAfterMatch(
-            M,
-            oppName,
-            userWon,
-            m.stage,
-            Math.abs(m.scoreA - m.scoreB),
-            scoreStrForUser
-          );
-          if (wasClasico && userWon) {
-            M.clasicoWins = (M.clasicoWins || 0) + 1;
-            adjustBoard(M, 5, `Victoria en Clásico VCT ante ${oppName}`);
-            M.clubs[M.userTeam].players.forEach((p) => {
-              p.morale = clamp(p.morale + 4, 15, 100);
-            });
-          }
-          if (rivRes.stanceOutcome.summary) {
-            const st = rivRes.stanceOutcome;
-            if (st.boardDelta) adjustBoard(M, st.boardDelta, `Previa ante ${oppName}`);
-            if (st.chemistryDelta) {
-              M.rosterChemistry = clamp((M.rosterChemistry ?? 80) + st.chemistryDelta, 20, 100);
-            }
-            if (st.moraleDelta) {
-              M.clubs[M.userTeam].players.forEach((p) => {
-                p.morale = clamp(p.morale + st.moraleDelta, 15, 100);
-              });
-            }
-            addInbox(M, "RIVALIDAD", `Postura previa vs ${oppName}`, st.summary!);
-          }
-          if (rivRes.becameClasico) {
-            addInbox(
-              M,
-              "RIVALIDAD",
-              `NUEVO CLÁSICO VCT: ${M.userTeam} vs ${oppName}`,
-              `La tensión entre ambos clubes alcanzó Calor ${rivRes.record.heat}/100 (${rivRes.record.reason}). Los próximos enfrentamientos serán de alto voltaje.`
-            );
-            pushNewsDraft(M, {
-              cat: "DRAMA",
-              source: "VLR.GG RIVALIDADES",
-              headline: `Nace una rivalidad feroz: ${M.userTeam} y ${oppName} encienden el circuito`,
-              body: `Tras su último cruce (${rivRes.record.reason}), el cara a cara marcha ${rivRes.record.wins}-${rivRes.record.losses}. Cada serie futura tendrá impacto extra en moral y directiva.`,
-              quote: `"Contra ${oppName} ya no existen partidos amistosos." — Vestuario de ${M.userTeam}`,
-              teams: [M.userTeam, oppName],
-              hot: true
-            });
-          }
-
-          M.lastPlayedMatch = {
-            label: m.label,
-            teamA: m.teamA,
-            teamB: m.teamB,
-            scoreA: m.scoreA,
-            scoreB: m.scoreB,
-            mapsLine: m.mapsLine,
-            fmt: m.fmt
-          };
-          const stageLeagueName =
-            m.stage === "ascension"
-              ? `VCT Ascension ${M.clubs[M.userTeam]?.reg || ""}`.trim()
-              : m.stage.startsWith("challengers2")
-                ? M.schedule.challengers?.split2.leagueName || M.schedule.stage2.leagueName
-                : m.stage.startsWith("challengers1")
-                  ? M.schedule.challengers?.split1.leagueName || M.schedule.stage1.leagueName
-                  : m.stage.startsWith("stage2")
-                    ? M.schedule.stage2.leagueName
-                    : M.schedule.stage1.leagueName;
-          const matchMeta = buildManagerMatchMeta({
-            stage: m.stage,
-            roundKey: m.roundKey,
-            label: m.label,
-            fmt: m.fmt,
-            leagueName: stageLeagueName,
-            season: M.season,
-            week: m.week,
-            userTeam: M.userTeam,
-            prizeMult: getDiffCfg(M).prizeMult
-          });
-          userSeriesPlayed = {
-            teamA: m.teamA,
-            teamB: m.teamB,
-            series: s,
-            label: `${matchMeta.tournamentName}${matchMeta.phaseName ? ` · ${matchMeta.phaseName}` : ""} · ${matchMeta.formatLabel}`,
-            meta: matchMeta,
-            matchId: m.id,
-            interactiveLive: watchLive,
-            userTeamIdx: userIdx
+      // 2) Si el usuario juega su partido en vivo, guardamos snapshot previo a resolver su serie
+      // para que cualquier pausa táctica que cambie el marcador/ganador resincronice 100% noticias, directiva, rivalidades y tabla.
+      let initialUserSeries: SeriesResult | null = null;
+      if (userMatch && !userMatch.played && userMatch.teamA && userMatch.teamB) {
+        if (watchLive) {
+          liveWeekCtx = {
+            baseCareer: cloneCareer(M),
+            userMatchId: userMatch.id,
+            otherSeriesEntries: Array.from(otherSeriesMap.entries()),
+            baseCoachingCalls: M.liveCoachingCalls || 0,
+            callsAppliedThisMatch: 0
           };
         }
-      });
-
-      M.nextMatchPrepBonus = 0;
-
-      processStageTransitions(M, 1, weekSeriesMap);
-      processStageTransitions(M, 2, weekSeriesMap);
-      processChallengersTransitions(M, weekSeriesMap);
-      seedChampionsIfReady(M);
-      evaluateObjectiveProgressAndMeetings(M, false);
-      maybeGenerateIncomingOffer(M);
-      generateWeeklyRumorsAndDrama(M);
-
-      if (M.graceWeeks > 0) M.graceWeeks--;
-      M.week++;
-
-      // Evaluate 1-on-1 Manager player promises each week
-      const promiseEval = evaluateDuePromises(M);
-      promiseEval.fulfilled.forEach((msg) => {
-        addInbox(M, "VESTUARIO", "Promesa de vestuario cumplida", msg);
-      });
-      promiseEval.breached.forEach((msg) => {
-        addInbox(M, "VESTUARIO", "Promesa de vestuario incumplida", msg);
-      });
-      if (promiseEval.breached.length > 0) {
-        notify(promiseEval.breached[0], "warn");
-      } else if (promiseEval.fulfilled.length > 0) {
-        notify(promiseEval.fulfilled[0], "success");
+        initialUserSeries = simManagerSeries(M, userMatch.teamA, userMatch.teamB, userMatch.fmt);
       }
 
-      if (
-        M.week === 2 ||
-        M.week === 14 ||
-        M.week === 33 ||
-        (getMarketCfg(M).id === "active" && M.week % 7 === 0)
-      ) {
-        runAiTransferMarket(M);
-      }
-      if (M.week === 14) {
-        const db = useDbStore.getState();
-        M.academy = generateAcademyBatch(12, M.userTeam, M, db.teams, db.academies, db.teamMeta);
-        const isUserChalMid = Boolean(
-          M.customClub?.isCustomClub && M.customClub.division === "challengers"
-        );
-        if (!isUserChalMid && !M.schedule.stage2.leagueTeams.includes(M.userTeam)) {
-          M.schedule.stage2 = buildRegionalLeagueForStage(M.clubs, M.userTeam, M.season, 2, 15);
-        }
-        addInbox(
-          M,
-          "MERCADO",
-          "Ventana de Mitad de Temporada (Semana 14)",
-          "Se abrió el mercado intermedio con actividad de clubes IA y nueva camada en tu Academia."
-        );
-      }
-      if (M.week === 28) {
-        const expiring = M.clubs[M.userTeam].players
-          .filter((p) => (p.contractYears || 2) <= 1)
-          .map((p) => p.n);
-        if (expiring.length) {
-          addInbox(
-            M,
-            "CONTRATO",
-            `Contratos por vencer (${expiring.length})`,
-            `Quedan 5 semanas de temporada y finalizan contrato: ${expiring.join(", ")}. Renuévalos desde Plantilla.`
-          );
-        }
-      }
-      if (M.week === 29) {
-        useAudioStore.getState().playChampionsAnthem(M.season);
-      }
-      if (M.week === 33) {
-        closeCurrentSeason(M, weekSeriesMap);
-      }
+      // 3) Resolver el partido del usuario y cerrar la semana con el pipeline único autoritativo
+      const userSeriesPlayed = finalizeWeekWithUserSeries(
+        M,
+        userMatch ? userMatch.id : null,
+        initialUserSeries,
+        otherSeriesMap,
+        { watchLive, isResync: false }
+      );
 
-      // Snapshot semanal del presupuesto para la mini-gráfica financiera
-      M.budgetHistory = M.budgetHistory || [];
-      M.budgetHistory.push({ s: M.season, w: M.week, val: M.clubs[M.userTeam].budget });
-      if (M.budgetHistory.length > 42) M.budgetHistory = M.budgetHistory.slice(-42);
-
-      if (!M.pendingBoardMeeting && !M.fired && !M.ended) {
-        const dil = maybeGenerateWeeklyDilemma(M);
-        if (dil) {
-          M.pendingDilemma = dil;
-          M.lastDilemmaWeek = M.week;
-        }
-      }
-
-      // Evaluar logros de carrera desbloqueados
-      const unlocked = evaluateAndUnlockAchievements(M);
-      unlocked.forEach((ach) => {
-        addInbox(
-          M,
-          "LOGRO",
-          `LOGRO DESBLOQUEADO: ${ach.title} (+${ach.repBonus} REP)`,
-          ach.desc
-        );
-      });
-      if (unlocked.length) {
-        notify(`Logro desbloqueado: ${unlocked[0].title} (+${unlocked[0].repBonus} REP)`, "success");
-      }
-
-      // Evaluar medalla de desafío de carrera si hay uno activo
-      if (M.activeChallenge && !M.fired) {
-        const cid = M.activeChallenge.id;
-        const clubNow = M.clubs[M.userTeam];
-        const payrollNow = clubNow.players.reduce((s, p) => s + (p.salary || 2500), 0);
-        const capNow = calcClubSalaryCap(clubNow, M.settings.difficulty);
-        let earned: ChallengeMedal | null = null;
-        if (cid === "moneyball_vct") {
-          if (M.trophies.length > 0 && payrollNow <= capNow) earned = "gold";
-          else if ((M.schedule.stage1.poSeeded || M.schedule.stage2.poSeeded) && payrollNow <= capNow) earned = "silver";
-          else if (M.week >= 33 && clubNow.budget > 0) earned = "bronze";
-        } else if (cid === "emergency_rescue") {
-          const inIntl =
-            M.schedule.stage1.masters.some((x) => x.teamA === M.userTeam || x.teamB === M.userTeam) ||
-            M.schedule.stage2.masters.some((x) => x.teamA === M.userTeam || x.teamB === M.userTeam) ||
-            M.schedule.champions.some((x) => x.teamA === M.userTeam || x.teamB === M.userTeam);
-          if (inIntl) earned = "gold";
-          else if (M.boardConfidence >= 40) earned = "silver";
-          else if (M.week >= 15) earned = "bronze";
-        } else if (cid === "youth_revolution") {
-          const acadStarters = clubNow.players.filter((p) => p.isAcademy && !p.sub).length;
-          if (M.trophies.length > 0 && acadStarters >= 2) earned = "gold";
-          else if (acadStarters >= 2 && (M.schedule.stage1.poSeeded || M.schedule.stage2.poSeeded)) earned = "silver";
-          else if (acadStarters >= 1 && M.career.wins >= 1) earned = "bronze";
-        } else if (cid === "dynasty_defense") {
-          if (M.career.championsTitles >= 1) earned = "gold";
-          else if (M.trophies.length >= 2) earned = "silver";
-          else if (M.trophies.length >= 1) earned = "bronze";
-        }
-        if (earned) {
-          const updatedMedals = saveChallengeMedal(cid, earned);
-          set({ challengeMedals: updatedMedals });
-        }
-      }
-
-      checkBoardFiring(M);
       commit(M, userSeriesPlayed ? { lastSeriesRef: userSeriesPlayed } : {});
 
       if (watchLive && userSeriesPlayed) {
@@ -4272,6 +4725,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         kid.potSignedSeason = M.season;
         kid.potSignedWeek = M.week;
       }
+      initializePlayerAdaptationForClub(kid, M.userTeam, "academy", M.saveId);
+      const adaptDisp = formatAdaptationSpeedDisplay(kid, "academy");
       club.players.push(kid);
       M.transferLog.unshift({
         s: M.season,
@@ -4292,7 +4747,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "ACADEMIA",
         `Fichaje juvenil: ${kid.n}`,
-        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt}) se incorpora al club.${
+        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt}) se incorpora al club con ${kid.adaptationPct}% de adaptación (${adaptDisp.revealed ? `${adaptDisp.label} · ${adaptDisp.estWeeksText}` : "ritmo por evaluar en 3 partidos o 4 semanas"}).${
           isPlayerPotHidden(kid)
             ? ` Su techo real se revelará tras disputar ${kid.potRevealMapsTarget} mapas oficiales o completar 1 split.`
             : ""
@@ -4308,8 +4763,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const M = cloneCareer(cur);
       const club = M.clubs[M.userTeam];
       const kid = M.academy[idx];
-      if (kid.potIndivScouted || kid.potRevealed !== false) return;
-      const cost = 5000;
+      if (kid.potIndivScouted && kid.adaptationRevealed) return;
+      const cost = ADAPTATION_CONFIG.scoutingCosts.academyReport;
       if (club.budget < cost) {
         notify(`Necesitas ${fmtMoney(cost)} para pedir un informe individual de ${kid.n}.`, "error");
         return;
@@ -4318,10 +4773,15 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const acadLvl = clamp(club.facilities?.academyLab ?? 1, 1, 5);
       const ovr = calcPlayerOvr(kid);
       const refined = refineUncertainPotRange(kid.pot, ovr, acadLvl);
-      kid.potEstMin = refined.potEstMin;
-      kid.potEstMax = refined.potEstMax;
-      kid.potScoutTag = refined.potScoutTag;
+      if (kid.potRevealed === false) {
+        kid.potEstMin = refined.potEstMin;
+        kid.potEstMax = refined.potEstMax;
+        kid.potScoutTag = refined.potScoutTag;
+      }
       kid.potIndivScouted = true;
+      ensurePlayerAdaptationSpeed(kid, M.saveId);
+      kid.adaptationRevealed = true;
+      const adaptDisp = formatAdaptationSpeedDisplay(kid, "academy");
       M.financeLog.unshift({
         s: M.season,
         w: M.week,
@@ -4330,7 +4790,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
       commit(M);
       notify(
-        `Informe afinado para ${kid.n}: proyección ajustada a ${refined.potEstMin}–${refined.potEstMax}? (${refined.potScoutTag}).`,
+        `Informe de ${kid.n}: POT ${refined.potEstMin}–${refined.potEstMax}? · ${adaptDisp.label} (${adaptDisp.estWeeksText}).`,
         "success"
       );
     },
@@ -4391,10 +4851,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       fa.sub = activeCount >= 5 ? 1 : 0;
       fa.morale = 85;
       fa.salary = demandedSalary;
+      initializePlayerAdaptationForClub(fa, M.userTeam, "free_agent", M.saveId);
+      const adaptDisp = formatAdaptationSpeedDisplay(fa, "free_agent");
       club.players.push(fa);
 
       M.rosterChemistry = clamp((M.rosterChemistry ?? 84) - 7, 45, 100);
-      M.adaptationWeeks = clamp((M.adaptationWeeks ?? 0) + 2, 0, 4);
 
       M.transferLog.unshift({
         s: M.season,
@@ -4415,7 +4876,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "FICHAJE",
         `Fichado: ${fa.n}`,
-        `${fa.n} (OVR ${calcPlayerOvr(fa)} / POT ${fa.pot}) se une a ${M.userTeam} por ${fmtMoney(signBonus)} de prima y ${fmtMoney(demandedSalary)}/sem. El equipo entra en periodo de adaptación (${M.adaptationWeeks} sem).`
+        `${fa.n} (OVR ${calcPlayerOvr(fa)} / POT ${fa.pot}) se une a ${M.userTeam} por ${fmtMoney(signBonus)} de prima y ${fmtMoney(demandedSalary)}/sem. Adaptación inicial: ${fa.adaptationPct}% (${adaptDisp.revealed ? `${adaptDisp.label} · ${adaptDisp.estWeeksText}` : "ritmo por evaluar"}).`
       );
       evaluateAndUnlockAchievements(M);
       const payrollNow = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
@@ -4429,6 +4890,46 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       } else {
         notify(`${fa.n} fichado como Agente Libre (${fmtMoney(signBonus)}).`, "success");
       }
+    },
+
+    scoutMarketPlayerAdaptation: (clubName, playerName) => {
+      const cur = get().career;
+      if (!cur) return;
+      const M = cloneCareer(cur);
+      const userClub = M.clubs[M.userTeam];
+      const cost = ADAPTATION_CONFIG.scoutingCosts.marketLockerRoom;
+      if (userClub.budget < cost) {
+        notify(`Necesitas ${fmtMoney(cost)} para pedir un Informe de Vestuario.`, "error");
+        return;
+      }
+
+      let target: ManagerPlayer | undefined;
+      let origin: "free_agent" | "transfer_same_reg" | "transfer_import" = "free_agent";
+      if (!clubName) {
+        target = M.freeAgents.find((p) => p.n === playerName);
+        origin = "free_agent";
+      } else {
+        const srcClub = M.clubs[clubName];
+        target = srcClub?.players.find((p) => p.n === playerName);
+        origin = srcClub && srcClub.reg === userClub.reg ? "transfer_same_reg" : "transfer_import";
+      }
+      if (!target || target.adaptationRevealed) return;
+
+      userClub.budget -= cost;
+      ensurePlayerAdaptationSpeed(target, M.saveId);
+      target.adaptationRevealed = true;
+      const disp = formatAdaptationSpeedDisplay(target, origin);
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Informe de Vestuario: ${target.n}`,
+        amount: -cost
+      });
+      commit(M);
+      notify(
+        `Informe de Vestuario (${target.n}): ${disp.label} (${disp.estWeeksText} en tu club).`,
+        "success"
+      );
     },
 
     hireCoach: (coachIdx) => {
@@ -4514,17 +5015,25 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       if (!p) return;
       const diffMult = getDiffCfg(cur).costMult;
       const demands = calcChampionRenewalDemands(p, diffMult);
+      const recSalMult = getRecordSalaryDemandMultiplier(cur.recordBook, p.n);
+      const recValMult = getRecordMarketValueMultiplier(cur.recordBook, p.n);
+      const heldRecords = getPlayerActiveWorldRecords(cur.recordBook, p.n);
+      const wantedSalary = Math.round((demands.wantedSalary * recSalMult) / 100) * 100;
+      const reasonParts = [
+        demands.reasonTag,
+        heldRecords.length > 0 ? `Poseedor de Récord Histórico VCT (+${Math.round((recSalMult - 1) * 100)}% caché)` : ""
+      ].filter(Boolean);
       set({
         activeNeg: null,
         activeRenew: {
           idx,
           playerName: p.n,
           years: 2,
-          salary: demands.wantedSalary,
+          salary: wantedSalary,
           promisedRole: calcPlayerOvr(p) >= 85 ? "starter" : p.promisedRole || "rotation",
-          releaseClause: Math.round((calcPlayerValue(p) * 1.4) / 1000) * 1000,
+          releaseClause: Math.round((calcPlayerValue(p) * recValMult * 1.4) / 1000) * 1000,
           winBonus: demands.wantedWinBonus,
-          feedback: demands.reasonTag ? `Nota del agente: ${demands.reasonTag}.` : ""
+          feedback: reasonParts.length > 0 ? `Nota del agente: ${reasonParts.join(" · ")}.` : ""
         }
       });
     },
@@ -4547,7 +5056,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const diffMult = getDiffCfg(M).costMult;
       const ovr = calcPlayerOvr(p);
       const demands = calcChampionRenewalDemands(p, diffMult);
-      const wantedSal = demands.wantedSalary;
+      const recSalMult = getRecordSalaryDemandMultiplier(M.recordBook, p.n);
+      const heldRecords = getPlayerActiveWorldRecords(M.recordBook, p.n);
+      const wantedSal = Math.round((demands.wantedSalary * recSalMult) / 100) * 100;
       const wantsStarter = ovr >= 86;
 
       if (wantsStarter && activeRenew.promisedRole !== "starter" && activeRenew.salary < wantedSal * 1.18) {
@@ -4560,11 +5071,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         return;
       }
       if (activeRenew.salary < wantedSal * 0.94) {
+        const extraTag = [demands.reasonTag, heldRecords.length > 0 ? "Poseedor de Récord VCT" : ""]
+          .filter(Boolean)
+          .join(" · ");
         set({
           activeRenew: {
             ...activeRenew,
             feedback: `Oferta rechazada: ${p.n} pide al menos ${fmtMoney(wantedSal)}/sem${
-              demands.reasonTag ? ` (${demands.reasonTag})` : ""
+              extraTag ? ` (${extraTag})` : ""
             } para renovar ${activeRenew.years} temporada(s).`
           }
         });
@@ -4621,7 +5135,8 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         return;
       }
 
-      const rawVal = calcPlayerValue(target) || 50000;
+      const recValMult = getRecordMarketValueMultiplier(cur.recordBook, target.n);
+      const rawVal = Math.round(((calcPlayerValue(target) || 50000) * recValMult) / 1000) * 1000;
       const val = Math.round((rawVal * oppInfo.discountMult) / 1000) * 1000;
       const targetClause = target.releaseClause || Math.round((rawVal * 1.35) / 1000) * 1000;
       const baseSal = target.salary || calcPlayerSalary(target);
@@ -5301,7 +5816,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       const club = M.clubs[M.userTeam];
       const target = (M.scoutedPool || []).find((sp) => sp.id === prospectId);
       if (!target || target.scoutedLevel >= 2) return;
-      const cost = 6000;
+      const cost = ADAPTATION_CONFIG.scoutingCosts.scoutDeep;
       if (club.budget < cost) {
         notify(`Necesitas ${fmtMoney(cost)} para realizar un informe profundo.`, "error");
         return;
@@ -5316,6 +5831,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       target.player.potEstMax = refined.potEstMax;
       target.player.potScoutTag = refined.potScoutTag;
       target.player.potIndivScouted = true;
+      ensurePlayerAdaptationSpeed(target.player, M.saveId);
+      target.player.adaptationRevealed = true;
+      const adaptDisp = formatAdaptationSpeedDisplay(target.player, "scouted_t2");
       target.player.hireCost = Math.round(((target.player.hireCost || calcAcademyPriceByPot(target.player.pot)) * 0.85) / 1000) * 1000;
       M.financeLog.unshift({
         s: M.season,
@@ -5325,7 +5843,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
       commit(M);
       notify(
-        `Informe completo: ${target.player.n} proyecta ${refined.potEstMin}–${refined.potEstMax}? · ${target.trait} y 15% de descuento.`,
+        `Informe completo: ${target.player.n} proyecta ${refined.potEstMin}–${refined.potEstMax}? · ${adaptDisp.label} (${adaptDisp.estWeeksText}) y 15% dto.`,
         "success"
       );
     },
@@ -5355,6 +5873,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4);
       kid.potSignedSeason = M.season;
       kid.potSignedWeek = M.week;
+      initializePlayerAdaptationForClub(kid, M.userTeam, "scouted_t2", M.saveId);
       club.players.push(kid);
       const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
       M.transferLog.unshift({
@@ -5376,7 +5895,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "OJEO",
         `Prospecto fichado: ${kid.n}`,
-        `${kid.n} (${kid.r}, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${sp.trait}) se suma a ${M.userTeam}. Su techo real se revelará en competición oficial.`
+        `${kid.n} (${kid.r}, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${sp.trait}) se suma a ${M.userTeam} con ${kid.adaptationPct}% de adaptación inicial.`
       );
       commit(M);
       notify(`${kid.n} fichado desde la Red de Ojeo.`, "success");
@@ -5418,6 +5937,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       kid.potRevealMapsTarget = 5 + Math.floor(Math.random() * 4);
       kid.potSignedSeason = M.season;
       kid.potSignedWeek = M.week;
+      initializePlayerAdaptationForClub(kid, M.userTeam, "rookie_draft", M.saveId);
       club.players.push(kid);
       const potTxt = formatPlayerPotDisplay(kid, calcPlayerOvr(kid));
 
@@ -5434,7 +5954,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         M,
         "DRAFT",
         `Pick #${draft.userPickNumber}: ${kid.n} elegido en el Rookie Draft`,
-        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${target.trait}) firma contrato Rookie Scale de $1,200/sem por 3 temporadas.`
+        `${kid.n} (${kid.r}, ${kid.age} años, OVR ${calcPlayerOvr(kid)} / POT ${potTxt} · ${target.trait}) firma contrato Rookie Scale de $1,200/sem por 3 temporadas (adaptación inicial ${kid.adaptationPct}%).`
       );
       pushNewsDraft(M, {
         cat: "OFICIAL",
@@ -5447,6 +5967,35 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
       });
       commit(M);
       notify(`¡Draft completado! ${kid.n} se une con contrato Rookie ($1,200/sem).`, "success");
+    },
+
+    interviewDraftProspect: (prospectId) => {
+      const cur = get().career;
+      if (!cur?.rookieDraft || cur.rookieDraft.completed) return;
+      const M = cloneCareer(cur);
+      const club = M.clubs[M.userTeam];
+      const target = M.rookieDraft!.prospects.find((p) => p.id === prospectId && !p.draftedBy);
+      if (!target || target.player.adaptationRevealed) return;
+      const cost = ADAPTATION_CONFIG.scoutingCosts.draftCombine;
+      if (club.budget < cost) {
+        notify(`Necesitas ${fmtMoney(cost)} para realizar la Entrevista Combine.`, "error");
+        return;
+      }
+      club.budget -= cost;
+      ensurePlayerAdaptationSpeed(target.player, M.saveId);
+      target.player.adaptationRevealed = true;
+      const disp = formatAdaptationSpeedDisplay(target.player, "rookie_draft");
+      M.financeLog.unshift({
+        s: M.season,
+        w: M.week,
+        concept: `Entrevista Combine: ${target.player.n}`,
+        amount: -cost
+      });
+      commit(M);
+      notify(
+        `Combine (${target.player.n}): ${disp.label} (${disp.estWeeksText}).`,
+        "success"
+      );
     },
 
     skipRookieDraft: () => {
@@ -5613,6 +6162,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
 
     closeViewer: () => {
       clearMgrLiveInterval();
+      liveWeekCtx = null;
       set({ viewerOpen: false, viewerAutoPlaying: false, viewerTimeoutPrompt: null });
     },
 
@@ -5754,88 +6304,99 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
         [mapIdx]: (st.viewerUsedTimeoutsByMap[mapIdx] || 0) + 1
       };
 
-      // Sync career state if this is a career match
+      // Sync career state authoritatively if this is a career match
       const curCareer = st.career;
       if (curCareer && !payload.challengeId) {
-        const M = cloneCareer(curCareer);
-        M.liveCoachingCalls = (M.liveCoachingCalls || 0) + 1;
-        const mapsLine = updatedSeries.maps
-          .map((mp) => `${mp.mapName.slice(0, 3).toUpperCase()} ${mp.sc[0]}-${mp.sc[1]}`)
-          .join(" · ");
-        if (M.lastPlayedMatch) {
-          M.lastPlayedMatch = {
-            ...M.lastPlayedMatch,
-            scoreA: newScore[0],
-            scoreB: newScore[1],
-            mapsLine
+        recordShownDirectives([directive.id]);
+        if (liveWeekCtx && payload.matchId && liveWeekCtx.userMatchId === payload.matchId) {
+          liveWeekCtx.callsAppliedThisMatch += 1;
+          const rebuiltM = cloneCareer(liveWeekCtx.baseCareer);
+          const otherSeriesMap = new Map<string, SeriesResult>(liveWeekCtx.otherSeriesEntries);
+          const resyncedPayload = finalizeWeekWithUserSeries(
+            rebuiltM,
+            payload.matchId,
+            updatedSeries,
+            otherSeriesMap,
+            {
+              watchLive: Boolean(payload.interactiveLive),
+              isResync: true,
+              extraCoachingCalls: liveWeekCtx.callsAppliedThisMatch
+            }
+          );
+          const finalPayload: ManagerViewerPayload = {
+            ...updatedPayload,
+            liveRecordAlerts: resyncedPayload?.liveRecordAlerts ?? updatedPayload.liveRecordAlerts,
+            preMatchRecordThresholds:
+              resyncedPayload?.preMatchRecordThresholds ?? updatedPayload.preMatchRecordThresholds
           };
-        }
-        if (payload.matchId) {
-          const allLists = [
-            M.schedule.stage1.matches,
-            M.schedule.stage1.playoffs,
-            M.schedule.stage1.masters,
-            M.schedule.stage2.matches,
-            M.schedule.stage2.playoffs,
-            M.schedule.stage2.masters,
-            M.schedule.champions
-          ];
-          for (const list of allLists) {
-            const found = list.find((m) => m.id === payload.matchId);
-            if (found) {
-              found.scoreA = newScore[0];
-              found.scoreB = newScore[1];
-              found.winner = newScore[0] > newScore[1] ? found.teamA : found.teamB;
-              found.mapsLine = mapsLine;
-              if (found.nextId) {
-                const nextM = list.find((x) => x.id === found.nextId);
-                if (nextM) {
-                  if (found.nextSlot === 0) nextM.teamA = found.winner;
-                  else nextM.teamB = found.winner;
+          commit(rebuiltM, {
+            lastSeriesRef: finalPayload,
+            viewerPayload: finalPayload,
+            viewerTimeoutPrompt: null,
+            viewerUsedTimeoutsByMap: nextUsedMap,
+            viewerChallengeUsedTimeout: true
+          });
+        } else {
+          // Fallback si no hay snapshot en memoria (p. ej. tras recarga manual)
+          const M = cloneCareer(curCareer);
+          M.liveCoachingCalls = (M.liveCoachingCalls || 0) + 1;
+          const mapsLine = updatedSeries.maps
+            .map((mp) => `${mp.mapName.slice(0, 3).toUpperCase()} ${mp.sc[0]}-${mp.sc[1]}`)
+            .join(" · ");
+          if (M.lastPlayedMatch) {
+            M.lastPlayedMatch = {
+              ...M.lastPlayedMatch,
+              scoreA: newScore[0],
+              scoreB: newScore[1],
+              mapsLine
+            };
+          }
+          if (payload.matchId) {
+            const allLists = [
+              M.schedule.stage1.matches,
+              M.schedule.stage1.playoffs,
+              M.schedule.stage1.masters,
+              M.schedule.stage2.matches,
+              M.schedule.stage2.playoffs,
+              M.schedule.stage2.masters,
+              M.schedule.champions,
+              ...(M.schedule.challengers
+                ? [
+                    M.schedule.challengers.split1.matches,
+                    M.schedule.challengers.split1.playoffs,
+                    M.schedule.challengers.split2.matches,
+                    M.schedule.challengers.split2.playoffs,
+                    M.schedule.challengers.ascension
+                  ]
+                : [])
+            ];
+            for (const list of allLists) {
+              const found = list.find((m) => m.id === payload.matchId);
+              if (found) {
+                found.scoreA = newScore[0];
+                found.scoreB = newScore[1];
+                found.winner = newScore[0] > newScore[1] ? found.teamA : found.teamB;
+                found.mapsLine = mapsLine;
+                if (found.nextId) {
+                  const nextM = list.find((x) => x.id === found.nextId);
+                  if (nextM) {
+                    if (found.nextSlot === 0) nextM.teamA = found.winner;
+                    else nextM.teamB = found.winner;
+                  }
                 }
+                break;
               }
-              // Sincronizar snapshot de trofeo si esta final ya había sido registrada
-              const trophyToSync = M.trophies.find((t) => t.matchId === found.id);
-              if (trophyToSync && found.teamA && found.teamB) {
-                const userIsA = found.teamA === trophyToSync.club;
-                trophyToSync.score = userIsA
-                  ? `${newScore[0]}-${newScore[1]}`
-                  : `${newScore[1]}-${newScore[0]}`;
-                trophyToSync.mapsLine = updatedSeries.maps
-                  .map((mp) => {
-                    const uSc = userIsA ? mp.sc[0] : mp.sc[1];
-                    const oSc = userIsA ? mp.sc[1] : mp.sc[0];
-                    return `${mp.mapName.slice(0, 3).toUpperCase()} ${uSc}-${oSc}`;
-                  })
-                  .join(" · ");
-                const updStats = Object.values(
-                  computeSeriesStats(updatedSeries, updatedSeries.maps.length, true)
-                );
-                const winIdx: 0 | 1 = newScore[0] >= newScore[1] ? 0 : 1;
-                const champPool = updStats.filter((s) => s.ti === winIdx);
-                const pool = champPool.length > 0 ? champPool : updStats;
-                pool.sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating) || b.acs - a.acs);
-                const top = pool[0];
-                if (top) {
-                  trophyToSync.mvpName = top.u.p.n;
-                  trophyToSync.mvpRole = top.u.p.r;
-                  trophyToSync.mvpKda = `${top.k}/${top.d}/${top.a}`;
-                  trophyToSync.mvpRating = top.rating;
-                  trophyToSync.mvpAcs = top.acs;
-                }
-              }
-              break;
             }
           }
+          evaluateAndUnlockAchievements(M);
+          commit(M, {
+            lastSeriesRef: updatedPayload,
+            viewerPayload: updatedPayload,
+            viewerTimeoutPrompt: null,
+            viewerUsedTimeoutsByMap: nextUsedMap,
+            viewerChallengeUsedTimeout: true
+          });
         }
-        evaluateAndUnlockAchievements(M);
-        commit(M, {
-          lastSeriesRef: updatedPayload,
-          viewerPayload: updatedPayload,
-          viewerTimeoutPrompt: null,
-          viewerUsedTimeoutsByMap: nextUsedMap,
-          viewerChallengeUsedTimeout: true
-        });
       } else {
         set({
           viewerPayload: updatedPayload,
@@ -5852,8 +6413,9 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
     autoDecideLiveTimeout: () => {
       const prompt = get().viewerTimeoutPrompt;
       if (!prompt || !prompt.options.length) return;
-      // Head Coach picks their highest-tier/signature option
-      const best = prompt.options[prompt.options.length - 1];
+      // Head Coach picks their Mastermind signature play if available, else the top-weighted situational call
+      const best =
+        prompt.options.find((o) => o.tierRequired === "mastermind") || prompt.options[0];
       get().chooseLiveTimeoutDirective(best);
     }
   };

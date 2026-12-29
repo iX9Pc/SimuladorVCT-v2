@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { getRegionalVenue, getSeasonVenues } from "../../core/index.ts";
+import { RecordBookPanel } from "../../components/RecordBookPanel.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { useDbStore } from "../../stores/useDbStore.ts";
@@ -45,6 +46,10 @@ import {
   evaluateMarketOpportunity,
   type MarketOpportunityInfo
 } from "./customClubEngine.ts";
+import {
+  ADAPTATION_CONFIG,
+  formatAdaptationSpeedDisplay
+} from "./adaptationEngine.ts";
 import type {
   ChallengersSplitSchedule,
   ManagerMatch,
@@ -147,6 +152,7 @@ export function AcademyTab() {
               <th>EDAD</th>
               <th>OVR</th>
               <th>POT EST.</th>
+              <th>ADAPT.</th>
               <th>AIM</th>
               <th>FD</th>
               <th>CLU</th>
@@ -209,6 +215,30 @@ export function AcademyTab() {
                       {k.potIndivScouted && hidden ? " ✓" : ""}
                     </b>
                   </td>
+                  <td className="mono" style={{ fontSize: "10.5px" }}>
+                    {(() => {
+                      const ad = formatAdaptationSpeedDisplay(k, "academy");
+                      if (!ad.revealed) {
+                        return <span style={{ color: "var(--mut)" }}>Sin evaluar</span>;
+                      }
+                      const adCol =
+                        ad.tone === "ok"
+                          ? "var(--ok)"
+                          : ad.tone === "bad"
+                            ? "var(--vct-red)"
+                            : ad.tone === "warn"
+                              ? "var(--gold)"
+                              : "var(--mut)";
+                      return (
+                        <span style={{ color: adCol }} title={`${ad.label} (${ad.estWeeksText})`}>
+                          <b>{ad.shortLabel}</b>
+                          <small style={{ display: "block", fontSize: "9.5px", color: "var(--mut)" }}>
+                            {ad.estWeeksText}
+                          </small>
+                        </span>
+                      );
+                    })()}
+                  </td>
                   <td className="mono">{k.aim}</td>
                   <td className="mono">{k.fd}</td>
                   <td className="mono">{k.clutch}</td>
@@ -220,15 +250,15 @@ export function AcademyTab() {
                   </td>
                   <td>
                     <div className="btn-group" style={{ justifyContent: "flex-end" }}>
-                      {hidden && !k.potIndivScouted && (
+                      {((hidden && !k.potIndivScouted) || !k.adaptationRevealed) && (
                         <button
                           type="button"
                           className="t-btn-sm mono"
-                          disabled={club.budget < 5000}
-                          title="Pagar informe individual ($5,000) para estrechar el rango estimado de potencial"
+                          disabled={club.budget < ADAPTATION_CONFIG.scoutingCosts.academyReport}
+                          title="Pagar informe individual ($5,000) para estrechar el rango de POT y revelar su ritmo de adaptación"
                           onClick={() => refineAcademyProspect(idx)}
                         >
-                          Afinar $5k
+                          Informe $5k
                         </button>
                       )}
                       <button
@@ -258,6 +288,7 @@ export function MarketTab() {
   const marketFilter = useManagerStore((s) => s.marketFilter);
   const setMarketFilter = useManagerStore((s) => s.setMarketFilter);
   const signFreeAgent = useManagerStore((s) => s.signFreeAgent);
+  const scoutMarketPlayerAdaptation = useManagerStore((s) => s.scoutMarketPlayerAdaptation);
   const hireCoach = useManagerStore((s) => s.hireCoach);
   const openBuyNeg = useManagerStore((s) => s.openBuyNeg);
 
@@ -552,6 +583,7 @@ export function MarketTab() {
               <th>EDAD</th>
               <th>OVR</th>
               <th>POT</th>
+              <th>ADAPT.</th>
               <th>AIM</th>
               <th>CLU</th>
               <th>UTI</th>
@@ -625,6 +657,35 @@ export function MarketTab() {
                   <td className={`mono ${Math.max(p.pot, ovr) >= 92 ? "stat-elite" : ""}`}>
                     {Math.max(p.pot, ovr)}
                   </td>
+                  <td className="mono" style={{ fontSize: "10.5px" }}>
+                    {(() => {
+                      const origin = item.isFree
+                        ? "free_agent"
+                        : M.clubs[item.source]?.reg === club.reg
+                          ? "transfer_same_reg"
+                          : "transfer_import";
+                      const ad = formatAdaptationSpeedDisplay(p, origin);
+                      if (!ad.revealed) {
+                        return <span style={{ color: "var(--mut)" }}>Sin evaluar</span>;
+                      }
+                      const adCol =
+                        ad.tone === "ok"
+                          ? "var(--ok)"
+                          : ad.tone === "bad"
+                            ? "var(--vct-red)"
+                            : ad.tone === "warn"
+                              ? "var(--gold)"
+                              : "var(--mut)";
+                      return (
+                        <span style={{ color: adCol }} title={`${ad.label} (${ad.estWeeksText})`}>
+                          <b>{ad.shortLabel}</b>
+                          <small style={{ display: "block", fontSize: "9.5px", color: "var(--mut)" }}>
+                            {ad.estWeeksText}
+                          </small>
+                        </span>
+                      );
+                    })()}
+                  </td>
                   <td className="mono">{p.aim}</td>
                   <td className="mono">{p.clutch}</td>
                   <td className="mono">{p.util}</td>
@@ -636,37 +697,52 @@ export function MarketTab() {
                     <b>{fmtMoney(item.fee)}</b>
                   </td>
                   <td>
-                    {item.isFree && item.faIdx !== undefined ? (
-                      <button
-                        type="button"
-                        className="t-btn-sm mono t-btn-live"
-                        disabled={!canAfford || repLocked || chalBlocked}
-                        title={
-                          chalBlocked
-                            ? item.opp.blockReason || undefined
-                            : repLocked
-                              ? `Exige Reputación de Manager ≥ ${item.reqRep} (actual: ${myRep})`
-                              : undefined
-                        }
-                        onClick={() => signFreeAgent(item.faIdx!)}
-                      >
-                        {chalBlocked ? "Solo VCT" : repLocked ? `Rep ${item.reqRep}+` : "Fichar"}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="t-btn-sm mono"
-                        disabled={chalBlocked}
-                        title={chalBlocked ? item.opp.blockReason || undefined : undefined}
-                        style={{
-                          borderColor: chalBlocked ? "var(--bd)" : "var(--vct-cyan)",
-                          color: chalBlocked ? "var(--mut)" : "var(--vct-cyan)"
-                        }}
-                        onClick={() => openBuyNeg(item.source, p.n)}
-                      >
-                        {chalBlocked ? "Rechaza T2" : "Negociar"}
-                      </button>
-                    )}
+                    <div className="btn-group" style={{ justifyContent: "flex-end" }}>
+                      {!p.adaptationRevealed && !chalBlocked && (
+                        <button
+                          type="button"
+                          className="t-btn-sm mono"
+                          disabled={club.budget < ADAPTATION_CONFIG.scoutingCosts.marketLockerRoom}
+                          title="Informe de Vestuario ($5,000): revela el ritmo de adaptación al fichar"
+                          onClick={() =>
+                            scoutMarketPlayerAdaptation(item.isFree ? null : item.source, p.n)
+                          }
+                        >
+                          Informe $5k
+                        </button>
+                      )}
+                      {item.isFree && item.faIdx !== undefined ? (
+                        <button
+                          type="button"
+                          className="t-btn-sm mono t-btn-live"
+                          disabled={!canAfford || repLocked || chalBlocked}
+                          title={
+                            chalBlocked
+                              ? item.opp.blockReason || undefined
+                              : repLocked
+                                ? `Exige Reputación de Manager ≥ ${item.reqRep} (actual: ${myRep})`
+                                : undefined
+                          }
+                          onClick={() => signFreeAgent(item.faIdx!)}
+                        >
+                          {chalBlocked ? "Solo VCT" : repLocked ? `Rep ${item.reqRep}+` : "Fichar"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="t-btn-sm mono"
+                          disabled={chalBlocked}
+                          title={chalBlocked ? item.opp.blockReason || undefined : undefined}
+                          style={{
+                            borderColor: chalBlocked ? "var(--bd)" : "var(--vct-cyan)",
+                            color: chalBlocked ? "var(--mut)" : "var(--vct-cyan)"
+                          }}
+                          onClick={() => openBuyNeg(item.source, p.n)}
+                        >
+                          {chalBlocked ? "Rechaza T2" : "Negociar"}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );
@@ -749,12 +825,16 @@ export function CalendarTab() {
 
   const renderStageTable = (stageObj: StageSchedule, title: string) => {
     const st = computeStageStandings(stageObj, M.clubs);
+    const isOddLeague = stageObj.leagueTeams.length % 2 === 1;
+    const byeClubThisWeek = stageObj.byesByWeek?.[M.week] || null;
     return (
       <div className="t-group-card">
-        <div className="t-group-head">
+        <div className="t-group-head" style={{ flexWrap: "wrap", gap: "6px" }}>
           <b className="mono">{title}</b>
           <span className="mono" style={{ color: "var(--mut)" }}>
-            TOP 4 PLAYOFFS
+            {isOddLeague
+              ? `${stageObj.leagueTeams.length} CLUBES · W% → H2H → DIF · TOP 4 PO`
+              : "TOP 4 PLAYOFFS"}
           </span>
         </div>
         <div className="sc">
@@ -765,6 +845,7 @@ export function CalendarTab() {
                 <th style={{ textAlign: "left" }}>Club</th>
                 <th>PJ</th>
                 <th>G-P</th>
+                <th>W%</th>
                 <th>MAP</th>
                 <th>PTS</th>
               </tr>
@@ -782,6 +863,20 @@ export function CalendarTab() {
                     <span className="t-team-cell">
                       <TeamLogo teamName={r.team} className="mini-team-logo" />
                       <b>{r.team}</b>
+                      {byeClubThisWeek === r.team && (
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: "9px",
+                            padding: "1px 4px",
+                            borderRadius: "4px",
+                            border: "1px solid var(--vct-cyan)",
+                            color: "var(--vct-cyan)"
+                          }}
+                        >
+                          BYE
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className="mono">{r.pj}</td>
@@ -789,6 +884,9 @@ export function CalendarTab() {
                     <b>
                       {r.g}-{r.p}
                     </b>
+                  </td>
+                  <td className="mono" style={{ color: "var(--mut)" }}>
+                    {r.pj > 0 ? `${Math.round(r.winPct * 100)}%` : "—"}
                   </td>
                   <td className="mono" style={{ color: "var(--mut)" }}>
                     {r.mw}-{r.ml}
@@ -1025,7 +1123,7 @@ export function CalendarTab() {
         )}
         <div className="t-group-card">
           <div className="t-group-head">
-            <b className="mono">TABLA GLOBAL PUNTOS VCT (TOP 16 A CHAMPIONS)</b>
+            <b className="mono">TABLA GLOBAL PUNTOS VCT (4 CUPOS/REGIÓN A CHAMPIONS)</b>
           </div>
           <div className="sc" style={{ maxHeight: "260px", overflowY: "auto" }}>
             <table>
@@ -1328,8 +1426,10 @@ export function NewsTab() {
   if (!M) return null;
 
   const list = M.news.filter((n) => newsFilter === "ALL" || n.cat === newsFilter);
+  const recordNewsCount = M.news.filter((n) => n.cat === "RECORD").length;
   const cats: ReadonlyArray<["ALL" | NewsCategory, string]> = [
     ["ALL", `TODOS (${M.news.length})`],
+    ["RECORD", recordNewsCount > 0 ? `RÉCORDS (${recordNewsCount})` : "RÉCORDS"],
     ["RUMOR", "RUMORES"],
     ["UPSET", "UPSETS"],
     ["DRAMA", "DRAMA"],
@@ -1360,10 +1460,15 @@ export function NewsTab() {
       <div className="news-grid">
         {list.length > 0 ? (
           list.map((n) => (
-            <article key={n.id} className={`news-card news-card-full ${n.hot ? "is-hot" : ""}`}>
+            <article
+              key={n.id}
+              className={`news-card news-card-full ${n.cat === "RECORD" ? "is-record" : n.hot ? "is-hot" : ""}`}
+            >
               <div className="news-head mono">
                 <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>{n.cat}</span>
+                  <span className={`news-tag cat-${n.cat.toLowerCase()}`}>
+                    {n.cat === "RECORD" ? "RÉCORD" : n.cat}
+                  </span>
                   {n.source && <span className="news-source">{n.source}</span>}
                 </div>
                 <span style={{ color: "var(--mut)" }}>
@@ -1371,6 +1476,21 @@ export function NewsTab() {
                 </span>
               </div>
               <h3>{n.headline}</h3>
+              {n.recordComparison && (
+                <div className="news-record-compare">
+                  <span>
+                    Antes: <b>{n.recordComparison.before}</b>
+                  </span>
+                  <span>
+                    Nueva marca: <b className="val-new">{n.recordComparison.after}</b>
+                  </span>
+                  {n.recordComparison.dethroned && (
+                    <span>
+                      Destronado: <b>{n.recordComparison.dethroned}</b>
+                    </span>
+                  )}
+                </div>
+              )}
               <p>{n.body}</p>
               {n.quote && <blockquote className="news-quote">{n.quote}</blockquote>}
               {n.teams.length > 0 && (
@@ -1399,13 +1519,16 @@ export function NewsTab() {
 
 export function FinanceTab() {
   const M = useManagerStore((s) => s.career);
-  const [subView, setSubView] = useState<"finance" | "hof" | "awards" | "achievements">("finance");
+  const [subView, setSubView] = useState<"finance" | "records" | "hof" | "awards" | "achievements">("finance");
   if (!M) return null;
 
   const club = M.clubs[M.userTeam];
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
   const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
+  const brokenRecordsCount = M.recordBook
+    ? Object.values(M.recordBook.worldRecords).filter((e) => e.current?.isOriginalSeed === false).length
+    : 0;
 
   return (
     <>
@@ -1417,6 +1540,13 @@ export function FinanceTab() {
             onClick={() => setSubView("finance")}
           >
             FINANZAS &amp; PALMARÉS
+          </button>
+          <button
+            type="button"
+            className={`tab-btn mono ${subView === "records" ? "active" : ""}`}
+            onClick={() => setSubView("records")}
+          >
+            LIBRO DE RÉCORDS{brokenRecordsCount > 0 ? ` (${brokenRecordsCount})` : ""}
           </button>
           <button
             type="button"
@@ -1447,7 +1577,14 @@ export function FinanceTab() {
         />
       </div>
 
-      {subView === "hof" ? (
+      {subView === "records" && M.recordBook ? (
+        <RecordBookPanel
+          recordBook={M.recordBook}
+          season={M.season}
+          userClub={M.userTeam}
+          userRegion={club.reg}
+        />
+      ) : subView === "hof" ? (
         <HallOfFamePanel />
       ) : subView === "awards" ? (
         <SeasonAwardsPanel />

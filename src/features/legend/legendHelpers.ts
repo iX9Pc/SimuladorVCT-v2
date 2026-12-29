@@ -2,11 +2,14 @@ import {
   AGENTS,
   PLAYER_AGENTS,
   ROLE_DEFAULT_AGENTS,
+  filterOutExcludedPlayer,
   formatRegionalVenueTag,
   formatTournamentVenueBanner,
+  getDeterministicPlayerAge,
   getPrimaryRoleFromStr,
   getRegionalVenue,
-  getSeasonVenues
+  getSeasonVenues,
+  getStablePlayerId
 } from "../../core/index.ts";
 import type {
   Coach,
@@ -295,24 +298,54 @@ export function generateOpenSquadTeammates(
 export function cloneDbRosterIsolated(
   rawPlayers: Player[],
   clubTerritory: Region,
-  excludeName?: string
+  excludeName?: string,
+  excludeId?: string | null
 ): LegendTeammate[] {
-  return rawPlayers
-    .filter((p) => !excludeName || p.n.toLowerCase() !== excludeName.toLowerCase())
-    .map((p, idx) => {
-      const prim = getPrimaryRoleFromStr(p.r);
-      const sig = Array.isArray(p._agentPool) && p._agentPool.length
-        ? [...p._agentPool]
-        : PLAYER_AGENTS[p.n]?.length
-          ? [...PLAYER_AGENTS[p.n]]
-          : (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
-      return {
-        ...p,
-        _agentPool: sig,
-        age: 20 + (idx % 6),
-        isResident: idx < 4 || clubTerritory === "CHINA"
-      };
-    });
+  const filtered = filterOutExcludedPlayer(rawPlayers, excludeId, excludeName);
+  const mapped: LegendTeammate[] = filtered.map((p, idx) => {
+    const prim = getPrimaryRoleFromStr(p.r);
+    const sig = Array.isArray(p._agentPool) && p._agentPool.length
+      ? [...p._agentPool]
+      : PLAYER_AGENTS[p.n]?.length
+        ? [...PLAYER_AGENTS[p.n]]
+        : (ROLE_DEFAULT_AGENTS[prim] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4);
+    return {
+      ...p,
+      id: getStablePlayerId(p, false),
+      _agentPool: sig,
+      age: getDeterministicPlayerAge(p),
+      isResident: idx < 4 || clubTerritory === "CHINA"
+    };
+  });
+  // Sort starters first, keeping 6th/7th men cleanly at the end of the roster
+  return mapped.sort((a, b) => (a.sub ? 1 : 0) - (b.sub ? 1 : 0));
+}
+
+/**
+ * When signing onto a Partner club (e.g. from Free Agency or a transfer),
+ * excludes the user by stable playerId/name and moves the displaced starter
+ * (matching primary role or lowest OVR) to 6th man (sub: 1) so no player vanishes
+ * and there are never duplicate starters.
+ */
+export function assignPartnerClubTeammatesForTransfer(
+  rawPlayers: Player[],
+  clubTerritory: Region,
+  userRole: RoleName,
+  excludeName?: string,
+  excludeId?: string | null
+): LegendTeammate[] {
+  const mates = cloneDbRosterIsolated(rawPlayers, clubTerritory, excludeName, excludeId);
+  const activeStarters = mates.filter((m) => !m.sub);
+  if (activeStarters.length > 4) {
+    // Displace the weakest same-role starter first, otherwise the weakest overall starter
+    const sameRole = activeStarters.filter((m) => getPrimaryRoleFromStr(m.r) === userRole);
+    const pool = sameRole.length > 0 ? sameRole : activeStarters;
+    const displaced = [...pool].sort((a, b) => calcLegendOvr(a) - calcLegendOvr(b))[0];
+    if (displaced) {
+      displaced.sub = 1;
+    }
+  }
+  return mates.sort((a, b) => (a.sub ? 1 : 0) - (b.sub ? 1 : 0));
 }
 
 export function buildUserTeamInputForEngine(
@@ -342,6 +375,7 @@ export function buildUserTeamInputForEngine(
   const userMgrMod = clamp(moraleMod + fatiguePen, -0.075, 0.055);
 
   const userPlayerForMatch: Player = {
+    id: player.id || career.realPlayerId,
     n: player.username,
     r: buildPlayerRoleString(player.role, player.secondaryRole),
     aim: clamp(player.aim + focusAim + rankedFormBuff, 50, 99),
@@ -359,7 +393,12 @@ export function buildUserTeamInputForEngine(
     _agentPool: [...player._agentPool]
   };
 
-  const fourMates: Player[] = club.teammates.slice(0, 4).map((m) => ({
+  // Prefer non-sub starters first; top up with 6th man only if fewer than 4 non-sub teammates exist
+  const startersFirst = [
+    ...club.teammates.filter((m) => !m.sub),
+    ...club.teammates.filter((m) => m.sub)
+  ];
+  const fourMates: Player[] = startersFirst.slice(0, 4).map((m) => ({
     ...m,
     sub: 0,
     _agentPool: Array.isArray(m._agentPool)
@@ -455,9 +494,37 @@ export function buildOpponentFixture(
       logo: "",
       logoCls: ""
     };
-    const players = cloneDbRosterIsolated(dbTeams[name] || [], meta.reg, player.username)
-      .filter((p) => !p.sub)
-      .slice(0, 5);
+    const excludedId = career.realPlayerId || player.id;
+    const isolated = cloneDbRosterIsolated(dbTeams[name] || [], meta.reg, player.username, excludedId);
+    const active = [
+      ...isolated.filter((p) => !p.sub),
+      ...isolated.filter((p) => p.sub)
+    ].slice(0, 5);
+    // If removing the user (e.g. if user transferred away from their original 5-man club)
+    // leaves 4 players, promote a deterministic academy fill-in so every match is 5v5 with 0 clones.
+    while (active.length < 5) {
+      const idx = active.length;
+      const fillRole: RoleName = (["Flex", "Iniciador", "Controlador", "Centinela", "Duelista"] as RoleName[])[idx % 5];
+      active.push({
+        id: `fill_${meta.code.toLowerCase()}_${idx}`,
+        n: `${meta.code}Sub${idx + 1}`,
+        r: fillRole,
+        aim: 80,
+        fd: 79,
+        clutch: 80,
+        entry: 79,
+        util: 81,
+        igl: 70,
+        conf: 79,
+        cons: 80,
+        pot: 84,
+        sub: 0,
+        age: 19,
+        isResident: true,
+        _agentPool: (ROLE_DEFAULT_AGENTS[fillRole] || ROLE_DEFAULT_AGENTS.Flex).slice(0, 4)
+      });
+    }
+    const players: Player[] = active.map((p) => ({ ...p, sub: 0 }));
     const coach = dbCoaches[name]
       ? { ...dbCoaches[name] }
       : { n: "Partner DT", macro: 86, micro: 85, adapt: 85, dev: 84, disc: 85 };
@@ -1254,6 +1321,129 @@ export function generateLegendOffers(
   });
 
   return offers;
+}
+
+/**
+ * Generates 3–5 immediate calibrated pre-Kickoff offers for a real Free Agent
+ * starting a Legend Mode career (prioritizing same-region Partners, international
+ * Partner contenders if OVR >= 85, and a top Open/Visitor project).
+ */
+export function generateInitialRealFreeAgentOffers(
+  career: LegendCareerState,
+  dbTeams: Record<string, Player[]>,
+  dbCoaches: Record<string, Coach>,
+  dbMeta: Record<string, TeamMeta>
+): LegendContractOffer[] {
+  const { player } = career;
+  const ovr = calcLegendOvr(player);
+  const offers: LegendContractOffer[] = [];
+  const usedClubs = new Set<string>();
+
+  const allPartners = Object.keys(dbTeams);
+  const scoreClubFit = (cName: string): number => {
+    const cOvr = calcClubAvgOvr(dbTeams[cName] || [], dbCoaches[cName]);
+    // Clubs whose OVR is close to player's level (or contenders for elite FAs) rank higher
+    return 100 - Math.abs(cOvr - (ovr - 1));
+  };
+
+  const sameRegionPartners = allPartners
+    .filter((t) => dbMeta[t]?.reg === player.territory)
+    .sort((a, b) => scoreClubFit(b) - scoreClubFit(a));
+
+  const foreignPartners = allPartners
+    .filter((t) => dbMeta[t]?.reg !== player.territory)
+    .sort((a, b) => scoreClubFit(b) - scoreClubFit(a));
+
+  const addPartnerOffer = (cName: string, idx: number, isIntl: boolean) => {
+    if (usedClubs.has(cName)) return;
+    const meta = dbMeta[cName];
+    if (!meta) return;
+    const cOvr = calcClubAvgOvr(dbTeams[cName] || [], dbCoaches[cName]);
+    const existingImports = isIntl ? 1 : 0;
+    const res = checkResidencyCompliance(player.territory, meta.reg, existingImports);
+    if (!res.ok) return;
+
+    const rosterRole =
+      ovr >= cOvr + 1 ? "STAR" : ovr >= cOvr - 4 ? "STARTER" : "SIXTH_MAN";
+    const rawSal =
+      PARTNER_MIN_SALARY +
+      Math.max(0, ovr - 78) * 15000 +
+      Math.max(0, player.hype - 40) * 700 +
+      (rosterRole === "STAR" ? 32000 : rosterRole === "STARTER" ? 12000 : 0);
+    const annualSalary = Math.max(PARTNER_MIN_SALARY, Math.round(rawSal / 1000) * 1000);
+
+    usedClubs.add(cName);
+    offers.push({
+      id: `OFF-INIT-P-${meta.code}-${idx}`,
+      clubName: cName,
+      clubCode: meta.code,
+      clubColor: meta.color,
+      territory: meta.reg,
+      tier: "PARTNER",
+      clubOvr: cOvr,
+      annualSalary,
+      contractType: "PARTNER_PROTECTED",
+      contractYears: player.age <= 24 ? 2 : 1,
+      rosterRole,
+      isEmergency: false,
+      residencyOk: true,
+      residencyNote: res.note,
+      reason: isIntl
+        ? `Oferta internacional Partner para reforzar su quinteto antes de Kickoff LAN (${rosterRole}).`
+        : `Franquicia Partner de ${meta.reg} interesada en tu fichaje inmediato para debutar en VCT Kickoff LAN.`,
+      expiresInSteps: 6
+    });
+  };
+
+  // Pick 2-3 same-region Partner clubs
+  const localPartnerQuota = ovr >= 86 ? 3 : 2;
+  for (let i = 0; i < Math.min(localPartnerQuota, sameRegionPartners.length); i++) {
+    addPartnerOffer(sameRegionPartners[i], i, false);
+  }
+
+  // Pick 1 international Partner club for high-profile Free Agents (OVR >= 85)
+  if (ovr >= 85 && foreignPartners.length > 0) {
+    addPartnerOffer(foreignPartners[0], 10, true);
+  }
+
+  // Add 1 strong Open/Visitor option in player's territory so player always has 3-5 varied options
+  const openInRegion = OPEN_CIRCUIT_CLUBS.filter((c) => c.territory === player.territory).sort(
+    (a, b) => b.baseOvr - a.baseOvr
+  );
+  const openPick = openInRegion[0] || OPEN_CIRCUIT_CLUBS[0];
+  if (openPick && !usedClubs.has(openPick.name)) {
+    const res = checkResidencyCompliance(player.territory, openPick.territory, openPick.baseImports);
+    const isVisitor = openPick.tier === "VISITOR_CN";
+    offers.push({
+      id: `OFF-INIT-O-${openPick.code}`,
+      clubName: openPick.name,
+      clubCode: openPick.code,
+      clubColor: openPick.color,
+      territory: openPick.territory,
+      subregionId: openPick.subregionId,
+      tier: openPick.tier,
+      clubOvr: openPick.baseOvr,
+      annualSalary: isVisitor ? 36000 : 0,
+      contractType: isVisitor ? "VISITOR" : "OPEN_SPLIT",
+      contractYears: 1,
+      rosterRole: "STAR",
+      isEmergency: false,
+      residencyOk: res.ok,
+      residencyNote: res.note,
+      reason: isVisitor
+        ? "Proyecto Visitor CN con liderazgo total y acceso directo a Kickoff CN."
+        : "Proyecto ambicioso del Circuito Abierto: sé la superestrella desde Open Qualifier #1.",
+      expiresInSteps: 6
+    });
+  }
+
+  // Guarantee at least 3 offers even in tiny regions
+  for (const extra of sameRegionPartners.slice(localPartnerQuota)) {
+    if (offers.length >= 3) break;
+    addPartnerOffer(extra, 20 + offers.length, false);
+  }
+
+  return offers.slice(0, 5);
 }
 
 export function createInitialPhaseLog(

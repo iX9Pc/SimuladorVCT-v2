@@ -2,6 +2,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Award,
   BookOpen,
   Building2,
   ChevronDown,
@@ -27,7 +28,14 @@ import { Meter } from "../../components/Meter.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { makeStablePlayerId } from "../../core/balanceConfig.ts";
-import { AGENTS, resolveClubAccent, resolveHeroOpponentAccent } from "../../core/index.ts";
+import {
+  AGENTS,
+  findPendingRecordRematch,
+  formatRecordValue,
+  getPlayerActiveWorldRecords,
+  resolveClubAccent,
+  resolveHeroOpponentAccent
+} from "../../core/index.ts";
 import type { RoleName } from "../../core/index.ts";
 import { useLegendStore } from "../../stores/useLegendStore.ts";
 import { useUiStore } from "../../stores/useUiStore.ts";
@@ -551,6 +559,32 @@ export function WeekTab() {
               </div>
             )}
 
+            {/* Pre-Match VCT Record Rematch Callout */}
+            {(() => {
+              const rematch = findPendingRecordRematch(
+                career.recordBook,
+                club.name,
+                nextMatch.opponentName
+              );
+              if (!rematch) return null;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/45 bg-warn/10 px-3.5 py-2.5 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Award className="h-4 w-4 text-warn shrink-0" />
+                    <span className="text-ink truncate">
+                      <b className="text-warn">Revancha de Récord VCT:</b>{" "}
+                      <b>{rematch.newHolderName}</b> ({rematch.newHolderClub}) destronó a{" "}
+                      <b>{rematch.dethronedName}</b> en {rematch.recordLabel.toLowerCase()}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold text-warn tabular-nums whitespace-nowrap">
+                    {formatRecordValue(rematch.recordId, rematch.newValue)} vs{" "}
+                    {formatRecordValue(rematch.recordId, rematch.oldValue)}
+                  </span>
+                </div>
+              );
+            })()}
+
             {/* Pre-Match Preparation: Preferred Agent + Focus Posture */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               <div className="lg:col-span-5 space-y-2">
@@ -914,7 +948,26 @@ export function WeekTab() {
               <tbody className="divide-y divide-line font-mono tabular-nums">
                 <tr className="bg-vct/10">
                   <td className="px-4 py-2.5 font-sans font-semibold text-vct">
-                    {player.flag} {player.username} (Tú)
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <span>
+                        {player.flag} {player.username} (Tú)
+                      </span>
+                      {(() => {
+                        const recs = getPlayerActiveWorldRecords(career.recordBook, player.username);
+                        if (recs.length === 0) return null;
+                        return (
+                          <span
+                            className="inline-flex items-center gap-1 rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-warn"
+                            title={`Poseedor de Récord VCT: ${recs
+                              .map((r) => `${r.label} (${formatRecordValue(r.id, r.current?.value ?? 0)})`)
+                              .join(" · ")}`}
+                          >
+                            <Award className="h-2.5 w-2.5" />
+                            RÉCORD VCT{recs.length > 1 ? ` ×${recs.length}` : ""}
+                          </span>
+                        );
+                      })()}
+                    </span>
                   </td>
                   <td className="px-3 py-2.5 font-sans text-ink">
                     <span className="inline-flex items-center gap-1.5">
@@ -928,24 +981,47 @@ export function WeekTab() {
                   <td className="px-2 py-2.5 text-right text-ink">{player.util}</td>
                   <td className="px-3 py-2.5 text-right text-ink-secondary">{player.age}</td>
                 </tr>
-                {club.teammates.slice(0, 4).map((m) => (
-                  <tr key={m.n} className="hover:bg-elevated/40">
-                    <td className="px-4 py-2.5 font-sans font-medium text-ink">{m.n}</td>
-                    <td className="px-3 py-2.5 font-sans text-ink-secondary">
-                      <span className="inline-flex items-center gap-1.5">
-                        <RoleIcon roleStr={m.r} className="h-3.5 w-3.5" />
-                        {m.r}
-                      </span>
-                    </td>
-                    <td className="px-2 py-2.5 text-right font-semibold text-ink">
-                      {calcLegendOvr(m)}
-                    </td>
-                    <td className="px-2 py-2.5 text-right text-ink-secondary">{m.aim}</td>
-                    <td className="px-2 py-2.5 text-right text-ink-secondary">{m.clutch}</td>
-                    <td className="px-2 py-2.5 text-right text-ink-secondary">{m.util}</td>
-                    <td className="px-3 py-2.5 text-right text-ink-muted">{m.age}</td>
-                  </tr>
-                ))}
+                {club.teammates.map((m) => {
+                  const tmRecs = getPlayerActiveWorldRecords(career.recordBook, m.n);
+                  return (
+                    <tr key={m.id || m.n} className="hover:bg-elevated/40">
+                      <td className="px-4 py-2.5 font-sans font-medium text-ink">
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <span>{m.n}</span>
+                          {m.sub === 1 && (
+                            <span className="font-mono text-[10px] text-ink-muted">
+                              · 6º Hombre
+                            </span>
+                          )}
+                          {tmRecs.length > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase text-warn"
+                              title={`Poseedor de Récord VCT: ${tmRecs
+                                .map((r) => `${r.label} (${formatRecordValue(r.id, r.current?.value ?? 0)})`)
+                                .join(" · ")}`}
+                            >
+                              <Award className="h-2.5 w-2.5" />
+                              RÉCORD VCT
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 font-sans text-ink-secondary">
+                        <span className="inline-flex items-center gap-1.5">
+                          <RoleIcon roleStr={m.r} className="h-3.5 w-3.5" />
+                          {m.r}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2.5 text-right font-semibold text-ink">
+                        {calcLegendOvr(m)}
+                      </td>
+                      <td className="px-2 py-2.5 text-right text-ink-secondary">{m.aim}</td>
+                      <td className="px-2 py-2.5 text-right text-ink-secondary">{m.clutch}</td>
+                      <td className="px-2 py-2.5 text-right text-ink-secondary">{m.util}</td>
+                      <td className="px-3 py-2.5 text-right text-ink-muted">{m.age}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -997,9 +1073,30 @@ export function ProfileTab() {
         <div className="lg:col-span-7 rounded-lg border border-line bg-surface p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
             <div>
-              <h2 className="font-display-vct text-2xl font-bold text-ink">
-                Desarrollo de Atributos
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display-vct text-2xl font-bold text-ink">
+                  Desarrollo de Atributos
+                </h2>
+                {(() => {
+                  const playerWorldRecs = getPlayerActiveWorldRecords(
+                    career.recordBook,
+                    player.username
+                  );
+                  if (playerWorldRecs.length === 0) return null;
+                  return (
+                    <span
+                      className="inline-flex items-center gap-1 rounded border border-warn/55 bg-warn/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-warn"
+                      title={playerWorldRecs
+                        .map((r) => `${r.label}: ${formatRecordValue(r.id, r.current?.value ?? 0)}`)
+                        .join(" · ")}
+                    >
+                      <Award className="h-3 w-3" />
+                      Poseedor de Récord VCT
+                      {playerWorldRecs.length > 1 ? ` (${playerWorldRecs.length})` : ""}
+                    </span>
+                  );
+                })()}
+              </div>
               <p className="font-mono text-xs text-ink-secondary tabular-nums">
                 OVR {ovr} · POT{" "}
                 <span className={potDisp.revealed ? "text-warn font-semibold" : "text-cyan-tac font-semibold"}>
@@ -1520,7 +1617,7 @@ export function ProfileTab() {
               </div>
             ) : (
               <div className="space-y-2">
-                {career.club.teammates.slice(0, 4).map((tm) => {
+                {career.club.teammates.map((tm) => {
                   const pid = makeStablePlayerId(tm.n);
                   const bond = career.socialGraph?.teammateBonds?.[pid];
                   const aff = bond?.affinity ?? 55;

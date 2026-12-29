@@ -94,6 +94,8 @@ export function resolveScoutMissionProspects(
     p.potEstMax = unc.potEstMax;
     p.potScoutTag = unc.potScoutTag;
     p.potIndivScouted = false;
+    p.adaptationOrigin = "scouted_t2";
+    p.adaptationRevealed = false;
 
     const trait = pickTraitForProspect(p);
     p.trait = trait;
@@ -151,6 +153,8 @@ export function generateAnnualRookieDraft(
     p.potEstMin = unc.potEstMin;
     p.potEstMax = unc.potEstMax;
     p.potScoutTag = unc.potScoutTag;
+    p.adaptationOrigin = "rookie_draft";
+    p.adaptationRevealed = false;
 
     prospects.push({
       id: `draft-${M.season}-${i}-${p.n}`,

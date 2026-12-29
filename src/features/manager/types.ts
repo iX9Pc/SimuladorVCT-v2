@@ -1,12 +1,16 @@
 import type {
   Coach,
   CustomCompMap,
+  LiveRecordBreakAlert,
   MapName,
   MapPrepMap,
   Player,
+  RecordId,
+  RecordImpactTier,
   Region,
   SeriesFormat,
-  SeriesResult
+  SeriesResult,
+  VctRecordBook
 } from "../../core/index.ts";
 
 export type DifficultyId = "easy" | "normal" | "hard";
@@ -37,7 +41,7 @@ export type ManagerTabId =
   | "finance"
   | "challenges";
 
-export type NewsCategory = "RUMOR" | "UPSET" | "DRAMA" | "OFICIAL";
+export type NewsCategory = "RUMOR" | "UPSET" | "DRAMA" | "OFICIAL" | "RECORD";
 
 export type DeltaStatKey = "aim" | "fd" | "clutch" | "entry" | "util" | "igl" | "conf" | "cons";
 
@@ -136,6 +140,21 @@ export interface ManagerPlayer extends Player {
   /** Origen deportivo para descartes de academias rivales y libres */
   originClub?: string;
   originReason?: string;
+  /** Adaptación individual al club (0..100, perfil oculto hasta scouting o rodaje) */
+  adaptationPct?: number;
+  adaptationSpeed?: "prodigy" | "normal" | "slow" | "project";
+  adaptationRevealed?: boolean;
+  adaptationOrigin?:
+    | "academy"
+    | "rookie_draft"
+    | "scouted_t2"
+    | "transfer_import"
+    | "free_agent"
+    | "transfer_same_reg";
+  adaptationMapsInClub?: number;
+  adaptationMatchesInClub?: number;
+  adaptationWeeksInClub?: number;
+  clubAdaptationHistory?: Record<string, number>;
 }
 
 export interface ManagerCoach extends Coach {
@@ -223,6 +242,8 @@ export interface StageSchedule {
   mastersSeeded: boolean;
   regChamp: string | null;
   mastersChamp: string | null;
+  /** Optional map of week -> club name having a BYE in odd-team leagues (e.g. 7-club Pacific) */
+  byesByWeek?: Record<number, string>;
 }
 
 export type ClubDivision = "challengers" | "vct_ascension" | "vct_partner";
@@ -302,6 +323,11 @@ export interface ManagerNewsItem {
   hot: boolean;
   source?: string;
   quote?: string;
+  recordTier?: RecordImpactTier;
+  recordId?: RecordId;
+  recordComparison?: { before: string; after: string; dethroned: string };
+  isNearMiss?: boolean;
+  isBitterFeat?: boolean;
 }
 
 export interface TransferLogEntry {
@@ -592,6 +618,7 @@ export interface ActiveChallengeState {
 }
 
 export interface ManagerCareerState {
+  saveId?: string;
   userTeam: string;
   season: number;
   week: number;
@@ -670,6 +697,8 @@ export interface ManagerCareerState {
   retiredLegends?: RetiredPlayerSummary[];
   /** Estado de club propio fundado y progresión Challengers -> VCT */
   customClub?: CustomClubState;
+  /** Libro de Récords Históricos VCT (3 niveles + idempotencia + revanchas) */
+  recordBook?: VctRecordBook;
 }
 
 export interface ActiveNegotiation {
@@ -717,6 +746,8 @@ export interface ManagerViewerPayload {
   interactiveLive?: boolean;
   userTeamIdx?: 0 | 1;
   challengeId?: string;
+  liveRecordAlerts?: LiveRecordBreakAlert[];
+  preMatchRecordThresholds?: Record<RecordId, number>;
 }
 
 export interface ManagerSaveV3Payload {

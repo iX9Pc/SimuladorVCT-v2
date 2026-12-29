@@ -720,7 +720,7 @@ export function computeChallengersStandings(
 ): StageStandingRow[] {
   const tbl: Record<string, StageStandingRow> = {};
   split.leagueTeams.forEach((t) => {
-    tbl[t] = { team: t, pj: 0, g: 0, p: 0, mw: 0, ml: 0, pts: 0 };
+    tbl[t] = { team: t, pj: 0, g: 0, p: 0, mw: 0, ml: 0, pts: 0, winPct: 0, mapDiff: 0 };
   });
   split.matches
     .filter((m) => m.played && m.teamA && m.teamB)
@@ -745,10 +745,15 @@ export function computeChallengersStandings(
       }
     });
 
-  return Object.values(tbl).sort((x, y) => {
+  const rows = Object.values(tbl);
+  rows.forEach((r) => {
+    r.winPct = r.pj > 0 ? r.g / r.pj : 0;
+    r.mapDiff = r.mw - r.ml;
+  });
+
+  return rows.sort((x, y) => {
     if (y.pts !== x.pts) return y.pts - x.pts;
-    const md = y.mw - y.ml - (x.mw - x.ml);
-    if (md !== 0) return md;
+    if (y.mapDiff !== x.mapDiff) return y.mapDiff - x.mapDiff;
     const ovrY = clubs[y.team] ? calcRosterOvr(clubs[y.team].players, clubs[y.team].coach) : 75;
     const ovrX = clubs[x.team] ? calcRosterOvr(clubs[x.team].players, clubs[x.team].coach) : 75;
     return ovrY - ovrX;
@@ -1006,6 +1011,14 @@ export function renameUserClubInCareer(
 
   const renameStage = (st: ManagerCareerState["schedule"]["stage1"]) => {
     st.leagueTeams = st.leagueTeams.map((t) => (t === oldName ? newName : t));
+    if (st.byesByWeek) {
+      for (const wk of Object.keys(st.byesByWeek)) {
+        const weekNum = Number(wk);
+        if (st.byesByWeek[weekNum] === oldName) {
+          st.byesByWeek[weekNum] = newName;
+        }
+      }
+    }
     renameMatches(st.matches);
     renameMatches(st.playoffs);
     renameMatches(st.masters);

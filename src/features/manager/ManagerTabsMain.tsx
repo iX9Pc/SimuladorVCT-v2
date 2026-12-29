@@ -1,4 +1,4 @@
-import { Flame, MessageSquare, X } from "lucide-react";
+import { Award, Flame, MessageSquare, X } from "lucide-react";
 import { useState } from "react";
 import {
   AGENTS,
@@ -7,7 +7,10 @@ import {
   HUSH_MASTERY,
   calcCoachOvr,
   draftTeamComp,
+  findPendingRecordRematch,
+  formatRecordValue,
   getCoachTier,
+  getPlayerActiveWorldRecords,
   getSeasonVenues,
   resolveClubAccent,
   resolveHeroOpponentAccent
@@ -48,6 +51,7 @@ import {
   getKnownAgentsForPlayer,
   getMatchesForWeek,
   getPlayerRoleDistance,
+  getUserByeInfoForWeek,
   getWeekPhaseName,
   isTravelWeek
 } from "./managerHelpers.ts";
@@ -61,6 +65,12 @@ import {
   syncManagerTalkWindow
 } from "./managerTalks.ts";
 import { computeChallengersStandings } from "./customClubEngine.ts";
+import {
+  ADAPTATION_CONFIG,
+  evaluateLineupAdaptation,
+  formatAdaptationSpeedDisplay,
+  getPlayerAdaptationPct
+} from "./adaptationEngine.ts";
 import type { PlayerPlanId } from "./types.ts";
 
 export function HubTab() {
@@ -107,6 +117,7 @@ export function HubTab() {
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
   const luxuryTax = calcWeeklyLuxuryTax(payroll, salaryCap);
   const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
+  const lineupAdapt = evaluateLineupAdaptation(healthyStarters.slice(0, 5));
   const travel = !(M.customClub?.isCustomClub && M.customClub.division === "challengers") && isTravelWeek(M.week);
   const rep = calcManagerReputation(M);
   const oppName = nextMatch
@@ -116,6 +127,7 @@ export function HubTab() {
     : null;
   const oppClub = oppName ? M.clubs[oppName] : null;
   const oppRivalry = oppName ? getRivalryRecord(M, oppName) : null;
+  const oppRecordRematch = oppName ? findPendingRecordRematch(M.recordBook, M.userTeam, oppName) : null;
   const isNextMatchClasico = Boolean(oppRivalry && isClasicoHeat(oppRivalry.heat));
   const objEval = evaluateSeasonObjective(M);
   const diffCfg = getDiffCfg(M);
@@ -148,6 +160,9 @@ export function HubTab() {
   const isChallengersCustom = Boolean(
     M.customClub?.isCustomClub && M.customClub.division === "challengers" && M.schedule.challengers
   );
+  const byeInfo = !isChallengersCustom
+    ? getUserByeInfoForWeek(M.schedule, M.userTeam, M.week)
+    : null;
   const chal = M.schedule.challengers;
   const chalSplitNow = chal ? (M.week >= 15 ? chal.split2 : chal.split1) : null;
   const chalStandingsNow = chalSplitNow ? computeChallengersStandings(chalSplitNow, M.clubs) : [];
@@ -481,6 +496,23 @@ export function HubTab() {
                 </div>
               </div>
 
+              {oppRecordRematch && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/45 bg-warn/10 px-3.5 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Award className="h-3.5 w-3.5 text-warn shrink-0" />
+                    <span className="text-ink truncate">
+                      <b className="text-warn">REVANCHA DE RÉCORD VCT:</b>{" "}
+                      <b>{oppRecordRematch.newHolderName}</b> ({oppRecordRematch.newHolderClub}) destronó a{" "}
+                      <b>{oppRecordRematch.dethronedName}</b> en {oppRecordRematch.recordLabel.toLowerCase()}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] font-semibold text-warn tabular-nums shrink-0">
+                    {formatRecordValue(oppRecordRematch.recordId, oppRecordRematch.newValue)} vs{" "}
+                    {formatRecordValue(oppRecordRematch.recordId, oppRecordRematch.oldValue)}
+                  </span>
+                </div>
+              )}
+
               {/* H2H & Rivalry Pulse + Pre-Match Press Stance */}
               <div
                 className={`mt-3 rounded-lg border px-3.5 py-2.5 space-y-2 ${
@@ -627,6 +659,28 @@ export function HubTab() {
                   onClick={() => advanceWeek(false)}
                 >
                   Simular Semana
+                </button>
+              </div>
+            </div>
+          ) : byeInfo ? (
+            <div className="mgr-panel" style={{ borderColor: "var(--vct-cyan)" }}>
+              <div className="t-group-head" style={{ flexWrap: "wrap", gap: "6px" }}>
+                <b className="mono" style={{ color: "var(--vct-cyan)" }}>
+                  JORNADA DE DESCANSO (BYE) · {byeInfo.leagueName.toUpperCase()} · J{byeInfo.roundNum}/5
+                </b>
+                <span className="t-fmt-tag mono">DESCANSO ACTIVO · -12 FAT</span>
+              </div>
+              <p style={{ margin: "6px 0 10px", fontSize: "12.5px", color: "var(--mut)" }}>
+                En esta jornada de liga impar tu club tiene fecha libre mientras se juegan los otros{" "}
+                {byeInfo.weekMatchesCount} partidos regionales. El plantel recupera -12% de fatiga
+                extra y +2 Moral mientras aplica tu plan semanal.
+              </p>
+              <div className="btn-group">
+                <button type="button" className="p mono" onClick={() => advanceWeek(false)}>
+                  Avanzar Semana BYE ({M.week} → {M.week + 1})
+                </button>
+                <button type="button" className="mono" onClick={skipToNextMatch}>
+                  Saltar al Próximo Partido
                 </button>
               </div>
             </div>
@@ -848,6 +902,35 @@ export function HubTab() {
                 statusLabel={formStatusLabel}
                 tone={formScore >= 65 ? "accent" : formScore >= 45 ? "info" : "warn"}
               />
+              <div
+                className={`rounded-md border px-3 py-2 flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums ${
+                  lineupAdapt.tone === "bad"
+                    ? "border-loss/45 bg-loss/5 text-loss"
+                    : lineupAdapt.tone === "warn"
+                      ? "border-warn/45 bg-warn/5 text-warn"
+                      : lineupAdapt.tone === "info"
+                        ? "border-cyan-tac/35 bg-cyan-tac/5 text-ink"
+                        : "border-line bg-elevated/50 text-ink-secondary"
+                }`}
+                title={lineupAdapt.summary}
+              >
+                <span className="truncate">
+                  ADAPTACIÓN QUINTETO:{" "}
+                  <b className="text-ink">
+                    {lineupAdapt.stateLabel}
+                    {lineupAdapt.hasMentorship ? " · Mentoría +35%" : ""}
+                  </b>
+                </span>
+                <span className="whitespace-nowrap shrink-0">
+                  {lineupAdapt.adaptingCount > 0
+                    ? `D=${lineupAdapt.experienceDeficit.toFixed(2)}${
+                        lineupAdapt.collectivePenalty < 0
+                          ? ` · ${(lineupAdapt.collectivePenalty * 100).toFixed(1)}%`
+                          : ""
+                      }`
+                    : "5/5 al 100%"}
+                </span>
+              </div>
             </div>
 
             <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-line font-mono text-[11px]">
@@ -984,6 +1067,8 @@ export function SquadTab() {
   const coachOvr = calcCoachOvr(c);
   const coachTier = getCoachTier(c);
   const chemSummary = getRosterChemistrySummary(M.rosterChemistry ?? 84, M.adaptationWeeks ?? 0);
+  const activeStartersForAdapt = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).slice(0, 5);
+  const lineupAdapt = evaluateLineupAdaptation(activeStartersForAdapt);
   const payroll = club.players.reduce((s, p) => s + (p.salary || 2500), 0);
   const salaryCap = calcClubSalaryCap(club, M.settings.difficulty);
   const syncedTalks = syncManagerTalkWindow(M.talks, M.season, M.week);
@@ -1041,6 +1126,18 @@ export function SquadTab() {
           >
             {chemSummary.chemistry}% ({chemSummary.label})
           </b>{" "}
+          · ADAPTACIÓN:{" "}
+          <b
+            className={
+              lineupAdapt.tone === "bad"
+                ? "kd-neg"
+                : lineupAdapt.tone === "warn"
+                  ? "stat-elite"
+                  : "kd-pos"
+            }
+          >
+            {lineupAdapt.stateLabel}
+          </b>{" "}
           · NÓMINA:{" "}
           <b className={payroll > salaryCap ? "kd-neg" : "kd-pos"}>
             {fmtMoney(payroll)} / {fmtMoney(salaryCap)}
@@ -1072,6 +1169,36 @@ export function SquadTab() {
         </div>
       </div>
 
+      {lineupAdapt.adaptingCount > 0 && (
+        <div
+          className={`mb-2.5 rounded-lg border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums ${
+            lineupAdapt.tone === "bad"
+              ? "border-loss/45 bg-loss/5 text-ink"
+              : lineupAdapt.tone === "warn"
+                ? "border-warn/45 bg-warn/5 text-ink"
+                : "border-cyan-tac/35 bg-surface text-ink"
+          }`}
+        >
+          <span>
+            <b
+              className={
+                lineupAdapt.tone === "bad"
+                  ? "kd-neg"
+                  : lineupAdapt.tone === "warn"
+                    ? "stat-elite"
+                    : "text-cyan-tac"
+              }
+            >
+              {lineupAdapt.stateLabel.toUpperCase()}
+            </b>{" "}
+            · {lineupAdapt.summary}
+          </span>
+          <span className="text-ink-muted whitespace-nowrap">
+            {lineupAdapt.adaptingCount} titular{lineupAdapt.adaptingCount === 1 ? "" : "es"} en integración · Tope banca: {ADAPTATION_CONFIG.benchCap.maxPctWithoutMaps}% sin {ADAPTATION_CONFIG.benchCap.minOfficialMapsToFinish} mapas oficiales
+          </span>
+        </div>
+      )}
+
       <div className="sc">
         <table>
           <thead>
@@ -1083,6 +1210,7 @@ export function SquadTab() {
               <th>OVR / POT</th>
               <th>MORAL</th>
               <th>FATIGA</th>
+              <th>ADAPT.</th>
               <th>CONTRATO</th>
               <th>AIM</th>
               <th>FD</th>
@@ -1106,12 +1234,24 @@ export function SquadTab() {
               const talkCheck = canTalkToPlayer(syncedTalks, p.n, M.season, M.week);
               const concern = getTalkConcernMeta(p);
               const activePromise = getActivePromiseForPlayer(syncedTalks, p.n);
+              const activeWorldRecs = getPlayerActiveWorldRecords(M.recordBook, p.n);
 
               return (
                 <tr key={`${p.n}-${idx}`}>
                   <td style={{ textAlign: "left" }}>
                     <div>
                       <b>{p.n}</b>
+                      {activeWorldRecs.length > 0 && (
+                        <span
+                          className="igl-tag"
+                          style={{ color: "var(--gold)", borderColor: "var(--gold)" }}
+                          title={`Poseedor de Récord Histórico VCT: ${activeWorldRecs
+                            .map((r) => `${r.label} (${formatRecordValue(r.id, r.current?.value ?? 0)})`)
+                            .join(" · ")}`}
+                        >
+                          ★ RÉCORD VCT{activeWorldRecs.length > 1 ? ` ×${activeWorldRecs.length}` : ""}
+                        </span>
+                      )}
                       {p.isAcademy && (
                         <span className="igl-tag" style={{ color: "var(--ok)", borderColor: "var(--ok)" }}>
                           ACAD
@@ -1209,6 +1349,60 @@ export function SquadTab() {
                         <i style={{ width: `${p.fatigue}%`, background: fatCol }} />
                       </div>
                     </div>
+                  </td>
+                  <td className="mono" style={{ fontSize: "10.5px" }}>
+                    {(() => {
+                      const pct = getPlayerAdaptationPct(p);
+                      if (pct >= 100) {
+                        return <span style={{ color: "var(--mut)" }}>100%</span>;
+                      }
+                      const disp = formatAdaptationSpeedDisplay(p);
+                      const adaptCol =
+                        pct >= 75 ? "var(--ok)" : pct >= 45 ? "var(--vct-cyan)" : "var(--gold)";
+                      const benchCapped =
+                        pct >= ADAPTATION_CONFIG.benchCap.maxPctWithoutMaps &&
+                        (p.adaptationMapsInClub || 0) < ADAPTATION_CONFIG.benchCap.minOfficialMapsToFinish;
+                      return (
+                        <div
+                          title={
+                            disp.revealed
+                              ? `${disp.label} (${disp.estWeeksText} restantes)${benchCapped ? " · Requiere 4 mapas oficiales para superar el 75%" : ""}`
+                              : "Ritmo oculto: se revela tras 3 partidos oficiales o 4 semanas en el primer equipo."
+                          }
+                        >
+                          <div className="mgr-meter">
+                            <span>{Math.round(pct)}%</span>
+                            <div className="mgr-bar">
+                              <i style={{ width: `${pct}%`, background: adaptCol }} />
+                            </div>
+                          </div>
+                          <small
+                            style={{
+                              display: "block",
+                              fontSize: "9.5px",
+                              color:
+                                benchCapped
+                                  ? "var(--gold)"
+                                  : !disp.revealed
+                                    ? "var(--mut)"
+                                    : disp.tone === "ok"
+                                      ? "var(--ok)"
+                                      : disp.tone === "bad"
+                                        ? "var(--vct-red)"
+                                        : disp.tone === "warn"
+                                          ? "var(--gold)"
+                                          : "var(--mut)"
+                            }}
+                          >
+                            {benchCapped
+                              ? "Tope 75% (<4 mapas)"
+                              : disp.revealed
+                                ? `${disp.shortLabel} · ${disp.estWeeksText}`
+                                : "Sin evaluar"}
+                          </small>
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td className="mono" style={{ fontSize: "11px" }}>
                     <span className={(p.contractYears || 2) <= 1 ? "kd-neg" : ""}>

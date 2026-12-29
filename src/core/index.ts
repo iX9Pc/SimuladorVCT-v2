@@ -7,3 +7,6 @@ export * from "./veto.ts";
 export * from "./simulation.ts";
 export * from "./tournamentVenues.ts";
 export * from "./clubAccent.ts";
+export * from "./records.ts";
+export * from "./realPlayers.ts";
+

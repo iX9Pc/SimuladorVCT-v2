@@ -53,7 +53,8 @@ export function CoachTimeoutPanel({
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 rounded border border-purple-tac/50 bg-purple-tac/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-purple-tac shrink-0">
             <Brain className="h-3 w-3" />
-            PAUSA TÁCTICA · R{prompt.roundNum}
+            PAUSA TÁCTICA · M{prompt.mapIdx + 1}
+            {prompt.mapName ? ` ${prompt.mapName}` : ""} · R{prompt.roundNum}
           </span>
           <span className="font-display-vct text-lg font-bold uppercase tracking-wide text-ink">
             DT {prompt.coachName}

@@ -15,9 +15,9 @@
       "phase": "3A",
       "reg": "AMERICAS",
       "color": "#00D4B4",
-      "logo": "mibr.png",
+      "logo": "MIBR.png",
       "code": "MIBR",
-      "logoCls": "",
+      "logoCls": "logo-invert",
       "coach": {
         "n": "Happy",
         "macro": 85,
@@ -32,17 +32,17 @@
       },
       "players": [
         { "id": "dgzin", "n": "dgzin", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "turkish", "n": "turkish", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "kring", "n": "Kring", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "phc", "n": "phc", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "mazino", "n": "Mazino", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
+        { "id": "turkish", "n": "turkish", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kring", "n": "Kring", "r": "Iniciador/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "phc", "n": "phc", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "mazino", "n": "Mazino", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
       ]
     },
     "KRÜ Esports": {
       "phase": "3A",
       "reg": "AMERICAS",
       "color": "#FF006E",
-      "logo": "kru.png",
+      "logo": "KRU.png",
       "code": "KRÜ",
       "logoCls": "",
       "coach": {
@@ -58,18 +58,18 @@
         }
       },
       "players": [
-        { "id": "darker", "n": "Darker", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "david-kru", "n": "David", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "raised", "n": "raised", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "raised", "n": "raised", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "darker", "n": "Darker", "r": "Flex/Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "david-kru", "n": "David", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "shyy", "n": "Shyy", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "beng", "n": "benG", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
+        { "id": "beng", "n": "benG", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
       ]
     },
     "Team Liquid": {
       "phase": "3B",
       "reg": "EMEA",
       "color": "#0F3D6E",
-      "logo": "teamliquid.png",
+      "logo": "LIQUID.png",
       "code": "TL",
       "logoCls": "",
       "coach": {
@@ -86,9 +86,9 @@
       },
       "players": [
         { "id": "kamo", "n": "kamo", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "gsr", "n": "GSR", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "kachoww", "n": "Kachoww", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "kicks", "n": "Kicks", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "gsr", "n": "GSR", "r": "Iniciador/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kachoww", "n": "Kachoww", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "kicks", "n": "Kicks", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "nats", "n": "nAts", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t1_elite" }
       ]
     },
@@ -96,7 +96,7 @@
       "phase": "3B",
       "reg": "EMEA",
       "color": "#EAB308",
-      "logo": "bbl.png",
+      "logo": "BBL.png",
       "code": "BBL",
       "logoCls": "",
       "coach": {
@@ -114,16 +114,16 @@
       "players": [
         { "id": "comeback", "n": "ComeBack", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "lar0k", "n": "Lar0k", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "loita", "n": "Loita", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "loita", "n": "Loita", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "oroni", "n": "oroni", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "rose", "n": "Rosé", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+        { "id": "rose", "n": "Rosé", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
       ]
     },
     "Rex Regum Qeon": {
       "phase": "3C",
       "reg": "PACIFIC",
       "color": "#F59E0B",
-      "logo": "rrq.png",
+      "logo": "RRQ.png",
       "code": "RRQ",
       "logoCls": "",
       "coach": {
@@ -150,9 +150,9 @@
       "phase": "3C",
       "reg": "PACIFIC",
       "color": "#A3E635",
-      "logo": "zeta.png",
+      "logo": "ZETA_DIVISION.png",
       "code": "ZETA",
-      "logoCls": "logo-light-invert",
+      "logoCls": "logo-invert",
       "coach": {
         "n": "Astell",
         "macro": 84,
@@ -169,15 +169,15 @@
         { "id": "absol", "n": "Absol", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "syouta", "n": "SyouTa", "r": "Controlador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "eko", "n": "eKo", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "yatsuka", "n": "yatsuka", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "ken-zeta", "n": "KEN", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
+        { "id": "yatsuka", "n": "yatsuka", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "ken-zeta", "n": "KEN", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t2_rising" }
       ]
     },
     "FULL SENSE": {
       "phase": "3C",
       "reg": "PACIFIC",
       "color": "#F97316",
-      "logo": "fullsense.png",
+      "logo": "FULLSENSE.png",
       "code": "FS",
       "logoCls": "",
       "coach": {
@@ -193,9 +193,9 @@
         }
       },
       "players": [
-        { "id": "killua", "n": "Killua", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "ara", "n": "ara", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "killua", "n": "Killua", "r": "Flex/Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "jitboys", "n": "JitBoyS", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "ara", "n": "ara", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "leviathan-fs", "n": "Leviathan", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
         { "id": "kr1stal", "n": "Kr1stal", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
         { "id": "seph1roth", "n": "seph1roth", "r": "Suplente/IGL", "sub": 1, "isIgl": true, "tier": "t2_rising" }
@@ -205,7 +205,7 @@
       "phase": "3C",
       "reg": "PACIFIC",
       "color": "#E11D48",
-      "logo": "crazyraccoon.png",
+      "logo": "CRAZY_RACOON.png",
       "code": "CR",
       "logoCls": "",
       "coach": {
@@ -222,17 +222,17 @@
       },
       "players": [
         { "id": "meiy", "n": "Meiy", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
-        { "id": "akame", "n": "Akame", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "aace", "n": "Aace", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "akame", "n": "Akame", "r": "Iniciador/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "aace", "n": "Aace", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "sugarz3ro", "n": "SugarZ3ro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1_elite" },
-        { "id": "clz", "n": "CLZ", "r": "Centinela/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
+        { "id": "clz", "n": "CLZ", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t1" }
       ]
     },
     "JD Gaming": {
       "phase": "3D",
       "reg": "CHINA",
       "color": "#DC2626",
-      "logo": "jdg.png",
+      "logo": "JDG.png",
       "code": "JDG",
       "logoCls": "",
       "coach": {
@@ -248,19 +248,19 @@
         }
       },
       "players": [
-        { "id": "yuicaw", "n": "Yuicaw", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "jkuro", "n": "jkuro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "glacier", "n": "glacier", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "zhe", "n": "zhe", "r": "Flex/Duelista", "sub": 0, "isIgl": false, "tier": "t2_rising" },
         { "id": "berlin", "n": "BerLIN", "r": "Iniciador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
-        { "id": "glacier", "n": "glacier", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "zhe", "n": "zhe", "r": "Flex", "sub": 0, "isIgl": false, "tier": "t2_rising" },
-        { "id": "crownfisher", "n": "crownfisher", "r": "Suplente/Flex", "sub": 1, "isIgl": false, "tier": "t2_rising" }
+        { "id": "jkuro", "n": "jkuro", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "yuicaw", "n": "Yuicaw", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
+        { "id": "crownfisher", "n": "crownfisher", "r": "Suplente/Controlador", "sub": 1, "isIgl": false, "tier": "t2_rising" }
       ]
     },
     "All Gamers": {
       "phase": "3D",
       "reg": "CHINA",
       "color": "#EF4444",
-      "logo": "allgamers.png",
+      "logo": "ALLGAMERS.png",
       "code": "AG",
       "logoCls": "",
       "coach": {
@@ -277,10 +277,10 @@
       },
       "players": [
         { "id": "jinggg", "n": "Jinggg", "r": "Duelista", "sub": 0, "isIgl": false, "tier": "t1_elite" },
-        { "id": "spring", "n": "Spring", "r": "Duelista/Flex", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "f4ngeer", "n": "f4ngeer", "r": "Controlador/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
+        { "id": "f4ngeer", "n": "f4ngeer", "r": "Flex/IGL", "sub": 0, "isIgl": true, "tier": "t1" },
         { "id": "shr1mp", "n": "Shr1mp", "r": "Iniciador", "sub": 0, "isIgl": false, "tier": "t1" },
-        { "id": "k1ra", "n": "K1ra", "r": "Centinela", "sub": 0, "isIgl": false, "tier": "t2_rising" }
+        { "id": "k1ra", "n": "K1ra", "r": "Controlador", "sub": 0, "isIgl": false, "tier": "t2_rising" },
+        { "id": "spring", "n": "Spring", "r": "Centinela/Flex", "sub": 0, "isIgl": false, "tier": "t1" }
       ]
     }
   },

@@ -65,10 +65,15 @@ REGION_STRENGTH_FACTOR: Dict[str, float] = {
 }
 
 # Ajuste suave por tier de competición para evitar que stars de T2 inflen rating T1
+TIER_RAW_FACTOR: Dict[str, float] = {
+    "t1_elite": 1.012,
+    "t1": 1.000,
+    "t2_rising": 0.945,
+}
 TIER_COMP_OFFSET: Dict[str, float] = {
-    "t1_elite": 2.2,
+    "t1_elite": 1.6,
     "t1": 0.0,
-    "t2_rising": -2.4,
+    "t2_rising": -1.8,
 }
 
 # Constantes de contracción bayesiana continua (rondas)
@@ -171,9 +176,9 @@ TARGETS: List[Dict[str, Any]] = [
     _p("eeiu", "eeiu", "NRG", "AMERICAS", "Iniciador", False, "t1_elite", 0, ["nrg", "100 thieves"]),
     _p("ethan", "Ethan", "NRG", "AMERICAS", "IGL/Flex", True, "t1_elite", 0, ["nrg", "evil geniuses"]),
     # LOUD
-    _p("davih", "DaviH", "LOUD", "AMERICAS", "Duelista", False, "t2_rising", 0, ["loud", "furia", "sagaz"]),
-    _p("tkzin", "tkzin", "LOUD", "AMERICAS", "Flex/Duelista", False, "t2_rising", 0, ["loud", "2game", "mibr"]),
-    _p("artzin", "artzin", "LOUD", "AMERICAS", "Iniciador/IGL", True, "t1", 0, ["loud", "mibr"]),
+    _p("tkzin", "tkzin", "LOUD", "AMERICAS", "Duelista", False, "t2_rising", 0, ["loud", "2game", "mibr"]),
+    _p("davih", "DaviH", "LOUD", "AMERICAS", "Iniciador/Flex", False, "t2_rising", 0, ["loud", "furia", "sagaz"]),
+    _p("artzin", "artzin", "LOUD", "AMERICAS", "Flex/IGL", True, "t1", 0, ["loud", "mibr"]),
     _p("basic", "basic", "LOUD", "AMERICAS", "Controlador", False, "t2_rising", 0, ["loud", "brasil", "br"]),
     _p("cortezia", "cortezia", "LOUD", "AMERICAS", "Centinela", False, "t1", 0, ["loud", "mibr", "red canids"]),
     # Leviatán
@@ -184,16 +189,16 @@ TARGETS: List[Dict[str, Any]] = [
     _p("lukxo", "lukxo", "Leviatán", "AMERICAS", "Centinela", False, "t2_rising", 0, ["leviatan", "loud"]),
     # MIBR (NUEVO)
     _p("dgzin", "dgzin", "MIBR", "AMERICAS", "Duelista", False, "t1", 0, ["mibr", "loud", "furia"]),
-    _p("turkish", "turkish", "MIBR", "AMERICAS", "Flex", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
-    _p("kring", "Kring", "MIBR", "AMERICAS", "Iniciador", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
-    _p("phc", "phc", "MIBR", "AMERICAS", "Centinela", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
-    _p("mazino", "Mazino", "MIBR", "AMERICAS", "Controlador/IGL", True, "t1_elite", 0, ["mibr", "kru", "leviatan"]),
+    _p("turkish", "turkish", "MIBR", "AMERICAS", "Centinela", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
+    _p("kring", "Kring", "MIBR", "AMERICAS", "Iniciador/Flex", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
+    _p("phc", "phc", "MIBR", "AMERICAS", "Controlador", False, "t2_rising", 0, ["mibr", "brazil", "br"]),
+    _p("mazino", "Mazino", "MIBR", "AMERICAS", "Flex/IGL", True, "t1_elite", 0, ["mibr", "kru", "leviatan"]),
     # KRÜ Esports (NUEVO)
-    _p("darker", "Darker", "KRÜ Esports", "AMERICAS", "Duelista", False, "t2_rising", 0, ["kru", "latam", "colombia"]),
-    _p("david-kru", "David", "KRÜ Esports", "AMERICAS", "Flex", False, "t2_rising", 0, ["kru", "latam", "six karma", "all knights"]),
-    _p("raised", "raised", "KRÜ Esports", "AMERICAS", "Iniciador", False, "t2_rising", 0, ["kru", "latam"]),
+    _p("raised", "raised", "KRÜ Esports", "AMERICAS", "Duelista", False, "t2_rising", 0, ["kru", "latam"]),
+    _p("darker", "Darker", "KRÜ Esports", "AMERICAS", "Flex/Controlador", False, "t2_rising", 0, ["kru", "latam", "colombia"]),
+    _p("david-kru", "David", "KRÜ Esports", "AMERICAS", "Controlador/Flex", False, "t2_rising", 0, ["kru", "latam", "six karma", "all knights"]),
     _p("shyy", "Shyy", "KRÜ Esports", "AMERICAS", "Centinela", False, "t1", 0, ["kru", "leviatan"]),
-    _p("beng", "benG", "KRÜ Esports", "AMERICAS", "Controlador/IGL", True, "t2_rising", 0, ["kru", "latam"]),
+    _p("beng", "benG", "KRÜ Esports", "AMERICAS", "Iniciador/IGL", True, "t2_rising", 0, ["kru", "latam"]),
 
     # -------------------------- EMEA (8 clubes) --------------------------
     # Team Vitality
@@ -235,16 +240,16 @@ TARGETS: List[Dict[str, Any]] = [
     _p("yetujey", "yetujey", "FUT Esports", "EMEA", "Centinela", False, "t1", 0, ["fut"]),
     # Team Liquid (NUEVO)
     _p("kamo", "kamo", "Team Liquid", "EMEA", "Duelista", False, "t1", 0, ["liquid", "koi"]),
-    _p("gsr", "GSR", "Team Liquid", "EMEA", "Flex", False, "t2_rising", 0, ["liquid", "serbia", "emea"]),
-    _p("kachoww", "Kachoww", "Team Liquid", "EMEA", "Iniciador", False, "t2_rising", 0, ["liquid", "turkey", "emea"]),
-    _p("kicks", "Kicks", "Team Liquid", "EMEA", "Controlador/Flex", False, "t1", 0, ["liquid", "vitality"]),
+    _p("gsr", "GSR", "Team Liquid", "EMEA", "Iniciador/Flex", False, "t2_rising", 0, ["liquid", "serbia", "emea"]),
+    _p("kachoww", "Kachoww", "Team Liquid", "EMEA", "Flex/Duelista", False, "t2_rising", 0, ["liquid", "turkey", "emea"]),
+    _p("kicks", "Kicks", "Team Liquid", "EMEA", "Controlador", False, "t1", 0, ["liquid", "vitality"]),
     _p("nats", "nAts", "Team Liquid", "EMEA", "Centinela/IGL", True, "t1_elite", 0, ["liquid", "m3c", "gambit"]),
     # BBL Esports (NUEVO)
     _p("comeback", "ComeBack", "BBL Esports", "EMEA", "Duelista", False, "t2_rising", 0, ["bbl", "gentle", "pcific", "turkey"]),
     _p("lar0k", "Lar0k", "BBL Esports", "EMEA", "Flex", False, "t1", 0, ["bbl", "turkey"]),
-    _p("loita", "Loita", "BBL Esports", "EMEA", "Iniciador", False, "t1", 0, ["bbl", "turkey"]),
+    _p("loita", "Loita", "BBL Esports", "EMEA", "Controlador", False, "t1", 0, ["bbl", "turkey"]),
     _p("oroni", "oroni", "BBL Esports", "EMEA", "Centinela", False, "t2_rising", 0, ["bbl", "turkey"]),
-    _p("rose", "Rosé", "BBL Esports", "EMEA", "Controlador/IGL", True, "t1", 0, ["bbl", "pcific", "turkey"]),
+    _p("rose", "Rosé", "BBL Esports", "EMEA", "Iniciador/IGL", True, "t1", 0, ["bbl", "pcific", "turkey"]),
 
     # ------------------------ PACIFIC (7 clubes) -------------------------
     # Paper Rex
@@ -262,8 +267,8 @@ TARGETS: List[Dict[str, Any]] = [
     # Gen.G
     _p("t3xture", "t3xture", "Gen.G", "PACIFIC", "Duelista", False, "t1_elite", 0, ["gen.g", "geng"]),
     _p("dambi", "Dambi", "Gen.G", "PACIFIC", "Flex/Duelista", False, "t1", 0, ["gen.g", "nongshim", "sin prisa"]),
-    _p("ray", "Ray", "Gen.G", "PACIFIC", "Iniciador", False, "t2_rising", 0, ["gen.g", "korea", "kr"]),
-    _p("karon", "Karon", "Gen.G", "PACIFIC", "Controlador", False, "t1_elite", 0, ["gen.g", "geng"]),
+    _p("ray", "Ray", "Gen.G", "PACIFIC", "Controlador/Flex", False, "t2_rising", 0, ["gen.g", "korea", "kr"]),
+    _p("karon", "Karon", "Gen.G", "PACIFIC", "Iniciador/Controlador", False, "t1_elite", 0, ["gen.g", "geng"]),
     _p("mako", "MaKo", "Gen.G", "PACIFIC", "Controlador/IGL", True, "t1_elite", 0, ["gen.g", "drx"]),
     _p("xiesta", "Xiesta", "Gen.G", "PACIFIC", "Suplente/Flex", False, "t2_rising", 1, ["gen.g", "korea", "kr"]),
     # Rex Regum Qeon (NUEVO)
@@ -276,29 +281,29 @@ TARGETS: List[Dict[str, Any]] = [
     _p("absol", "Absol", "ZETA DIVISION", "PACIFIC", "Duelista", False, "t2_rising", 0, ["zeta", "murash", "japan"]),
     _p("syouta", "SyouTa", "ZETA DIVISION", "PACIFIC", "Controlador/Flex", False, "t1", 0, ["zeta", "fennel"]),
     _p("eko", "eKo", "ZETA DIVISION", "PACIFIC", "Iniciador", False, "t1", 0, ["zeta", "gen.g", "korea"]),
-    _p("yatsuka", "yatsuka", "ZETA DIVISION", "PACIFIC", "Flex", False, "t2_rising", 0, ["zeta", "riddle", "japan"]),
-    _p("ken-zeta", "KEN", "ZETA DIVISION", "PACIFIC", "Centinela/IGL", True, "t2_rising", 0, ["zeta", "japan", "jp"]),
+    _p("yatsuka", "yatsuka", "ZETA DIVISION", "PACIFIC", "Centinela/Flex", False, "t2_rising", 0, ["zeta", "riddle", "japan"]),
+    _p("ken-zeta", "KEN", "ZETA DIVISION", "PACIFIC", "Flex/IGL", True, "t2_rising", 0, ["zeta", "japan", "jp"]),
     # FULL SENSE (NUEVO)
-    _p("killua", "Killua", "FULL SENSE", "PACIFIC", "Duelista", False, "t1", 0, ["full sense", "talon", "thailand"]),
+    _p("ara", "ara", "FULL SENSE", "PACIFIC", "Duelista", False, "t2_rising", 0, ["full sense", "thailand"]),
+    _p("killua", "Killua", "FULL SENSE", "PACIFIC", "Flex/Iniciador", False, "t1", 0, ["full sense", "talon", "thailand"]),
     _p("jitboys", "JitBoyS", "FULL SENSE", "PACIFIC", "Centinela", False, "t1", 0, ["full sense", "talon"]),
-    _p("ara", "ara", "FULL SENSE", "PACIFIC", "Flex/Duelista", False, "t2_rising", 0, ["full sense", "thailand"]),
     _p("leviathan-fs", "Leviathan", "FULL SENSE", "PACIFIC", "Controlador", False, "t1", 0, ["full sense", "thailand", "mit"]),
     _p("kr1stal", "Kr1stal", "FULL SENSE", "PACIFIC", "Iniciador/IGL", True, "t1", 0, ["full sense", "global esports", "scarz"]),
     _p("seph1roth", "seph1roth", "FULL SENSE", "PACIFIC", "Suplente/IGL", True, "t2_rising", 1, ["full sense", "thailand"]),
     # Crazy Raccoon (NUEVO)
     _p("meiy", "Meiy", "Crazy Raccoon", "PACIFIC", "Duelista", False, "t1_elite", 0, ["crazy raccoon", "dfm", "detonation"]),
-    _p("akame", "Akame", "Crazy Raccoon", "PACIFIC", "Flex/Duelista", False, "t1", 0, ["crazy raccoon", "dfm", "reject"]),
-    _p("aace", "Aace", "Crazy Raccoon", "PACIFIC", "Iniciador", False, "t2_rising", 0, ["crazy raccoon", "riddle", "fennel", "japan"]),
+    _p("akame", "Akame", "Crazy Raccoon", "PACIFIC", "Iniciador/Flex", False, "t1", 0, ["crazy raccoon", "dfm", "reject"]),
+    _p("aace", "Aace", "Crazy Raccoon", "PACIFIC", "Centinela/Flex", False, "t2_rising", 0, ["crazy raccoon", "riddle", "fennel", "japan"]),
     _p("sugarz3ro", "SugarZ3ro", "Crazy Raccoon", "PACIFIC", "Controlador", False, "t1_elite", 0, ["crazy raccoon", "zeta"]),
-    _p("clz", "CLZ", "Crazy Raccoon", "PACIFIC", "Centinela/IGL", True, "t1", 0, ["crazy raccoon", "zeta", "fennel"]),
+    _p("clz", "CLZ", "Crazy Raccoon", "PACIFIC", "Flex/IGL", True, "t1", 0, ["crazy raccoon", "zeta", "fennel"]),
 
     # ------------------------- CHINA (8 clubes) --------------------------
     # Xi Lai Gaming
     _p("zmjjkk", "ZmjjKK", "Xi Lai Gaming", "CHINA", "Duelista", False, "t1_elite", 0, ["xlg", "edg", "edward"]),
     _p("zeus-xlg", "Zeus", "Xi Lai Gaming", "CHINA", "Duelista/Flex", False, "t2_rising", 0, ["xlg", "xi lai", "china"]),
-    _p("d4v41", "d4v41", "Xi Lai Gaming", "CHINA", "Iniciador/Flex", False, "t1_elite", 0, ["xlg", "paper rex", "prx"]),
-    _p("happywei", "happywei", "Xi Lai Gaming", "CHINA", "Controlador/Flex", False, "t1", 0, ["xlg", "xi lai"]),
-    _p("wsleo", "WsLeo", "Xi Lai Gaming", "CHINA", "Centinela/IGL", True, "t1", 0, ["xlg", "xi lai"]),
+    _p("d4v41", "d4v41", "Xi Lai Gaming", "CHINA", "Flex/Centinela", False, "t1_elite", 0, ["xlg", "paper rex", "prx"]),
+    _p("happywei", "happywei", "Xi Lai Gaming", "CHINA", "Centinela/Controlador", False, "t1", 0, ["xlg", "xi lai"]),
+    _p("wsleo", "WsLeo", "Xi Lai Gaming", "CHINA", "Iniciador/IGL", True, "t1", 0, ["xlg", "xi lai"]),
     # EDward Gaming
     _p("stew", "stew", "EDward Gaming", "CHINA", "Duelista", False, "t1", 0, ["edg", "jdg", "jd gaming"]),
     _p("jieni7", "Jieni7", "EDward Gaming", "CHINA", "Duelista/Flex", False, "t2_rising", 0, ["edg", "edward"]),
@@ -308,10 +313,10 @@ TARGETS: List[Dict[str, Any]] = [
     _p("zjc", "zjc", "EDward Gaming", "CHINA", "Suplente/Centinela", False, "t2_rising", 1, ["edg", "edward", "china"]),
     # Bilibili Gaming
     _p("whzy", "whzy", "Bilibili Gaming", "CHINA", "Duelista", False, "t1_elite", 0, ["bilibili", "blg"]),
-    _p("alvinboy", "alvinboy", "Bilibili Gaming", "CHINA", "Flex", False, "t2_rising", 0, ["bilibili", "blg", "nova"]),
-    _p("nephh", "nephh", "Bilibili Gaming", "CHINA", "Iniciador/IGL", True, "t1", 0, ["bilibili", "blg", "bleed"]),
+    _p("alvinboy", "alvinboy", "Bilibili Gaming", "CHINA", "Centinela/Flex", False, "t2_rising", 0, ["bilibili", "blg", "nova"]),
+    _p("nephh", "nephh", "Bilibili Gaming", "CHINA", "Flex/IGL", True, "t1", 0, ["bilibili", "blg", "bleed"]),
     _p("smoggy", "Smoggy", "Bilibili Gaming", "CHINA", "Controlador/Flex", False, "t1_elite", 0, ["bilibili", "edg"]),
-    _p("knight", "Knight", "Bilibili Gaming", "CHINA", "Centinela", False, "t1", 0, ["bilibili", "blg"]),
+    _p("knight", "Knight", "Bilibili Gaming", "CHINA", "Iniciador", False, "t1", 0, ["bilibili", "blg"]),
     # Weibo Gaming
     _p("babybay", "babybay", "Weibo Gaming", "CHINA", "Duelista", False, "t1", 0, ["weibo", "g2", "faze"]),
     _p("yoyo", "Yoyo", "Weibo Gaming", "CHINA", "Flex/Duelista", False, "t2_rising", 0, ["weibo", "china", "taiwan"]),
@@ -335,23 +340,23 @@ TARGETS: List[Dict[str, Any]] = [
     _p("fengf", "FengF", "Trace Esports", "CHINA", "Flex", False, "t1", 0, ["trace"]),
     _p("abo", "Abo", "Trace Esports", "CHINA", "Suplente/Flex", False, "t1", 1, ["trace", "fpx"]),
     # JD Gaming (NUEVO)
-    _p("yuicaw", "Yuicaw", "JD Gaming", "CHINA", "Duelista", False, "t1", 0, ["jdg", "wolves", "taiwan"]),
-    _p("jkuro", "jkuro", "JD Gaming", "CHINA", "Controlador", False, "t1", 0, ["jdg", "jd gaming"]),
+    _p("glacier", "glacier", "JD Gaming", "CHINA", "Duelista", False, "t2_rising", 0, ["jdg", "china"]),
+    _p("zhe", "zhe", "JD Gaming", "CHINA", "Flex/Duelista", False, "t2_rising", 0, ["jdg", "china"]),
     _p("berlin", "BerLIN", "JD Gaming", "CHINA", "Iniciador/IGL", True, "t1", 0, ["jdg", "fpx"]),
-    _p("glacier", "glacier", "JD Gaming", "CHINA", "Centinela", False, "t2_rising", 0, ["jdg", "china"]),
-    _p("zhe", "zhe", "JD Gaming", "CHINA", "Flex", False, "t2_rising", 0, ["jdg", "china"]),
-    _p("crownfisher", "crownfisher", "JD Gaming", "CHINA", "Suplente/Flex", False, "t2_rising", 1, ["jdg", "china"]),
+    _p("jkuro", "jkuro", "JD Gaming", "CHINA", "Controlador", False, "t1", 0, ["jdg", "jd gaming"]),
+    _p("yuicaw", "Yuicaw", "JD Gaming", "CHINA", "Centinela/Flex", False, "t1", 0, ["jdg", "wolves", "taiwan"]),
+    _p("crownfisher", "crownfisher", "JD Gaming", "CHINA", "Suplente/Controlador", False, "t2_rising", 1, ["jdg", "china"]),
     # All Gamers (NUEVO)
     _p("jinggg", "Jinggg", "All Gamers", "CHINA", "Duelista", False, "t1_elite", 0, ["all gamers", "paper rex", "prx"]),
-    _p("spring", "Spring", "All Gamers", "CHINA", "Duelista/Flex", False, "t1", 0, ["all gamers", "wolves", "taiwan"]),
-    _p("f4ngeer", "f4ngeer", "All Gamers", "CHINA", "Controlador/IGL", True, "t1", 0, ["all gamers", "ag", "russia"]),
+    _p("f4ngeer", "f4ngeer", "All Gamers", "CHINA", "Flex/IGL", True, "t1", 0, ["all gamers", "ag", "russia"]),
     _p("shr1mp", "Shr1mp", "All Gamers", "CHINA", "Iniciador", False, "t1", 0, ["all gamers", "ag"]),
-    _p("k1ra", "K1ra", "All Gamers", "CHINA", "Centinela", False, "t2_rising", 0, ["all gamers", "ag"]),
+    _p("k1ra", "K1ra", "All Gamers", "CHINA", "Controlador", False, "t2_rising", 0, ["all gamers", "ag"]),
+    _p("spring", "Spring", "All Gamers", "CHINA", "Centinela/Flex", False, "t1", 0, ["all gamers", "wolves", "taiwan"]),
 
     # --------------------- AGENTES LIBRES REALES (18) --------------------
     _p("derke", "Derke", "FREE_AGENT", "FREE_AGENT", "Duelista", False, "t1_elite", 0, ["vitality", "fnatic"]),
     _p("less", "Less", "FREE_AGENT", "FREE_AGENT", "Centinela", False, "t1_elite", 0, ["vitality", "loud"]),
-    _p("leo", "Leo", "FREE_AGENT", "FREE_AGENT", "Iniciador", False, "t1_elite", 0, ["fnatic"]),
+    _p("leo", "Leo", "FREE_AGENT", "FREE_AGENT", "Iniciador", False, "t1_elite", 0, ["fnatic"], "1380"),
     _p("demon1", "Demon1", "FREE_AGENT", "FREE_AGENT", "Duelista/Controlador", False, "t1_elite", 0, ["leviatan", "nrg", "eg"]),
     _p("meteor", "Meteor", "FREE_AGENT", "FREE_AGENT", "Centinela/Duelista", False, "t1_elite", 0, ["t1", "gen.g"]),
     _p("cauanzin", "cauanzin", "FREE_AGENT", "FREE_AGENT", "Iniciador", False, "t1", 0, ["loud"]),
@@ -922,13 +927,15 @@ def run_compute(cache_path: str, output_path: str) -> Dict[str, Any]:
                 review_alerts.append(f"[MUESTRA BAJA {int(r_eff)}r] {t['n']} ({t['team']})")
 
         reg_mult = REGION_STRENGTH_FACTOR.get(t["reg"], 1.0)
+        tier_mult = TIER_RAW_FACTOR.get(t["tier"], 1.0)
+        eff_mult = reg_mult * tier_mult
 
-        # Índices compuestos calibrados por región
-        aim_raw = ((m["rating"] * 45.0) + (m["adr"] * 0.22) + (m["kd"] * 18.0) + (m["kpr"] * 22.0)) * reg_mult
-        fd_raw = ((m["fkpr"] * 170.0) + (m["fk_winrate"] * 38.0) - (m["fdpr"] * 45.0)) * reg_mult
-        clu_raw = ((m["cl_pct"] * 1.45) + (m["kast"] * 0.65) + (m["rating"] * 22.0)) * reg_mult
-        ent_raw = ((m["acs"] * 0.16) + (m["fkpr"] * 145.0) + (m["kpr"] * 18.0)) * reg_mult
-        uti_raw = ((m["apr"] * 115.0) + (m["kast"] * 0.72)) * (0.5 + 0.5 * reg_mult)
+        # Índices compuestos calibrados por región y tier
+        aim_raw = ((m["rating"] * 45.0) + (m["adr"] * 0.22) + (m["kd"] * 18.0) + (m["kpr"] * 22.0)) * eff_mult
+        fd_raw = ((m["fkpr"] * 170.0) + (m["fk_winrate"] * 38.0) - (m["fdpr"] * 45.0)) * eff_mult
+        clu_raw = ((m["cl_pct"] * 1.45) + (m["kast"] * 0.65) + (m["rating"] * 22.0)) * eff_mult
+        ent_raw = ((m["acs"] * 0.16) + (m["fkpr"] * 145.0) + (m["kpr"] * 18.0)) * eff_mult
+        uti_raw = ((m["apr"] * 115.0) + (m["kast"] * 0.72)) * (0.5 + 0.5 * eff_mult)
         cons_raw = (m["kast"] * 1.15) - (form_delta * 30.0)
 
         raw_by_role[role]["AIM"][pid] = aim_raw

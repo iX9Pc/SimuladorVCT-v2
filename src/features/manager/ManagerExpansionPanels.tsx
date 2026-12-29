@@ -22,6 +22,10 @@ import {
   getHallOfFameCandidates
 } from "./legacyAndChallenges.ts";
 import { calcAcademyPriceByPot, calcPlayerOvr, fmtMoney } from "./managerHelpers.ts";
+import {
+  ADAPTATION_CONFIG,
+  formatAdaptationSpeedDisplay
+} from "./adaptationEngine.ts";
 import { SCOUT_REGIONS } from "./scoutingAndDraft.ts";
 import type { ChallengeMedal } from "./types.ts";
 
@@ -125,7 +129,7 @@ export function ScoutingNetworkPanel() {
             Carpeta de Prospectos Descubiertos ({pool.length})
           </b>
           <span className="font-mono text-[11px] text-ink-muted">
-            Informe Profundo ($6,000) afina el rango de POT, revela rasgo oculto y aplica 15% de descuento
+            Informe Profundo ($6,000) afina POT, revela rasgo y ritmo de adaptación, y aplica 15% de descuento
           </span>
         </div>
 
@@ -144,6 +148,7 @@ export function ScoutingNetworkPanel() {
                   <th>OVR</th>
                   <th>POT</th>
                   <th style={{ textAlign: "left" }}>Rasgo Oculto</th>
+                  <th>ADAPT.</th>
                   <th>Sueldo/Sem</th>
                   <th>Coste</th>
                   <th>Acciones</th>
@@ -184,6 +189,30 @@ export function ScoutingNetworkPanel() {
                         ) : (
                           <span className="font-mono text-[11px] text-ink-muted">Sin verificar</span>
                         )}
+                      </td>
+                      <td className="mono" style={{ fontSize: "10.5px" }}>
+                        {(() => {
+                          const ad = formatAdaptationSpeedDisplay(p, "scouted_t2");
+                          if (!ad.revealed) {
+                            return <span style={{ color: "var(--mut)" }}>Sin evaluar</span>;
+                          }
+                          const adCol =
+                            ad.tone === "ok"
+                              ? "var(--ok)"
+                              : ad.tone === "bad"
+                                ? "var(--vct-red)"
+                                : ad.tone === "warn"
+                                  ? "var(--gold)"
+                                  : "var(--mut)";
+                          return (
+                            <span style={{ color: adCol }} title={`${ad.label} (${ad.estWeeksText})`}>
+                              <b>{ad.shortLabel}</b>
+                              <small style={{ display: "block", fontSize: "9.5px", color: "var(--mut)" }}>
+                                {ad.estWeeksText}
+                              </small>
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="mono kd-pos">{fmtMoney(p.salary)}</td>
                       <td className={`mono ${canAfford ? "" : "kd-neg"}`}>
@@ -229,9 +258,11 @@ export function ScoutingNetworkPanel() {
 export function RookieDraftPanel() {
   const M = useManagerStore((s) => s.career);
   const pickRookieDraftProspect = useManagerStore((s) => s.pickRookieDraftProspect);
+  const interviewDraftProspect = useManagerStore((s) => s.interviewDraftProspect);
   const skipRookieDraft = useManagerStore((s) => s.skipRookieDraft);
 
   if (!M) return null;
+  const club = M.clubs[M.userTeam];
   const draft = M.rookieDraft;
 
   if (!draft) {
@@ -287,6 +318,7 @@ export function RookieDraftPanel() {
               <th>OVR</th>
               <th>POT EST.</th>
               <th style={{ textAlign: "left" }}>Perfil Combine</th>
+              <th>ADAPT.</th>
               <th>Estado</th>
             </tr>
           </thead>
@@ -321,6 +353,30 @@ export function RookieDraftPanel() {
                   <td style={{ textAlign: "left", fontSize: "11.5px", color: "var(--mut)" }}>
                     {pr.trait}
                   </td>
+                  <td className="mono" style={{ fontSize: "10.5px" }}>
+                    {(() => {
+                      const ad = formatAdaptationSpeedDisplay(p, "rookie_draft");
+                      if (!ad.revealed) {
+                        return <span style={{ color: "var(--mut)" }}>Sin evaluar</span>;
+                      }
+                      const adCol =
+                        ad.tone === "ok"
+                          ? "var(--ok)"
+                          : ad.tone === "bad"
+                            ? "var(--vct-red)"
+                            : ad.tone === "warn"
+                              ? "var(--gold)"
+                              : "var(--mut)";
+                      return (
+                        <span style={{ color: adCol }} title={`${ad.label} (${ad.estWeeksText})`}>
+                          <b>{ad.shortLabel}</b>
+                          <small style={{ display: "block", fontSize: "9.5px", color: "var(--mut)" }}>
+                            {ad.estWeeksText}
+                          </small>
+                        </span>
+                      );
+                    })()}
+                  </td>
                   <td>
                     {taken ? (
                       <span
@@ -331,13 +387,26 @@ export function RookieDraftPanel() {
                         Pick #{pr.pickNumber} · {pr.draftedBy}
                       </span>
                     ) : !draft.completed ? (
-                      <button
-                        type="button"
-                        className="t-btn-sm mono t-btn-live"
-                        onClick={() => pickRookieDraftProspect(pr.id)}
-                      >
-                        Draftear #{draft.userPickNumber}
-                      </button>
+                      <div className="btn-group" style={{ justifyContent: "flex-end" }}>
+                        {!p.adaptationRevealed && (
+                          <button
+                            type="button"
+                            className="t-btn-sm mono"
+                            disabled={club.budget < ADAPTATION_CONFIG.scoutingCosts.draftCombine}
+                            title="Entrevista Combine ($3,000): revela el ritmo de adaptación antes de draftear"
+                            onClick={() => interviewDraftProspect(pr.id)}
+                          >
+                            Combine $3k
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="t-btn-sm mono t-btn-live"
+                          onClick={() => pickRookieDraftProspect(pr.id)}
+                        >
+                          Draftear #{draft.userPickNumber}
+                        </button>
+                      </div>
                     ) : (
                       <span className="font-mono text-[11px] text-ink-muted">No elegido</span>
                     )}

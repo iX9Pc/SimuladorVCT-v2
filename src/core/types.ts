@@ -306,6 +306,7 @@ export interface TacticalDirective {
 
 export interface LiveTimeoutPrompt {
   mapIdx: number;
+  mapName?: string;
   roundNum: number;
   teamIdx: 0 | 1;
   coachName: string;

@@ -202,7 +202,7 @@ export function normalizeLegendNewsItem(
   fallbackSeason = 2027
 ): LegendNewsItem {
   const cat: LegendNewsCategory =
-    raw.cat && ["OFICIAL", "RUMOR", "UPSET", "DRAMA"].includes(raw.cat)
+    raw.cat && ["OFICIAL", "RUMOR", "UPSET", "DRAMA", "RECORD"].includes(raw.cat)
       ? raw.cat
       : mapLegacyTagToCat(raw.tag);
   const source = raw.source || mapLegacyTagToSource(raw.tag);
@@ -222,8 +222,13 @@ export function normalizeLegendNewsItem(
     body: raw.body || "",
     quote: raw.quote,
     teams,
-    hot: Boolean(raw.hot || raw.tag === "TROFEO" || raw.tag === "DRAMA" || raw.tag === "PLAY-INS"),
-    tag: raw.tag
+    hot: Boolean(raw.hot || raw.cat === "RECORD" || raw.tag === "TROFEO" || raw.tag === "DRAMA" || raw.tag === "PLAY-INS"),
+    tag: raw.tag,
+    recordTier: raw.recordTier,
+    recordId: raw.recordId,
+    recordComparison: raw.recordComparison,
+    isNearMiss: raw.isNearMiss,
+    isBitterFeat: raw.isBitterFeat
   };
 }
 
