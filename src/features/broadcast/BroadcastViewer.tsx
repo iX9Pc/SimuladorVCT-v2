@@ -381,11 +381,21 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
   // Switch to a Champions anthem automatically when entering a VALORANT Champions broadcast
   const isChampionsMatch = broadcastMeta?.tier === "champions";
+  const isFinalsStage = Boolean(broadcastMeta?.isChampionshipMatch);
   const metaSeason = broadcastMeta?.season;
   useEffect(() => {
     if (!isChampionsMatch) return;
     useAudioStore.getState().playChampionsAnthem(metaSeason);
   }, [isChampionsMatch, metaSeason]);
+
+  // Deep stadium sub-bass hit when entering a Grand Final / Championship stage
+  const finalsSfxPlayedForRef = useRef<SeriesResult | null>(null);
+  useEffect(() => {
+    if (!series || !isFinalsStage) return;
+    if (finalsSfxPlayedForRef.current === series) return;
+    finalsSfxPlayedForRef.current = series;
+    VCTSound.finalsImpact();
+  }, [series, isFinalsStage]);
 
   // Spoiler-free live VCT record alerts (only unlocked once broadcast reaches exact trigger round/map-end)
   const playedRecordAlertsRef = useRef<Set<string>>(new Set());

@@ -34,6 +34,7 @@ import {
   findPendingRecordRematch,
   formatRecordValue,
   getPlayerActiveWorldRecords,
+  resolveCareerMetaPatch,
   resolveClubAccent,
   resolveHeroOpponentAccent
 } from "../../core/index.ts";
@@ -58,7 +59,7 @@ import {
 } from "./legendHelpers.ts";
 import { getInstaValWeekKey } from "./legendInstaVal.ts";
 import { normalizeLegendNewsItem } from "./legendNewsEngine.ts";
-import { formatLegendPotDisplay } from "./legendPot.ts";
+import { formatLegendPotDisplay, getLegendStatCap } from "./legendPot.ts";
 import {
   PLAYOFF_TALK_OPTIONS,
   findUpcomingRivalMatchup,
@@ -474,6 +475,20 @@ export function WeekTab() {
       ) : (
         nextMatch && (
           /* HERO NEXT OFFICIAL MATCH CARD (Fase 2) */
+          <>
+          {(() => {
+            const activeMetaPatch = resolveCareerMetaPatch(career.season, career.activeMetaPatch);
+            if (activeMetaPatch.id === "baseline_2027") return null;
+            return (
+              <div className="rounded-lg border border-warn/40 bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="font-bold text-warn">{activeMetaPatch.versionLabel}</span>
+                  <span className="text-ink font-semibold truncate">{activeMetaPatch.title}</span>
+                </div>
+                <span className="text-[11px] text-ink-secondary">{activeMetaPatch.shortLabel}</span>
+              </div>
+            );
+          })()}
           <div
             className="hero-matchday-card p-5 sm:p-6 space-y-5"
             style={{
@@ -706,6 +721,7 @@ export function WeekTab() {
               </div>
             </div>
           </div>
+          </>
         )
       )}
 
@@ -1073,8 +1089,9 @@ export function ProfileTab() {
   if (!career) return null;
   const { player } = career;
   const ovr = calcLegendOvr(player);
-  const potDisp = formatLegendPotDisplay(player, ovr);
-  const maxStatCap = Math.min(99, player.pot + 2);
+  const isRealPro = career.originMode === "real_pro";
+  const potDisp = formatLegendPotDisplay(player, ovr, isRealPro);
+  const maxStatCap = getLegendStatCap(career.originMode, player.pot);
   const uncertaintyMaxPct = Math.min(100, Math.max(20, Math.round(((potDisp.estMax - 45) / 55) * 100)));
 
   const availableAgentsToLearn = Object.keys(AGENTS).filter(
@@ -1126,12 +1143,14 @@ export function ProfileTab() {
               </div>
               <p className="font-mono text-xs text-ink-secondary tabular-nums">
                 OVR {ovr} · POT{" "}
-                <span className={potDisp.revealed ? "text-warn font-semibold" : "text-cyan-tac font-semibold"}>
+                <span className={isRealPro ? "text-cyan-tac font-semibold" : potDisp.revealed ? "text-warn font-semibold" : "text-cyan-tac font-semibold"}>
                   {potDisp.text}
                 </span>
-                {potDisp.revealed
-                  ? ` · Tope ${maxStatCap}`
-                  : ` · ${player.potScoutTag || "Rango estimado (se afina con edad y Coach Privado)"}`}{" "}
+                {isRealPro
+                  ? " · Sin límite (crece por rendimiento · tope 99)"
+                  : potDisp.revealed
+                    ? ` · Tope ${maxStatCap}`
+                    : ` · ${player.potScoutTag || "Rango estimado (se afina con edad y Coach Privado)"}`}{" "}
                 · XP {player.xp}/100
               </p>
             </div>

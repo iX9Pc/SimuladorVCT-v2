@@ -1117,6 +1117,23 @@ export function SeasonRecapModal({
                   Pool {recap.season + 1}: {recap.nextActivePool.join(" · ")}
                 </div>
               </div>
+
+              {recap.nextMetaPatch && (
+                <div className="pt-2 border-t border-line/70 space-y-1">
+                  <div className="font-mono text-[10.5px] font-bold uppercase text-warn">
+                    Cambio de Meta · {recap.nextMetaPatch.versionLabel}
+                  </div>
+                  <div className="font-mono text-[11px] font-semibold text-ink">
+                    {recap.nextMetaPatch.title}
+                  </div>
+                  <div className="font-mono text-[10px] text-win">
+                    ▲ {recap.nextMetaPatch.buffLabel}
+                  </div>
+                  <div className="font-mono text-[10px] text-loss">
+                    ▼ {recap.nextMetaPatch.nerfLabel}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

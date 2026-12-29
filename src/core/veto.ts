@@ -14,14 +14,20 @@ import type {
   VetoStep
 } from "./types.ts";
 
+import type { SeasonMetaPatch } from "./metaPatch.ts";
+
 const gauss = () =>
   Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 
-export function scoreTeamOnMap(teamObj: TeamInput, mapName: MapName): number {
+export function scoreTeamOnMap(
+  teamObj: TeamInput,
+  mapName: MapName,
+  metaPatch?: SeasonMetaPatch | null
+): number {
   const m = getMapConfig(mapName);
   const starters = teamObj.players.filter((p) => !p.sub).slice(0, 5);
   const c = teamObj.coach;
-  const comp = draftTeamComp(teamObj, mapName);
+  const comp = draftTeamComp(teamObj, mapName, metaPatch);
 
   let total = 0;
   starters.forEach((p, idx) => {
@@ -47,12 +53,13 @@ export function scoreTeamOnMap(teamObj: TeamInput, mapName: MapName): number {
 
 export function getTeamMapProfile(
   teamObj: TeamInput,
-  activeMaps: readonly MapName[] = DEFAULT_ACTIVE_MAPS
+  activeMaps: readonly MapName[] = DEFAULT_ACTIVE_MAPS,
+  metaPatch?: SeasonMetaPatch | null
 ): TeamMapProfile {
   const pool = normalizeActiveMapPool(activeMaps);
   const list: MapProfileEntry[] = pool.map((mapName) => {
-    const comp = draftTeamComp(teamObj, mapName);
-    const score = Number(scoreTeamOnMap(teamObj, mapName).toFixed(1));
+    const comp = draftTeamComp(teamObj, mapName, metaPatch);
+    const score = Number(scoreTeamOnMap(teamObj, mapName, metaPatch).toFixed(1));
     return { mapName, score, comp };
   });
   const sorted = list.slice().sort((a, b) => b.score - a.score);
@@ -70,10 +77,11 @@ export function getTeamMapProfile(
 export function coachPickStartingSide(
   choosingTeam: TeamInput,
   _otherTeam: TeamInput,
-  mapName: MapName
+  mapName: MapName,
+  metaPatch?: SeasonMetaPatch | null
 ): StartingSide {
   const m = getMapConfig(mapName);
-  const comp = draftTeamComp(choosingTeam, mapName);
+  const comp = draftTeamComp(choosingTeam, mapName, metaPatch);
   const starters = choosingTeam.players.filter((p) => !p.sub).slice(0, 5);
   const aggr = starters.reduce((a, p) => a + p.entry * 0.55 + p.fd * 0.45, 0) / starters.length;
   const ctrl = starters.reduce((a, p) => a + p.util * 0.55 + p.clutch * 0.45, 0) / starters.length;
@@ -148,6 +156,7 @@ export function runCoachVeto(
   options: VetoOptions = {}
 ): VetoResult {
   const forcedFirstMap = options.forcedFirstMap ?? "AUTO";
+  const metaPatch = options.metaPatch ?? null;
   const duel = runPreMatch1v1(tLeft, tRight);
   const A = duel.teamA;
   const B = duel.teamB;
@@ -162,7 +171,8 @@ export function runCoachVeto(
     let worstNet = Infinity;
     remaining.forEach((m) => {
       if (forcedFirstMap !== "AUTO" && m === forcedFirstMap && remaining.length > 1) return;
-      const net = scoreTeamOnMap(myTeam, m) - scoreTeamOnMap(oppTeam, m) + gauss() * 0.4;
+      const net =
+        scoreTeamOnMap(myTeam, m, metaPatch) - scoreTeamOnMap(oppTeam, m, metaPatch) + gauss() * 0.4;
       if (net < worstNet) {
         worstNet = net;
         worstMap = m;
@@ -180,7 +190,10 @@ export function runCoachVeto(
     let bestMap = remaining[0];
     let bestNet = -Infinity;
     remaining.forEach((m) => {
-      const net = scoreTeamOnMap(myTeam, m) * 1.15 - scoreTeamOnMap(oppTeam, m) * 0.85 + gauss() * 0.4;
+      const net =
+        scoreTeamOnMap(myTeam, m, metaPatch) * 1.15 -
+        scoreTeamOnMap(oppTeam, m, metaPatch) * 0.85 +
+        gauss() * 0.4;
       if (net > bestNet) {
         bestNet = net;
         bestMap = m;
@@ -201,7 +214,7 @@ export function runCoachVeto(
     stepTitle: string
   ) => {
     const other = sideChooserTeam.name === A.name ? B : A;
-    const chosenSide = coachPickStartingSide(sideChooserTeam, other, mapName);
+    const chosenSide = coachPickStartingSide(sideChooserTeam, other, mapName, metaPatch);
     const atkTeamName = chosenSide === "ATK" ? sideChooserTeam.name : other.name;
     const defTeamName = chosenSide === "ATK" ? other.name : sideChooserTeam.name;
     scheduledMaps.push({

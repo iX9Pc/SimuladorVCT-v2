@@ -1,6 +1,11 @@
 import { AGENTS, HUSH_MASTERY, PLAYER_AGENTS, getPlayerAgents, getPrimaryRoleFromStr, parsePlayerRoles } from "./agents.ts";
 import { COMP_CONFIG } from "./constants.ts";
 import { getMapConfig } from "./maps.ts";
+import {
+  evaluateMetaPatchImpact,
+  getMetaPatchAgentDraftBonus,
+  type SeasonMetaPatch
+} from "./metaPatch.ts";
 import type {
   AgentAssignment,
   AxisName,
@@ -19,7 +24,8 @@ const AXES: readonly AxisName[] = ["macro", "util", "entrada", "defensa", "flex"
 export function evaluateTeamComposition(
   teamObj: TeamInput,
   assignments: AgentAssignment[],
-  mapName: MapName
+  mapName: MapName,
+  metaPatch?: SeasonMetaPatch | null
 ): CompositionEval {
   const starters = teamObj.players.filter((p) => !p.sub).slice(0, 5);
   const coach = teamObj.coach;
@@ -176,6 +182,30 @@ export function evaluateTeamComposition(
     warnings.length === 0 &&
     Math.max(roleCounts.Duelista, roleCounts.Iniciador, roleCounts.Controlador, roleCounts.Centinela) <= 2;
 
+  // Apply annual seasonal meta patch (2028+ buffs/nerfs)
+  if (metaPatch && metaPatch.id !== "baseline_2027") {
+    const opCarriers = assignments.filter((a) => a.isOpBoost).length;
+    const patchImpact = evaluateMetaPatchImpact(metaPatch, {
+      roleCounts,
+      pureSmokers,
+      hybridDomeSmokers,
+      hybridWallSmokers,
+      diveDuelists,
+      contactOnlyDuelists,
+      reconInits,
+      flashInits,
+      pureSentinels,
+      hybridSentinels,
+      opCarriers,
+      isBalanced
+    });
+    for (const ax of AXES) {
+      penalty[ax] += patchImpact.axisDelta[ax];
+    }
+    patchImpact.synergies.forEach((s) => synergies.push(s));
+    patchImpact.warnings.forEach((w) => warnings.push(w));
+  }
+
   const bonuses = {} as AxisRecord;
   for (const ax of AXES) {
     const diff = pts[ax] - COMP_CONFIG.ideal[ax];
@@ -205,7 +235,11 @@ export function evaluateTeamComposition(
   return { roleCounts, pts, bonuses, eqBonus, varianceBoost, isBalanced, archetype, warnings, synergies };
 }
 
-export function draftTeamComp(teamObj: TeamInput, mapName: MapName): TeamCompDraft {
+export function draftTeamComp(
+  teamObj: TeamInput,
+  mapName: MapName,
+  metaPatch?: SeasonMetaPatch | null
+): TeamCompDraft {
   const m = getMapConfig(mapName);
   const starters = teamObj.players.filter((p) => !p.sub).slice(0, 5);
   const used = new Set<string>();
@@ -296,7 +330,8 @@ export function draftTeamComp(teamObj: TeamInput, mapName: MapName): TeamCompDra
         opSynergy += 3.8;
       }
 
-      const total = mapFit + comfortBonus + roleMatchBonus + teamNeedBonus + opSynergy + hushMod;
+      const metaMod = getMetaPatchAgentDraftBonus(metaPatch, ag, roleCount);
+      const total = mapFit + comfortBonus + roleMatchBonus + teamNeedBonus + opSynergy + hushMod + metaMod;
       if (total > bestScore) {
         bestScore = total;
         bestAg = agName;
@@ -321,7 +356,7 @@ export function draftTeamComp(teamObj: TeamInput, mapName: MapName): TeamCompDra
   });
 
   const finalAssignments = assigned.filter((a): a is AgentAssignment => Boolean(a));
-  const evalData = evaluateTeamComposition(teamObj, finalAssignments, mapName);
+  const evalData = evaluateTeamComposition(teamObj, finalAssignments, mapName, metaPatch);
   const avgFit = finalAssignments.reduce((s, a) => s + a.mapFit, 0) / Math.max(1, finalAssignments.length);
   const comfortHits = finalAssignments.filter((a) => a.comfort).length;
   const opCarrier = finalAssignments.find((a) => a.isOpBoost);

@@ -13,6 +13,7 @@ import {
 } from "./broadcastMeta.ts";
 import type { BroadcastMatchMeta } from "./broadcastMeta.ts";
 import { computeSeriesStats } from "./stats.ts";
+import { VCTSound } from "../../lib/sound.ts";
 
 export interface SeriesVictoryModalProps {
   series: SeriesResult;
@@ -38,6 +39,12 @@ export function SeriesVictoryModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onInspectStats]);
+
+  useEffect(() => {
+    if (meta.isChampionshipMatch) {
+      VCTSound.finalsImpact();
+    }
+  }, [meta.isChampionshipMatch, series]);
 
   const firstMap = series.maps[0];
   const teamAName = firstMap?.teams[0]?.name || "Equipo A";

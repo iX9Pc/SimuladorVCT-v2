@@ -22,6 +22,8 @@ import {
   getWorldThresholdsSnapshot,
   resetRecordBookSeasonBests,
   resimulateMapFromCheckpoint,
+  resolveCareerMetaPatch,
+  rollNextSeasonMetaPatch,
   rotateActiveMapPool,
   runCoachVeto,
   sanitizeVctRecordBook,
@@ -161,6 +163,7 @@ import {
   buildMatchStarNews,
   buildMatchThrillerNews,
   buildMatchUpsetNews,
+  buildMetaPatchNews,
   buildObjectiveCompletedNews,
   buildObjectiveRiskNews,
   buildSeasonStartNews,
@@ -607,9 +610,11 @@ function simManagerSeries(
 ): SeriesResult {
   const pA = buildTeamPayloadForEngine(M, teamAName);
   const pB = buildTeamPayloadForEngine(M, teamBName);
+  const metaPatch = resolveCareerMetaPatch(M.season, M.activeMetaPatch);
   const vetoData = runCoachVeto(pA, pB, fmt, {
     forcedFirstMap: "AUTO",
-    activeMaps: M.activeMapPool
+    activeMaps: M.activeMapPool,
+    metaPatch
   });
   const needed = Math.ceil(fmt / 2);
   const maps = [];
@@ -617,7 +622,7 @@ function simManagerSeries(
 
   for (let i = 0; i < vetoData.scheduledMaps.length; i++) {
     if (seriesScore[0] >= needed || seriesScore[1] >= needed) break;
-    const m = simMatch(pA, pB, vetoData.scheduledMaps[i]);
+    const m = simMatch(pA, pB, vetoData.scheduledMaps[i], { metaPatch });
     maps.push(m);
     if (m.sc[0] > m.sc[1]) seriesScore[0]++;
     else seriesScore[1]++;
@@ -790,6 +795,9 @@ function grantPlayerProgression(
     p.salary = calcPlayerSalary(p);
 
     if (isUser) {
+      if (updatedOvr > curOvr) {
+        VCTSound.ovrUp();
+      }
       addInbox(
         M,
         "PROGRESO",
@@ -2793,8 +2801,9 @@ function closeCurrentSeason(
   M.academy = generateAcademyBatch(12, M.userTeam, M, db.teams, db.academies, db.teamMeta);
   M.rookieDraft = generateAnnualRookieDraft(M, db.teams, db.academies, db.teamMeta);
 
-  // Pre-calcular la rotación de Map Pool para mostrarla en el Resumen de Pretemporada / Roster Mania
+  // Pre-calcular la rotación de Map Pool y el cambio de meta anual para el Resumen de Pretemporada
   const nextRot = rotateActiveMapPool(M.activeMapPool, 2);
+  const nextMetaPatch = rollNextSeasonMetaPatch(M.season + 1, M.activeMetaPatch?.id);
   M.pendingSeasonRecap = {
     season: M.season,
     userTeam: M.userTeam,
@@ -2807,7 +2816,8 @@ function closeCurrentSeason(
     totalExpiredLeague,
     nextMapsOut: nextRot.outMaps,
     nextMapsIn: nextRot.inMaps,
-    nextActivePool: nextRot.activePool
+    nextActivePool: nextRot.activePool,
+    nextMetaPatch
   };
 
   addInbox(
@@ -4140,6 +4150,11 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
               }
             : rotateActiveMapPool(M.activeMapPool, 2);
         M.activeMapPool = rot.activePool;
+        const nextMetaPatch =
+          recap?.nextMetaPatch && recap.nextMetaPatch.season === M.season
+            ? recap.nextMetaPatch
+            : rollNextSeasonMetaPatch(M.season, M.activeMetaPatch?.id);
+        M.activeMetaPatch = nextMetaPatch;
         pushNewsDraft(
           M,
           buildMapPoolNews({
@@ -4149,11 +4164,14 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             activePool: rot.activePool
           })
         );
+        if (nextMetaPatch.id !== "baseline_2027") {
+          pushNewsDraft(M, buildMetaPatchNews(nextMetaPatch));
+        }
         addInbox(
           M,
           "TEMPORADA",
-          `Comienza ${M.season} · Nuevo Map Pool`,
-          `Salen ${rot.outMaps.join(" y ")} · Entran ${rot.inMaps.join(" y ")}. Calendario de 33 semanas listo.`
+          `Comienza ${M.season} · Map Pool & ${nextMetaPatch.versionLabel}`,
+          `Salen ${rot.outMaps.join(" y ")} · Entran ${rot.inMaps.join(" y ")}. Cambio de meta: ${nextMetaPatch.title}. Revisa tus composiciones en Táctica & Comps.`
         );
 
         // Handle Challengers -> VCT Ascension promotion & VCT Partner consolidation
@@ -5481,6 +5499,7 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
           `Acuerdo firmado con ${sp.name}`,
           `Ingresaste ${fmtMoney(sp.upfront)} (+${fmtMoney(sp.weekly)}/sem durante ${contract.totalWeeks} sem · Cláusula: ${contract.reqLabel}).`
         );
+        VCTSound.sponsorSign();
       }
       commit(M);
     },
@@ -6281,7 +6300,13 @@ export const useManagerStore = create<ManagerStoreState>((set, get) => {
             players: activeM.teams[1].units.map((u) => u.p),
             coach: activeM.teams[1].coach
           };
-          futMap = simMatch(tA, tB, series.vetoData.scheduledMaps[cursor]);
+          const liveCareer = get().career;
+          const liveMetaPatch = liveCareer
+            ? resolveCareerMetaPatch(liveCareer.season, liveCareer.activeMetaPatch)
+            : null;
+          futMap = simMatch(tA, tB, series.vetoData.scheduledMaps[cursor], {
+            metaPatch: liveMetaPatch
+          });
         }
         nextMaps.push(futMap);
         if (futMap.sc[0] > futMap.sc[1]) newScore[0]++;

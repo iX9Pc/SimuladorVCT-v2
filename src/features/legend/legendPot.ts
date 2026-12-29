@@ -203,12 +203,36 @@ export function refineLegendPotRange(params: {
 }
 
 /**
+ * Returns the maximum value any individual attribute can reach in Legend Mode.
+ * - Real Pro careers ("real_pro") have NO fixed potential cap (can grow up to 99 based on performance).
+ * - Custom rookie careers remain bounded by pot + 2 (capped at 99).
+ */
+export function getLegendStatCap(
+  originMode: "custom" | "real_pro" | undefined,
+  playerPot: number
+): number {
+  if (originMode === "real_pro") return POT_MAX_BOUND;
+  return Math.min(POT_MAX_BOUND, Math.round(playerPot) + 2);
+}
+
+/**
  * Single safe formatter for UI components. Never reads player.pot when potRevealed === false.
+ * When uncapped === true (real pro Legend careers), displays dynamic uncapped growth ("∞").
  */
 export function formatLegendPotDisplay(
   player: Pick<LegendPlayerState, "pot" | "potEstMin" | "potEstMax" | "potRevealed">,
-  fallbackOvr = 74
-): { text: string; revealed: boolean; estMin: number; estMax: number } {
+  fallbackOvr = 74,
+  uncapped = false
+): { text: string; revealed: boolean; estMin: number; estMax: number; uncapped?: boolean } {
+  if (uncapped) {
+    return {
+      text: "∞",
+      revealed: true,
+      estMin: POT_MAX_BOUND,
+      estMax: POT_MAX_BOUND,
+      uncapped: true
+    };
+  }
   if (player.potRevealed) {
     const val = clamp(Math.round(player.pot), POT_MIN_BOUND, POT_MAX_BOUND);
     return { text: `${val}`, revealed: true, estMin: val, estMax: val };

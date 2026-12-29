@@ -823,6 +823,7 @@ export interface LegendCareerState {
   };
 
   activeMapPool: MapName[];
+  activeMetaPatch?: import("../../core/index.ts").SeasonMetaPatch;
   player: LegendPlayerState;
   club: LegendClubState;
 

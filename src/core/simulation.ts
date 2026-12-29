@@ -310,7 +310,10 @@ export function simMatch(
   const leftStartsAtk =
     typeof mapSpec === "object" && mapSpec.atkTeamName ? mapSpec.atkTeamName === tLeft.name : true;
 
-  const comps = [draftTeamComp(tLeft, mapName), draftTeamComp(tRight, mapName)] as [
+  const comps = [
+    draftTeamComp(tLeft, mapName, options.metaPatch),
+    draftTeamComp(tRight, mapName, options.metaPatch)
+  ] as [
     ReturnType<typeof draftTeamComp>,
     ReturnType<typeof draftTeamComp>
   ];
@@ -1830,16 +1833,26 @@ export function buildSeries(
   fmt: SeriesFormat,
   options: SeriesOptions = {}
 ): SeriesResult {
-  const { startProgressive = false, forcedFirstMap = "AUTO", activeMaps, exp, getPersistentFormBonus } =
-    options;
-  const vetoData = runCoachVeto(tLeft, tRight, fmt, { forcedFirstMap, activeMaps });
+  const {
+    startProgressive = false,
+    forcedFirstMap = "AUTO",
+    activeMaps,
+    exp,
+    getPersistentFormBonus,
+    metaPatch
+  } = options;
+  const vetoData = runCoachVeto(tLeft, tRight, fmt, { forcedFirstMap, activeMaps, metaPatch });
   const needed = Math.ceil(fmt / 2);
   const maps: MatchResult[] = [];
   const finalSeriesScore: [number, number] = [0, 0];
 
   for (let i = 0; i < vetoData.scheduledMaps.length; i++) {
     if (finalSeriesScore[0] >= needed || finalSeriesScore[1] >= needed) break;
-    const m = simMatch(tLeft, tRight, vetoData.scheduledMaps[i], { exp, getPersistentFormBonus });
+    const m = simMatch(tLeft, tRight, vetoData.scheduledMaps[i], {
+      exp,
+      getPersistentFormBonus,
+      metaPatch
+    });
     maps.push(m);
     if (m.sc[0] > m.sc[1]) finalSeriesScore[0]++;
     else finalSeriesScore[1]++;

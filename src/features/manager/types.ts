@@ -595,6 +595,7 @@ export interface SeasonRecapData {
   nextMapsOut: MapName[];
   nextMapsIn: MapName[];
   nextActivePool: MapName[];
+  nextMetaPatch?: import("../../core/index.ts").SeasonMetaPatch;
 }
 
 export interface AchievementRecord {
@@ -699,6 +700,8 @@ export interface ManagerCareerState {
   customClub?: CustomClubState;
   /** Libro de Récords Históricos VCT (3 niveles + idempotencia + revanchas) */
   recordBook?: VctRecordBook;
+  /** Parche anual de evolución de agentes / meta de temporada (2027 base, 2028+ rotativo) */
+  activeMetaPatch?: import("../../core/index.ts").SeasonMetaPatch;
 }
 
 export interface ActiveNegotiation {

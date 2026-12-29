@@ -567,6 +567,20 @@ export function buildMapPoolNews(params: {
   };
 }
 
+export function buildMetaPatchNews(
+  patch: import("../../core/index.ts").SeasonMetaPatch
+): NewsDraft {
+  return {
+    cat: "OFICIAL",
+    source: "NOTAS DEL PARCHE VCT",
+    headline: `${patch.versionLabel}: ${patch.title}`,
+    body: `Riot publica el gran ajuste anual de agentes para la temporada VCT ${patch.season}. Buff destacado: ${patch.buffLabel}. Nerf destacado: ${patch.nerfLabel}. ${patch.tacticalHint}`,
+    quote: `"${patch.headlineQuote}" — Equipo de Balance Competitivo`,
+    teams: [],
+    hot: true
+  };
+}
+
 export function buildManagerClubSwitchNews(params: {
   managerName: string;
   managerFlag?: string;

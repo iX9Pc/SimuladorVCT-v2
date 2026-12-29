@@ -274,21 +274,21 @@ export function createRealProLegendCareer(
     lastSavedAt: ""
   };
 
-  // Reveal exact POT for established pros (age >= 21 or OVR >= 86); keep estimated band for young raw prospects
-  const shouldRevealPot = pro.age >= 21 || pro.ovr >= 86;
+  // Real pros have dynamic uncapped potential: growth depends on match performance & SP up to 99
   const initPot = computeInitialPotRange({
-    potTrue: C.player.pot,
+    potTrue: 99,
     ovr: calcLegendOvr(C.player),
     age: C.player.age,
-    seasonsPlayed: shouldRevealPot ? 1 : 0,
+    seasonsPlayed: 1,
     privateCoachLevel: 0,
-    seedKey: `${pro.playerId}|${country.code}|${pro.pot}`,
-    forceReveal: shouldRevealPot
+    seedKey: `${pro.playerId}|${country.code}|99`,
+    forceReveal: true
   });
-  C.player.potEstMin = initPot.potEstMin;
-  C.player.potEstMax = initPot.potEstMax;
-  C.player.potRevealed = initPot.potRevealed;
-  C.player.potScoutTag = initPot.potScoutTag;
+  C.player.pot = Math.max(pro.pot, calcLegendOvr(C.player));
+  C.player.potEstMin = 99;
+  C.player.potEstMax = 99;
+  C.player.potRevealed = true;
+  C.player.potScoutTag = "Dinámico · Sin límite (crece por rendimiento)";
   C.player.potOffsetSeed = initPot.potOffsetSeed;
 
   const initRt = calcSeasonContractRT(C);

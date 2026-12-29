@@ -12,6 +12,7 @@ import {
   getCoachTier,
   getPlayerActiveWorldRecords,
   getSeasonVenues,
+  resolveCareerMetaPatch,
   resolveClubAccent,
   resolveHeroOpponentAccent
 } from "../../core/index.ts";
@@ -1853,11 +1854,13 @@ export function TacticsTab() {
   const activeMap: MapName = activeNames.includes(tacticsMap) ? tacticsMap : activeNames[0];
   const benchNames = ALL_MAP_NAMES.filter((m) => !activeNames.includes(m));
   const starters = club.players.filter((p) => !p.sub && !(p.injuredWeeks > 0)).slice(0, 5);
+  const activeMetaPatch = resolveCareerMetaPatch(M.season, M.activeMetaPatch);
   const comp =
     starters.length === 5
       ? draftTeamComp(
           { name: M.userTeam, players: starters, coach: club.coach, customComp: M.customComps },
-          activeMap
+          activeMap,
+          activeMetaPatch
         )
       : null;
   const savedMap = M.customComps[activeMap] || {};
@@ -1940,6 +1943,49 @@ export function TacticsTab() {
           </div>
         </div>
       )}
+
+      {/* Active Seasonal Meta Patch Banner */}
+      <div
+        className="mgr-panel"
+        style={{
+          marginBottom: "12px",
+          borderColor:
+            activeMetaPatch.id !== "baseline_2027"
+              ? "rgba(245, 183, 49, 0.5)"
+              : "var(--vct-line)"
+        }}
+      >
+        <div className="t-group-head" style={{ flexWrap: "wrap", gap: "8px", marginBottom: "6px" }}>
+          <div className="flex flex-wrap items-center gap-2">
+            <b
+              className="mono"
+              style={{
+                color: activeMetaPatch.id !== "baseline_2027" ? "var(--vct-warn)" : "var(--vct-cyan)"
+              }}
+            >
+              {activeMetaPatch.versionLabel.toUpperCase()}
+            </b>
+            <span className="mono" style={{ fontSize: "12px", fontWeight: 700 }}>
+              {activeMetaPatch.title}
+            </span>
+          </div>
+          <span className="mono" style={{ fontSize: "10.5px", color: "var(--mut)" }}>
+            {activeMetaPatch.id === "baseline_2027"
+              ? "Nuevo cambio de meta al iniciar 2028"
+              : "Impacto activo en COMP y partidos"}
+          </span>
+        </div>
+        {activeMetaPatch.id !== "baseline_2027" ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono text-[11px]">
+            <div className="kd-pos">▲ BUFF: {activeMetaPatch.buffLabel}</div>
+            <div className="kd-neg">▼ NERF: {activeMetaPatch.nerfLabel}</div>
+          </div>
+        ) : (
+          <div className="mono" style={{ fontSize: "11px", color: "var(--mut)" }}>
+            {activeMetaPatch.tacticalHint}
+          </div>
+        )}
+      </div>
 
       {!comp ? (
         <div className="mgr-alert-bar" style={{ borderColor: "var(--vct-red)" }}>

@@ -516,15 +516,9 @@ export function LegendCreator({ onTriggerImport }: LegendCreatorProps) {
                       <div className="text-[10px] text-ink-muted">OVR</div>
                       <div className="text-2xl font-bold text-ink">{selectedRealPro.ovr}</div>
                     </div>
-                    <div>
-                      <div className="text-[10px] text-ink-muted">
-                        {selectedRealPotPreview.potRevealed ? "POT" : "POT (EST.)"}
-                      </div>
-                      <div className="text-2xl font-bold text-cyan-tac">
-                        {selectedRealPotPreview.potRevealed
-                          ? selectedRealPro.pot
-                          : `${selectedRealPotPreview.potEstMin}–${selectedRealPotPreview.potEstMax}?`}
-                      </div>
+                    <div title="Los jugadores reales en Modo Leyenda no tienen techo fijo: crecen hasta 99 según tu rendimiento en partido.">
+                      <div className="text-[10px] text-ink-muted">POTENCIAL</div>
+                      <div className="text-2xl font-bold text-cyan-tac">∞</div>
                     </div>
                   </div>
                 </div>

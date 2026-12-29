@@ -164,7 +164,7 @@ export function LegendPage() {
 
   const p = career?.player;
   const ovr = p ? calcLegendOvr(p) : 0;
-  const potDisp = p ? formatLegendPotDisplay(p, ovr) : null;
+  const potDisp = p ? formatLegendPotDisplay(p, ovr, career?.originMode === "real_pro") : null;
   const avgRating = p && p.careerMaps > 0 ? (p.careerRatingSum / p.careerMaps).toFixed(2) : "—";
   const phaseMeta = career
     ? getPhaseMeta(career.phase, career.season, career.club.territory)

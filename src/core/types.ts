@@ -386,11 +386,15 @@ export interface SimOptions {
   exp?: number;
   /** Inyección pura del bono de forma persistente (sin acoplar window) */
   getPersistentFormBonus?: (playerName: string) => number;
+  /** Parche de meta anual activo (2027 base, 2028+ rotativo) */
+  metaPatch?: import("./metaPatch.ts").SeasonMetaPatch | null;
 }
 
 export interface VetoOptions {
   forcedFirstMap?: MapName | "AUTO";
   activeMaps?: readonly MapName[];
+  /** Parche de meta anual activo */
+  metaPatch?: import("./metaPatch.ts").SeasonMetaPatch | null;
 }
 
 export interface SeriesOptions extends SimOptions, VetoOptions {

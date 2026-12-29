@@ -9,4 +9,5 @@ export * from "./tournamentVenues.ts";
 export * from "./clubAccent.ts";
 export * from "./records.ts";
 export * from "./realPlayers.ts";
+export * from "./metaPatch.ts";
 

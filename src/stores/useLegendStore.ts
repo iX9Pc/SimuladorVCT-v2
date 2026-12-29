@@ -18,6 +18,8 @@ import {
   getWorldThresholdsSnapshot,
   resetRecordBookSeasonBests,
   resimulateMapFromCheckpoint,
+  resolveCareerMetaPatch,
+  rollNextSeasonMetaPatch,
   rotateActiveMapPool,
   runCoachVeto,
   sanitizeVctRecordBook,
@@ -116,7 +118,11 @@ import {
   CURRENT_LEGEND_SAVE_VERSION,
   hydrateLegendCareer as migrateLegendSave
 } from "../features/legend/legendMigrations.ts";
-import { computeInitialPotRange, refineLegendPotRange } from "../features/legend/legendPot.ts";
+import {
+  computeInitialPotRange,
+  getLegendStatCap,
+  refineLegendPotRange
+} from "../features/legend/legendPot.ts";
 import {
   appendSocialEvent,
   applyActorSocialDelta,
@@ -707,8 +713,10 @@ function simulateSeriesForFixture(
     coach: { ...fixture.opponentCoach }
   };
 
+  const metaPatch = resolveCareerMetaPatch(C.season, C.activeMetaPatch);
   const vetoData = runCoachVeto(userTeamInput, oppTeamInput, fixture.format, {
-    activeMaps: C.activeMapPool
+    activeMaps: C.activeMapPool,
+    metaPatch
   });
 
   const maps: MatchResult[] = [];
@@ -718,7 +726,7 @@ function simulateSeriesForFixture(
 
   for (let i = 0; i < vetoData.scheduledMaps.length; i++) {
     if (wA >= need || wB >= need) break;
-    const m = simMatch(userTeamInput, oppTeamInput, vetoData.scheduledMaps[i]);
+    const m = simMatch(userTeamInput, oppTeamInput, vetoData.scheduledMaps[i], { metaPatch });
     maps.push(m);
     if (m.sc[0] > m.sc[1]) wA++;
     else wB++;
@@ -1758,9 +1766,46 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
     p.skillPoints += spEarned;
     p.xp += xpEarned;
+
+    // Uncapped performance-driven growth for Real Pro Legend careers
+    let realProBreakoutStat: LegendStatKey | null = null;
+    if (C.originMode === "real_pro") {
+      if (finalRating >= 1.1) {
+        p.xp += Math.round((finalRating - 1.05) * 40);
+      }
+      if (finalRating >= 1.25 || (isMvp && finalRating >= 1.15)) {
+        const rolePriority: Record<RoleName, LegendStatKey[]> = {
+          Duelista: ["aim", "entry", "fd", "conf", "clutch", "cons", "util", "igl"],
+          Iniciador: ["util", "aim", "cons", "clutch", "entry", "fd", "conf", "igl"],
+          Controlador: ["util", "cons", "clutch", "igl", "aim", "conf", "fd", "entry"],
+          Centinela: ["clutch", "cons", "aim", "util", "conf", "fd", "igl", "entry"],
+          Flex: ["aim", "util", "cons", "clutch", "entry", "fd", "conf", "igl"]
+        };
+        const order = rolePriority[p.role] || rolePriority.Flex;
+        const pool = order.filter((k) => p[k] < 99);
+        if (pool.length > 0) {
+          const topPool = pool.slice(0, Math.min(4, pool.length));
+          const chosen = topPool[Math.floor(Math.random() * topPool.length)];
+          p[chosen] = Math.min(99, p[chosen] + 1);
+          p.deltas[chosen] = (p.deltas[chosen] || 0) + 1;
+          const postBreakoutOvr = calcLegendOvr(p);
+          p.pot = Math.max(p.pot, postBreakoutOvr);
+          realProBreakoutStat = chosen;
+          VCTSound.ovrUp();
+        }
+      }
+    }
+
     while (p.xp >= 100) {
       p.xp -= 100;
       p.skillPoints += 1;
+    }
+
+    if (realProBreakoutStat) {
+      notify(
+        `Rendimiento estelar: ${p.username} sube +1 ${realProBreakoutStat.toUpperCase()} (${p[realProBreakoutStat]}) sin límite de potencial.`,
+        "success"
+      );
     }
 
     // If Sixth Man performs well with high coach trust, earn promotion to STARTER!
@@ -3013,6 +3058,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
       const unlocked = evaluateLegendAchievements(C);
       commit(C);
+      VCTSound.sponsorSign();
       notify(`¡Acuerdo firmado con ${offer.orgName} como Creador Tier 1 paralelo!`, "success");
       if (unlocked.length) {
         const firstAch = LEGEND_ACHIEVEMENTS_CATALOG.find((a) => a.id === unlocked[0]);
@@ -3114,9 +3160,11 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         }
       }
 
-      // Rotate career-local Map Pool (NEVER touches useDbStore!)
+      // Rotate career-local Map Pool & annual seasonal Meta Patch (NEVER touches useDbStore!)
       const rot = rotateActiveMapPool(C.activeMapPool, 2);
       C.activeMapPool = rot.activePool;
+      const nextMetaPatch = rollNextSeasonMetaPatch(C.season, C.activeMetaPatch?.id);
+      C.activeMetaPatch = nextMetaPatch;
 
       // Reset season flags
       C.club.championshipPoints = 0;
@@ -3147,11 +3195,15 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (C.instaVal) {
         C.instaVal = generateAmbientProPost(C, C.instaVal);
       }
+      const metaPatchLine =
+        nextMetaPatch.id !== "baseline_2027"
+          ? ` ${nextMetaPatch.versionLabel}: ${nextMetaPatch.title}.`
+          : "";
       pushNews(
         C,
         "OFICIAL",
-        `Arranca la Temporada VCT ${C.season} · Sedes: ${newVenues.masters1.city}, ${newVenues.masters2.city} y ${newVenues.champions.city}`,
-        `Rotación de Map Pool: salen ${rot.outMaps.join(" y ")}, entran ${rot.inMaps.join(" y ")}. Gira internacional ${C.season}: Masters 1 en ${newVenues.masters1.city} (${newVenues.masters1.arena}), Masters 2 en ${newVenues.masters2.city} y Champions en ${newVenues.champions.city}. ${
+        `Arranca la Temporada VCT ${C.season} · ${nextMetaPatch.id !== "baseline_2027" ? nextMetaPatch.shortLabel : `Sedes: ${newVenues.masters1.city}, ${newVenues.masters2.city} y ${newVenues.champions.city}`}`,
+        `Rotación de Map Pool: salen ${rot.outMaps.join(" y ")}, entran ${rot.inMaps.join(" y ")}.${metaPatchLine} Gira internacional ${C.season}: Masters 1 en ${newVenues.masters1.city} (${newVenues.masters1.arena}), Masters 2 en ${newVenues.masters2.city} y Champions en ${newVenues.champions.city}. ${
           isDirectKickoff
             ? `${C.club.name} debuta directamente en el Kickoff LAN.`
             : `${C.club.name} inicia su camino en el Open Qualifier #1.`
@@ -3159,7 +3211,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         {
           cat: "OFICIAL",
           source: "VCT OFICIAL",
-          quote: `"Nuevo Map Pool y sedes globales renovadas rumbo a Champions ${newVenues.champions.city}." — Mesa de Casters`,
+          quote: `"${nextMetaPatch.headlineQuote}" — Mesa de Casters`,
           teams: [C.club.name],
           hot: true
         }
@@ -3169,9 +3221,9 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
 
       commit(C, { activeTab: "week" });
       notify(
-        !wasPotRevealed && p.potRevealed
+        !wasPotRevealed && p.potRevealed && C.originMode !== "real_pro"
           ? `Temporada ${C.season} iniciada · ¡Potencial real revelado: ${p.pot} (${p.potScoutTag})!`
-          : `Temporada ${C.season} iniciada · Champions en ${newVenues.champions.city}.`,
+          : `Temporada ${C.season} iniciada · ${nextMetaPatch.versionLabel}: ${nextMetaPatch.shortLabel}.`,
         "success"
       );
     },
@@ -3182,12 +3234,15 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       const C = cloneLegendCareer(cur);
       const p = C.player;
       const curVal = p[stat];
-      const maxStat = Math.min(99, p.pot + 2);
+      const isRealPro = C.originMode === "real_pro";
+      const maxStat = getLegendStatCap(C.originMode, p.pot);
       if (curVal >= maxStat) {
         notify(
-          p.potRevealed
-            ? `${stat.toUpperCase()} ya alcanzó el tope de tu Potencial (${maxStat}).`
-            : `${stat.toUpperCase()} alcanzó tu techo actual de desarrollo.`,
+          isRealPro
+            ? `${stat.toUpperCase()} ya alcanzó el máximo absoluto (99).`
+            : p.potRevealed
+              ? `${stat.toUpperCase()} ya alcanzó el tope de tu Potencial (${maxStat}).`
+              : `${stat.toUpperCase()} alcanzó tu techo actual de desarrollo.`,
           "warn"
         );
         return;
@@ -3197,6 +3252,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         notify(`Necesitas ${cost} SP para subir ${stat.toUpperCase()} (tienes ${p.skillPoints} SP).`, "error");
         return;
       }
+      const prevOvr = calcLegendOvr(p);
       p.skillPoints -= cost;
       p[stat] = curVal + 1;
       p.deltas[stat] = (p.deltas[stat] || 0) + 1;
@@ -3204,24 +3260,34 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (newOvr > p.pot) p.pot = newOvr;
 
       const wasRevealed = Boolean(p.potRevealed);
-      const refined = refineLegendPotRange({
-        player: p,
-        ovr: newOvr,
-        seasonsPlayed: C.seasonHistory.length,
-        privateCoachLevel: p.investments.privateCoach || 0
-      });
-      p.potEstMin = refined.potEstMin;
-      p.potEstMax = refined.potEstMax;
-      p.potRevealed = refined.potRevealed;
-      p.potScoutTag = refined.potScoutTag;
-      p.potOffsetSeed = refined.potOffsetSeed;
+      if (isRealPro) {
+        p.potRevealed = true;
+        p.potEstMin = 99;
+        p.potEstMax = 99;
+        p.potScoutTag = "Dinámico · Sin límite (crece por rendimiento)";
+      } else {
+        const refined = refineLegendPotRange({
+          player: p,
+          ovr: newOvr,
+          seasonsPlayed: C.seasonHistory.length,
+          privateCoachLevel: p.investments.privateCoach || 0
+        });
+        p.potEstMin = refined.potEstMin;
+        p.potEstMax = refined.potEstMax;
+        p.potRevealed = refined.potRevealed;
+        p.potScoutTag = refined.potScoutTag;
+        p.potOffsetSeed = refined.potOffsetSeed;
+      }
 
       evaluateLegendAchievements(C);
       commit(C);
+      VCTSound.ovrUp();
       notify(
-        !wasRevealed && p.potRevealed
-          ? `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP) · ¡Potencial confirmado: ${p.pot}!`
-          : `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP).`,
+        newOvr > prevOvr
+          ? `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP) · ¡Nuevo OVR ${newOvr}!`
+          : !isRealPro && !wasRevealed && p.potRevealed
+            ? `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP) · ¡Potencial confirmado: ${p.pot}!`
+            : `${stat.toUpperCase()} subió a ${p[stat]} (-${cost} SP).`,
         "success"
       );
     },
@@ -3468,7 +3534,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       p.reputation = clamp(p.reputation + res.reputationDelta, 0, 100);
       p.coachTrust = clamp(p.coachTrust + res.coachTrustDelta, 0, 100);
       if (res.confDelta > 0) {
-        const cap = Math.min(99, p.pot + 2);
+        const cap = getLegendStatCap(C.originMode, p.pot);
         if (p.conf < cap) {
           p.conf = clamp(p.conf + res.confDelta, 50, cap);
           p.deltas.conf = (p.deltas.conf || 0) + res.confDelta;
@@ -4008,7 +4074,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (budgeted.morale) p.morale = clamp(p.morale + budgeted.morale, 15, 100);
       if (res.deltas.coachTrust) p.coachTrust = clamp(p.coachTrust + res.deltas.coachTrust, 0, 100);
       if (res.deltas.conf) {
-        const cap = Math.min(99, p.pot + 2);
+        const cap = getLegendStatCap(C.originMode, p.pot);
         p.conf = clamp(p.conf + res.deltas.conf, 40, cap);
       }
 
@@ -4064,7 +4130,7 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
       if (res.deltas.reputation) p.reputation = clamp(p.reputation + res.deltas.reputation, 0, 100);
       if (budgeted.morale) p.morale = clamp(p.morale + budgeted.morale, 15, 100);
       if (res.deltas.conf) {
-        const cap = Math.min(99, p.pot + 2);
+        const cap = getLegendStatCap(C.originMode, p.pot);
         p.conf = clamp(p.conf + res.deltas.conf, 40, cap);
       }
 
@@ -4395,7 +4461,13 @@ export const useLegendStore = create<LegendStoreState>((set, get) => {
         }
         let cursor = trimmedMaps.length;
         while (wA < need && wB < need && cursor < series.vetoData.scheduledMaps.length) {
-          const extraMap = simMatch(userTeamInput, oppTeamInput, series.vetoData.scheduledMaps[cursor]);
+          const liveCareer = get().career;
+          const liveMetaPatch = liveCareer
+            ? resolveCareerMetaPatch(liveCareer.season, liveCareer.activeMetaPatch)
+            : null;
+          const extraMap = simMatch(userTeamInput, oppTeamInput, series.vetoData.scheduledMaps[cursor], {
+            metaPatch: liveMetaPatch
+          });
           trimmedMaps.push(extraMap);
           if (extraMap.sc[0] > extraMap.sc[1]) wA++;
           else wB++;
