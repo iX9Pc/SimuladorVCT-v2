@@ -138,20 +138,22 @@ function NewsFallbackStageArt({ cat }: { cat: NewsVisualCategory }) {
 }
 
 /**
- * Adaptive centered image backdrop for NewsCarousel slides.
- * Every image fills the full banner cleanly and stays horizontally centered:
- * - Portrait / square (< 1.25): object-cover anchored at center-upper (50% 24%) so faces,
- *   players, and center emblems stay framed cleanly without off-center voids.
- * - Landscape (>= 1.25): object-cover anchored dead-center (50% 50%).
+ * Dedicated proportional media viewport for NewsCarousel slides & full-article modal.
+ * Keeps every photo vivid, centered, and unclipped instead of stretching across an ultrawide banner:
+ * - Portrait / square (< 1.32): full uncropped image dead-center (object-contain) over a soft blurred ambient fill.
+ * - 3:2 / 4:3 landscape (1.32 - 1.62): object-cover framed at 50% 35% so trophies/heads/arenas stay intact.
+ * - 16:9 widescreen (>= 1.62): crisp full-bleed object-cover centered dead-center.
  */
-function AdaptiveNewsBackdrop({
+function NewsMediaFrame({
   cat,
   headline,
-  context
+  context,
+  className = ""
 }: {
   cat: NewsVisualCategory;
   headline: string;
   context?: NewsBackdropContext;
+  className?: string;
 }) {
   const primarySlug = useMemo(
     () => resolveNewsBackdropSlugs(cat, context)[0] || cat.toLowerCase(),
@@ -163,15 +165,28 @@ function AdaptiveNewsBackdrop({
   );
   const img = useResilientImage(`news:${cat}:${primarySlug}`, candidates);
 
-  const isPortraitOrSquare = img.naturalRatio !== null && img.naturalRatio < 1.25;
-  const isLowRes = img.naturalWidth !== null && img.naturalWidth > 0 && img.naturalWidth < 680;
+  const isPortraitOrSquare = img.naturalRatio !== null && img.naturalRatio < 1.32;
+  const isClassicLandscape =
+    img.naturalRatio !== null && img.naturalRatio >= 1.32 && img.naturalRatio < 1.62;
 
   return (
     <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden select-none bg-[#0a0b0f]"
+      className={`relative overflow-hidden select-none bg-[#07080c] ${className}`}
     >
       <NewsFallbackStageArt cat={cat} />
+
+      {img.src && isPortraitOrSquare && (
+        /* Soft blurred ambient fill so square/vertical images have seamless edges */
+        <img
+          src={img.src}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className={`pointer-events-none absolute inset-0 h-full w-full object-cover scale-110 blur-2xl brightness-[0.42] transition-opacity duration-300 ${
+            img.isLoaded ? "opacity-90" : "opacity-0"
+          }`}
+        />
+      )}
 
       {img.src && (
         <img
@@ -182,27 +197,23 @@ function AdaptiveNewsBackdrop({
           decoding="async"
           onLoad={img.handleLoad}
           onError={img.handleError}
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
-            isPortraitOrSquare ? "object-[50%_24%]" : "object-center"
-          } ${isLowRes ? "blur-[0.6px] scale-[1.02]" : ""} ${
-            img.isLoaded ? "opacity-85" : "opacity-0"
-          }`}
+          className={`relative z-10 h-full w-full transition-opacity duration-300 ${
+            isPortraitOrSquare
+              ? "object-contain object-center"
+              : isClassicLandscape
+              ? "object-cover object-[50%_35%]"
+              : "object-cover object-center"
+          } ${img.isLoaded ? "opacity-100" : "opacity-0"}`}
         />
       )}
 
-      {/* Measured WCAG AA Editorial Contrast Scrim — balanced so centered imagery reads cleanly */}
+      {/* Subtle polish vignette only at outer edges so the photo stays bright and crisp */}
       <div
-        className="absolute inset-0"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-20"
         style={{
           background:
-            "linear-gradient(90deg, rgba(7,8,12,0.78) 0%, rgba(7,8,12,0.52) 45%, rgba(7,8,12,0.34) 78%, rgba(7,8,12,0.56) 100%)"
-        }}
-      />
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(180deg, rgba(7,8,12,0.44) 0%, rgba(7,8,12,0.22) 42%, rgba(7,8,12,0.82) 100%)"
+            "linear-gradient(180deg, rgba(7,8,12,0.12) 0%, transparent 25%, transparent 78%, rgba(7,8,12,0.28) 100%)"
         }}
       />
     </div>
@@ -312,45 +323,52 @@ export function NewsCarousel({
     return (
       <section
         aria-label={sectionTitle || "Noticias VCT"}
-        className="relative overflow-hidden rounded-xl border border-line bg-[#0a0b0f] text-white"
+        className="relative overflow-hidden rounded-xl border border-line bg-[#0b0d13] text-white"
       >
-        <AdaptiveNewsBackdrop
-          cat="OFICIAL"
-          headline={emptyTitle}
-          context={{ headline: "previa temporada", body: emptyBody }}
-        />
-        <div className="relative z-10 flex flex-col justify-between gap-4 px-5 py-6 sm:px-6 sm:py-7 min-h-[168px]">
-          <div className="flex items-center justify-between gap-3">
-            <span className="font-mono text-[11px] font-semibold tracking-wider text-sky-300">
-              {sectionTitle || "Cobertura VCT"}
-            </span>
-            {onViewAll && (
-              <button
-                type="button"
-                onClick={onViewAll}
-                className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-white/85 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>{viewAllLabel}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            )}
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_320px] lg:grid-cols-[minmax(0,1fr)_370px]">
+          <div className="relative flex flex-col justify-between gap-4 px-5 py-5 sm:px-6">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-mono text-[11px] font-semibold tracking-wider text-sky-300">
+                {sectionTitle || "Cobertura VCT"}
+              </span>
+              {onViewAll && (
+                <button
+                  type="button"
+                  onClick={onViewAll}
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-white/85 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>{viewAllLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="max-w-2xl space-y-1.5">
+              <h3 className="m-0 font-display-vct text-2xl font-bold tracking-wide text-white">
+                {emptyTitle}
+              </h3>
+              <p className="m-0 text-xs sm:text-sm text-white/75 leading-relaxed">{emptyBody}</p>
+            </div>
           </div>
-          <div className="max-w-2xl space-y-1">
-            <h3 className="m-0 font-display-vct text-2xl font-bold tracking-wide text-white">
-              {emptyTitle}
-            </h3>
-            <p className="m-0 text-xs sm:text-sm text-white/75 leading-relaxed">{emptyBody}</p>
-          </div>
+          <NewsMediaFrame
+            cat="OFICIAL"
+            headline={emptyTitle}
+            context={{ headline: "previa temporada", body: emptyBody }}
+            className="aspect-[16/9] md:aspect-auto md:h-full md:min-h-[180px] border-t md:border-t-0 md:border-l border-white/10"
+          />
         </div>
       </section>
     );
   }
 
   const catMeta = CATEGORY_META[activeSlide.cat] || CATEGORY_META.OFICIAL;
-  const heightCls =
+  const gridColsCls =
     variant === "featured"
-      ? "min-h-[244px] sm:min-h-[270px]"
-      : "min-h-[192px] sm:min-h-[212px]";
+      ? "md:grid-cols-[minmax(0,1fr)_380px] lg:grid-cols-[minmax(0,1fr)_450px]"
+      : "md:grid-cols-[minmax(0,1fr)_340px] lg:grid-cols-[minmax(0,1fr)_400px]";
+  const mediaHeightCls =
+    variant === "featured"
+      ? "aspect-[16/9] md:aspect-auto md:h-[260px] lg:h-[275px]"
+      : "aspect-[16/9] md:aspect-auto md:h-[220px] lg:h-[235px]";
 
   return (
     <>
@@ -364,163 +382,173 @@ export function NewsCarousel({
         onBlurCapture={() => setPaused(false)}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className={`relative overflow-hidden rounded-xl border border-line-strong bg-[#0a0b0f] text-white outline-none focus-visible:ring-2 focus-visible:ring-vct ${heightCls}`}
+        className="relative overflow-hidden rounded-xl border border-line-strong bg-[#0b0d13] text-white outline-none focus-visible:ring-2 focus-visible:ring-vct"
       >
         {/* Top category accent hairline */}
         <div
-          className="relative z-10 h-[2px] w-full"
+          className="h-[2px] w-full"
           style={{
             background: `linear-gradient(90deg, ${catMeta.accent} 0%, transparent 72%)`
           }}
         />
 
-        <AdaptiveNewsBackdrop
-          cat={activeSlide.cat}
-          headline={activeSlide.headline}
-          context={{
-            id: activeSlide.id,
-            headline: activeSlide.headline,
-            body: activeSlide.body,
-            teamsCount: activeSlide.teams.length
-          }}
-        />
-
-        {/* Editorial Content Overlay */}
-        <div className="relative z-10 flex h-full flex-col justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5">
-          {/* Top bar: unboxed metadata + counter / view-all */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums min-w-0">
-              <span className="font-bold tracking-wide" style={{ color: catMeta.accent }}>
-                {catMeta.label}
-              </span>
-              {activeSlide.source && (
-                <>
-                  <span className="text-white/45" aria-hidden="true">·</span>
-                  <span className="text-white/75 truncate">{activeSlide.source}</span>
-                </>
-              )}
-              <span className="text-white/45" aria-hidden="true">·</span>
-              <span className="text-white/65 whitespace-nowrap">{activeSlide.dateLabel}</span>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0">
-              {slides.length > 1 && (
-                <span className="font-mono text-[11px] text-white/65 tabular-nums whitespace-nowrap">
-                  {safeIdx + 1} / {slides.length}
+        {/* Split Editorial Layout: Copy Left, Dedicated Proportional Media Right */}
+        <div className={`grid grid-cols-1 ${gridColsCls}`}>
+          {/* Left Column: Editorial Headline, Summary & Controls */}
+          <div
+            className="relative flex flex-col justify-between gap-3.5 px-5 py-4 sm:px-6 sm:py-5 order-2 md:order-1"
+            style={{
+              background: `radial-gradient(circle at 0% 0%, ${catMeta.bgVia} 0%, #0b0d13 62%)`
+            }}
+          >
+            {/* Top bar: unboxed metadata + counter / view-all */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums min-w-0">
+                <span className="font-bold tracking-wide" style={{ color: catMeta.accent }}>
+                  {catMeta.label}
                 </span>
-              )}
-              {onViewAll && (
-                <button
-                  type="button"
-                  onClick={onViewAll}
-                  className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-white/90 hover:text-white underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>{viewAllLabel}</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Center headline & body */}
-          <div className="max-w-2xl space-y-2 my-auto">
-            <h3 className="m-0 font-display-vct text-2xl sm:text-[28px] font-bold leading-[1.12] tracking-wide text-white text-balance">
-              {activeSlide.headline}
-            </h3>
-
-            {activeSlide.recordComparison && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11.5px] tabular-nums text-amber-200">
-                <span>
-                  Antes: <strong className="text-white/85">{activeSlide.recordComparison.before}</strong>
-                </span>
-                <span aria-hidden="true" className="text-white/40">→</span>
-                <span>
-                  Nueva marca: <strong className="text-amber-300">{activeSlide.recordComparison.after}</strong>
-                </span>
-                {activeSlide.recordComparison.dethroned && (
+                {activeSlide.source && (
                   <>
-                    <span aria-hidden="true" className="text-white/40">·</span>
-                    <span className="text-white/75">
-                      Destronado: <strong className="text-white">{activeSlide.recordComparison.dethroned}</strong>
-                    </span>
+                    <span className="text-white/40" aria-hidden="true">·</span>
+                    <span className="text-white/75 truncate">{activeSlide.source}</span>
                   </>
                 )}
+                <span className="text-white/40" aria-hidden="true">·</span>
+                <span className="text-white/60 whitespace-nowrap">{activeSlide.dateLabel}</span>
               </div>
-            )}
 
-            <p className="m-0 text-xs sm:text-[13px] leading-relaxed text-white/82 line-clamp-2">
-              {activeSlide.body}
-            </p>
-          </div>
+              <div className="flex items-center gap-3 shrink-0">
+                {slides.length > 1 && (
+                  <span className="font-mono text-[11px] text-white/60 tabular-nums whitespace-nowrap">
+                    {safeIdx + 1} / {slides.length}
+                  </span>
+                )}
+                {onViewAll && (
+                  <button
+                    type="button"
+                    onClick={onViewAll}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-white/85 hover:text-white underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{viewAllLabel}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                )}
+              </div>
+            </div>
 
-          {/* Bottom bar: Teams + Read Full Note + Slide Navigation */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/12">
-            <div className="flex flex-wrap items-center gap-3 min-w-0">
-              {activeSlide.teams.length > 0 && (
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {activeSlide.teams.slice(0, 2).map((teamName) => (
-                    <span
-                      key={`${activeSlide.id}-${teamName}`}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90 min-w-0"
-                    >
-                      <TeamLogo teamName={teamName} className="h-4 w-4 shrink-0" />
-                      <span className="truncate max-w-[130px]">{teamName}</span>
-                    </span>
-                  ))}
+            {/* Center headline & body */}
+            <div className="space-y-1.5 my-auto">
+              <h3 className="m-0 font-display-vct text-xl sm:text-[26px] font-bold leading-[1.12] tracking-wide text-white text-balance">
+                {activeSlide.headline}
+              </h3>
+
+              {activeSlide.recordComparison && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11.5px] tabular-nums text-amber-200">
+                  <span>
+                    Antes: <strong className="text-white/85">{activeSlide.recordComparison.before}</strong>
+                  </span>
+                  <span aria-hidden="true" className="text-white/40">→</span>
+                  <span>
+                    Nueva marca: <strong className="text-amber-300">{activeSlide.recordComparison.after}</strong>
+                  </span>
+                  {activeSlide.recordComparison.dethroned && (
+                    <>
+                      <span aria-hidden="true" className="text-white/40">·</span>
+                      <span className="text-white/75">
+                        Destronado: <strong className="text-white">{activeSlide.recordComparison.dethroned}</strong>
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => setExpandedItem(activeSlide)}
-                className="font-mono text-[11px] font-semibold text-white/90 hover:text-white underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Leer nota completa
-              </button>
+              <p className="m-0 text-xs sm:text-[13px] leading-relaxed text-white/78 line-clamp-2">
+                {activeSlide.body}
+              </p>
             </div>
 
-            {slides.length > 1 && (
-              <div className="flex items-center gap-2 shrink-0">
-                <div className="flex items-center gap-1.5" role="tablist" aria-label="Seleccionar titular">
-                  {slides.map((s, idx) => {
-                    const isActive = idx === safeIdx;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        aria-label={`Noticia ${idx + 1}: ${s.headline}`}
-                        onClick={() => setActiveIdx(idx)}
-                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          isActive ? "w-5 bg-white" : "w-1.5 bg-white/35 hover:bg-white/65"
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
+            {/* Bottom bar: Teams + Read Full Note + Slide Navigation */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/10">
+              <div className="flex flex-wrap items-center gap-3 min-w-0">
+                {activeSlide.teams.length > 0 && (
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {activeSlide.teams.slice(0, 2).map((teamName) => (
+                      <span
+                        key={`${activeSlide.id}-${teamName}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-white/90 min-w-0"
+                      >
+                        <TeamLogo teamName={teamName} className="h-4 w-4 shrink-0" />
+                        <span className="truncate max-w-[130px]">{teamName}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
 
-                <div className="ml-1 flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={goPrev}
-                    aria-label="Noticia anterior"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/20 bg-black/40 text-white/90 hover:bg-black/65 hover:border-white/40 transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={goNext}
-                    aria-label="Siguiente noticia"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/20 bg-black/40 text-white/90 hover:bg-black/65 hover:border-white/40 transition-colors cursor-pointer"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedItem(activeSlide)}
+                  className="font-mono text-[11px] font-semibold text-white/90 hover:text-white underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Leer nota completa
+                </button>
               </div>
-            )}
+
+              {slides.length > 1 && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5" role="tablist" aria-label="Seleccionar titular">
+                    {slides.map((s, idx) => {
+                      const isActive = idx === safeIdx;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          aria-label={`Noticia ${idx + 1}: ${s.headline}`}
+                          onClick={() => setActiveIdx(idx)}
+                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                            isActive ? "w-5 bg-white" : "w-1.5 bg-white/35 hover:bg-white/65"
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="ml-1 flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={goPrev}
+                      aria-label="Noticia anterior"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/20 bg-white/5 text-white/90 hover:bg-white/15 hover:border-white/40 transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={goNext}
+                      aria-label="Siguiente noticia"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/20 bg-white/5 text-white/90 hover:bg-white/15 hover:border-white/40 transition-colors cursor-pointer"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
+
+          {/* Right Column (Top on mobile): Dedicated Unobstructed News Photo */}
+          <NewsMediaFrame
+            cat={activeSlide.cat}
+            headline={activeSlide.headline}
+            context={{
+              id: activeSlide.id,
+              headline: activeSlide.headline,
+              body: activeSlide.body,
+              teamsCount: activeSlide.teams.length
+            }}
+            className={`${mediaHeightCls} order-1 md:order-2 border-b md:border-b-0 md:border-l border-white/10`}
+          />
         </div>
       </section>
 
@@ -537,8 +565,8 @@ export function NewsCarousel({
             className="relative w-full max-w-xl overflow-hidden rounded-xl border border-line-strong bg-surface text-ink shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative h-40 sm:h-44 overflow-hidden bg-[#0a0b0f]">
-              <AdaptiveNewsBackdrop
+            <div className="relative">
+              <NewsMediaFrame
                 cat={expandedItem.cat}
                 headline={expandedItem.headline}
                 context={{
@@ -547,17 +575,21 @@ export function NewsCarousel({
                   body: expandedItem.body,
                   teamsCount: expandedItem.teams.length
                 }}
+                className="aspect-[16/9] max-h-64 w-full border-b border-line"
               />
               <button
                 type="button"
                 onClick={() => setExpandedItem(null)}
                 aria-label="Cerrar noticia"
-                className="absolute right-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/20 bg-black/50 text-white hover:bg-black/75 transition-colors cursor-pointer"
+                className="absolute right-3 top-3 z-30 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/25 bg-black/65 text-white hover:bg-black/85 transition-colors cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
-              <div className="relative z-10 flex h-full flex-col justify-end px-5 py-4">
-                <div className="flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-white/75 tabular-nums">
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-x-2 font-mono text-[11px] text-ink-muted tabular-nums">
                   <span
                     className="font-bold"
                     style={{ color: (CATEGORY_META[expandedItem.cat] || CATEGORY_META.OFICIAL).accent }}
@@ -573,13 +605,11 @@ export function NewsCarousel({
                   <span aria-hidden="true">·</span>
                   <span>{expandedItem.dateLabel}</span>
                 </div>
-                <h3 className="mt-1 m-0 font-display-vct text-2xl font-bold leading-tight text-white">
+                <h3 className="mt-1.5 m-0 font-display-vct text-2xl font-bold leading-tight text-ink">
                   {expandedItem.headline}
                 </h3>
               </div>
-            </div>
 
-            <div className="p-5 space-y-4">
               {expandedItem.recordComparison && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3.5 py-2.5 font-mono text-xs tabular-nums">
                   <span className="text-ink-secondary">
