@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { getRegionalVenue, getSeasonVenues } from "../../core/index.ts";
+import { NewsCarousel, type CarouselNewsItem } from "../../components/NewsCarousel.tsx";
 import { RecordBookPanel } from "../../components/RecordBookPanel.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
@@ -1455,6 +1456,29 @@ export function NewsTab() {
           MAP POOL ACTIVO ({M.season}):{" "}
           <b style={{ color: "var(--fg)" }}>{M.activeMapPool.join(" · ")}</b>
         </span>
+      </div>
+
+      <div className="mb-3">
+        <NewsCarousel
+          variant="featured"
+          sectionTitle="Titulares Destacados VCT"
+          items={list.map(
+            (n): CarouselNewsItem => ({
+              id: n.id,
+              cat: n.cat,
+              headline: n.headline,
+              body: n.body,
+              quote: n.quote,
+              source: n.source,
+              dateLabel: `T${n.s} · S${n.w}`,
+              teams: n.teams.filter((t) => Boolean(M.clubs[t])),
+              hot: n.hot,
+              recordComparison: n.recordComparison
+            })
+          )}
+          emptyTitle="Sin titulares en esta categoría"
+          emptyBody="Aún no hay noticias registradas bajo este filtro. Avanza semanas o selecciona otra categoría para explorar la cobertura del circuito."
+        />
       </div>
 
       <div className="news-grid">

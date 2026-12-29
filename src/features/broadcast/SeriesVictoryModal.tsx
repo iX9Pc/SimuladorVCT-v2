@@ -2,8 +2,11 @@ import { ArrowLeft, BarChart3, Trophy, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import type { SeriesResult, TeamMeta } from "../../core/index.ts";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
+import { ConfettiCanvas } from "../../components/ConfettiCanvas.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
+import { TrophyGraphic } from "../../components/TrophyGraphic.tsx";
+import { resolveTrophyGraphicTier } from "../../components/mediaAssets.ts";
 import {
   buildVictoryConsequence,
   getSafeTeamGlowColor
@@ -100,6 +103,11 @@ export function SeriesVictoryModal({
 
   const isPrestige = meta.isMajorStage || meta.isChampionshipMatch;
   const frameAccent = meta.isChampionshipMatch ? "#F5B731" : meta.accentColor;
+  const trophyTier = resolveTrophyGraphicTier({
+    tier: meta.tier,
+    title: `${meta.tournamentName} ${meta.phaseName}`,
+    stage: meta.stage
+  });
 
   return (
     <div
@@ -109,6 +117,14 @@ export function SeriesVictoryModal({
       className="vct-victory-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/78 backdrop-blur-md"
       onClick={onInspectStats}
     >
+      {consequence.isTitleWin && (
+        <ConfettiCanvas
+          active={true}
+          accentColor={winnerGlow}
+          secondaryColor={frameAccent}
+          className="fixed inset-0 z-60"
+        />
+      )}
       <div
         className="vct-victory-card relative w-full max-w-[600px] overflow-hidden rounded-2xl bg-surface text-ink shadow-2xl"
         style={{
@@ -183,8 +199,8 @@ export function SeriesVictoryModal({
             <span className="text-ink-muted">{meta.formatLabel}</span>
           </div>
 
-          {/* Centerpiece Winner Logo */}
-          <div className="relative mt-5 mb-3 flex items-center justify-center">
+          {/* Centerpiece Winner Logo (+ Graphical Trophy on Title Wins) */}
+          <div className="relative mt-5 mb-3 flex items-center justify-center gap-4">
             <div
               className="flex h-24 w-24 sm:h-28 sm:w-28 items-center justify-center rounded-2xl bg-canvas/85 p-3.5"
               style={{
@@ -194,6 +210,14 @@ export function SeriesVictoryModal({
             >
               <TeamLogo teamName={winnerName} className="h-full w-full" />
             </div>
+            {consequence.isTitleWin && (
+              <TrophyGraphic
+                tier={trophyTier}
+                size="hero"
+                showPedestal
+                alt={`Trofeo ${meta.tournamentName}`}
+              />
+            )}
           </div>
 
           {/* Kicker */}

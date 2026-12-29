@@ -25,6 +25,7 @@ import {
 import { useState } from "react";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
 import { Meter } from "../../components/Meter.tsx";
+import { NewsCarousel, type CarouselNewsItem } from "../../components/NewsCarousel.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { makeStablePlayerId } from "../../core/balanceConfig.ts";
@@ -56,6 +57,7 @@ import {
   getPhaseMeta
 } from "./legendHelpers.ts";
 import { getInstaValWeekKey } from "./legendInstaVal.ts";
+import { normalizeLegendNewsItem } from "./legendNewsEngine.ts";
 import { formatLegendPotDisplay } from "./legendPot.ts";
 import {
   PLAYOFF_TALK_OPTIONS,
@@ -1027,6 +1029,31 @@ export function WeekTab() {
           </div>
         </div>
       </div>
+
+      {/* Visual VCT Press Carousel in Legend Week Hub */}
+      <NewsCarousel
+        variant="hub"
+        sectionTitle="Prensa y Titulares del Circuito"
+        items={(career.news || []).map((raw): CarouselNewsItem => {
+          const n = normalizeLegendNewsItem(raw, career.club.name, career.season);
+          return {
+            id: n.id,
+            cat: n.cat,
+            headline: n.headline,
+            body: n.body,
+            quote: n.quote,
+            source: n.source,
+            dateLabel: `T${n.season} · ${n.phaseLabel}`,
+            teams: n.teams || [],
+            hot: n.hot,
+            recordComparison: n.recordComparison
+          };
+        })}
+        onViewAll={() => setActiveTab("news")}
+        viewAllLabel={`Ver todas en Prensa (${(career.news || []).length})`}
+        emptyTitle="Sin titulares de prensa todavía"
+        emptyBody={`Disputa tu próxima serie oficial o transmite en directo para generar titulares sobre ${player.username} y el circuito VCT ${career.season}.`}
+      />
     </div>
   );
 }

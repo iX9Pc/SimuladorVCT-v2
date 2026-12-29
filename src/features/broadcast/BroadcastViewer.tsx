@@ -15,6 +15,7 @@ import type {
   TacticalDirective
 } from "../../core/index.ts";
 import { AgentIcon } from "../../components/AgentIcon.tsx";
+import { MapBackdrop } from "../../components/MapBackdrop.tsx";
 import { RoleIcon } from "../../components/RoleIcon.tsx";
 import { TeamLogo } from "../../components/TeamLogo.tsx";
 import { VCTSound } from "../../lib/sound.ts";
@@ -921,15 +922,24 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
 
       {/* BROADCAST SCOREBOARD HUD */}
       <section
-        className="rounded-xl border bg-surface overflow-hidden"
+        className="relative rounded-xl border bg-surface overflow-hidden"
         style={{
           borderColor: broadcastMeta.isMajorStage
             ? `color-mix(in srgb, ${broadcastMeta.accentColor} 35%, var(--line))`
             : "var(--line)"
         }}
       >
+        <MapBackdrop
+          mapName={
+            isSeriesView
+              ? series.maps[series.maps.length - 1]?.mapName
+              : activeMap.mapName
+          }
+          intensity="hud"
+        />
+
         <div
-          className="h-[3px] w-full"
+          className="relative z-10 h-[3px] w-full"
           style={{
             background: broadcastMeta.accentSecondary
               ? `linear-gradient(90deg, ${broadcastMeta.accentColor}, ${broadcastMeta.accentSecondary})`
@@ -937,7 +947,7 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
           }}
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-5">
+        <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-4 px-5 py-5">
           {/* Team A */}
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="flex h-14 w-14 items-center justify-center rounded-lg border border-line bg-elevated/70 p-2 shrink-0">
@@ -1043,11 +1053,27 @@ export function BroadcastViewer(props: BroadcastViewerProps = {}) {
         props.onExternalChooseDirective &&
         props.onExternalAutoDirective &&
         (!isSeriesView && activeMapIdx === props.externalTimeoutPrompt.mapIdx ? (
-          <CoachTimeoutPanel
-            prompt={props.externalTimeoutPrompt}
-            onChooseDirective={props.onExternalChooseDirective}
-            onAutoDecide={props.onExternalAutoDirective}
-          />
+          (() => {
+            const timeoutMap = series.maps[props.externalTimeoutPrompt.mapIdx];
+            const roundIdx = Math.max(0, props.externalTimeoutPrompt.roundNum - 1);
+            const currentEcon = timeoutMap?.rounds[roundIdx]?.econ ?? null;
+            const previousEcon =
+              roundIdx > 0 ? (timeoutMap?.rounds[roundIdx - 1]?.econ ?? null) : null;
+            return (
+              <CoachTimeoutPanel
+                prompt={props.externalTimeoutPrompt}
+                onChooseDirective={props.onExternalChooseDirective}
+                onAutoDecide={props.onExternalAutoDirective}
+                mapName={timeoutMap?.mapName || activeMap.mapName}
+                teamAName={teamAName}
+                teamBName={teamBName}
+                teamACode={metaA?.code}
+                teamBCode={metaB?.code}
+                currentEcon={currentEcon}
+                previousEcon={previousEcon}
+              />
+            );
+          })()
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-purple-tac/45 bg-purple-tac/10 px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-ink-secondary">
