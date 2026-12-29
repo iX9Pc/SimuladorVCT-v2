@@ -185,6 +185,31 @@ export function WeekTab() {
 
   return (
     <div className="space-y-5">
+      {/* Visual VCT Press Carousel at the top of Legend Week Hub */}
+      <NewsCarousel
+        variant="hub"
+        sectionTitle="Prensa y Titulares del Circuito"
+        items={(career.news || []).map((raw): CarouselNewsItem => {
+          const n = normalizeLegendNewsItem(raw, career.club.name, career.season);
+          return {
+            id: n.id,
+            cat: n.cat,
+            headline: n.headline,
+            body: n.body,
+            quote: n.quote,
+            source: n.source,
+            dateLabel: `T${n.season} · ${n.phaseLabel}`,
+            teams: n.teams || [],
+            hot: n.hot,
+            recordComparison: n.recordComparison
+          };
+        })}
+        onViewAll={() => setActiveTab("news")}
+        viewAllLabel={`Ver todas en Prensa (${(career.news || []).length})`}
+        emptyTitle="Sin titulares de prensa todavía"
+        emptyBody={`Disputa tu próxima serie oficial o transmite en directo para generar titulares sobre ${player.username} y el circuito VCT ${career.season}.`}
+      />
+
       {/* Partner Play-In Danger Banner */}
       {isPartnerInPlayIns && !career.eliminatedCurrentSplit && (
         <div className="flex flex-col gap-2 rounded-lg border border-warn/50 bg-warn/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1029,31 +1054,6 @@ export function WeekTab() {
           </div>
         </div>
       </div>
-
-      {/* Visual VCT Press Carousel in Legend Week Hub */}
-      <NewsCarousel
-        variant="hub"
-        sectionTitle="Prensa y Titulares del Circuito"
-        items={(career.news || []).map((raw): CarouselNewsItem => {
-          const n = normalizeLegendNewsItem(raw, career.club.name, career.season);
-          return {
-            id: n.id,
-            cat: n.cat,
-            headline: n.headline,
-            body: n.body,
-            quote: n.quote,
-            source: n.source,
-            dateLabel: `T${n.season} · ${n.phaseLabel}`,
-            teams: n.teams || [],
-            hot: n.hot,
-            recordComparison: n.recordComparison
-          };
-        })}
-        onViewAll={() => setActiveTab("news")}
-        viewAllLabel={`Ver todas en Prensa (${(career.news || []).length})`}
-        emptyTitle="Sin titulares de prensa todavía"
-        emptyBody={`Disputa tu próxima serie oficial o transmite en directo para generar titulares sobre ${player.username} y el circuito VCT ${career.season}.`}
-      />
     </div>
   );
 }

@@ -138,11 +138,11 @@ function NewsFallbackStageArt({ cat }: { cat: NewsVisualCategory }) {
 }
 
 /**
- * Adaptive image backdrop for NewsCarousel slides.
- * Detects natural aspect ratio on load:
- * - Landscape (>= 1.25): crisp full-bleed object-cover (soft micro-blur only if low-res < 640px).
- * - Square or Portrait (< 1.25): dual-layer editorial framing (blurred ambient fill behind +
- *   centered uncropped object-contain foreground) so nothing stretches or loses focal subject.
+ * Adaptive centered image backdrop for NewsCarousel slides.
+ * Every image fills the full banner cleanly and stays horizontally centered:
+ * - Portrait / square (< 1.25): object-cover anchored at center-upper (50% 24%) so faces,
+ *   players, and center emblems stay framed cleanly without off-center voids.
+ * - Landscape (>= 1.25): object-cover anchored dead-center (50% 50%).
  */
 function AdaptiveNewsBackdrop({
   cat,
@@ -174,71 +174,35 @@ function AdaptiveNewsBackdrop({
       <NewsFallbackStageArt cat={cat} />
 
       {img.src && (
-        <>
-          {isPortraitOrSquare ? (
-            <>
-              {/* Ambient blurred edge fill for square / portrait user images */}
-              <img
-                src={img.src}
-                alt=""
-                referrerPolicy="no-referrer"
-                decoding="async"
-                className={`absolute inset-0 h-full w-full object-cover object-center scale-110 blur-md transition-opacity duration-300 ${
-                  img.isLoaded ? "opacity-45" : "opacity-0"
-                }`}
-              />
-              {/* Crisp centered uncropped focal image on the right-center broadcast stage */}
-              <div className="absolute inset-0 flex items-center justify-end pr-4 sm:pr-10">
-                <img
-                  src={img.src}
-                  alt={headline}
-                  referrerPolicy="no-referrer"
-                  loading="eager"
-                  decoding="async"
-                  onLoad={img.handleLoad}
-                  onError={img.handleError}
-                  className={`h-[92%] max-w-[58%] object-contain object-center rounded-lg transition-opacity duration-300 ${
-                    img.isLoaded ? "opacity-90" : "opacity-0"
-                  }`}
-                  style={{
-                    maskImage:
-                      "linear-gradient(90deg, transparent 0%, black 16%, black 88%, transparent 100%)",
-                    WebkitMaskImage:
-                      "linear-gradient(90deg, transparent 0%, black 16%, black 88%, transparent 100%)"
-                  }}
-                />
-              </div>
-            </>
-          ) : (
-            <img
-              src={img.src}
-              alt={headline}
-              referrerPolicy="no-referrer"
-              loading="eager"
-              decoding="async"
-              onLoad={img.handleLoad}
-              onError={img.handleError}
-              className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ${
-                isLowRes ? "blur-[0.6px] scale-[1.02]" : ""
-              } ${img.isLoaded ? "opacity-85" : "opacity-0"}`}
-            />
-          )}
-        </>
+        <img
+          src={img.src}
+          alt={headline}
+          referrerPolicy="no-referrer"
+          loading="eager"
+          decoding="async"
+          onLoad={img.handleLoad}
+          onError={img.handleError}
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+            isPortraitOrSquare ? "object-[50%_24%]" : "object-center"
+          } ${isLowRes ? "blur-[0.6px] scale-[1.02]" : ""} ${
+            img.isLoaded ? "opacity-85" : "opacity-0"
+          }`}
+        />
       )}
 
-      {/* Measured WCAG AA Editorial Contrast Scrim (works on both bright & dark user photos) */}
+      {/* Measured WCAG AA Editorial Contrast Scrim — balanced so centered imagery reads cleanly */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(90deg, rgba(7,8,12,0.94) 0%, rgba(7,8,12,0.82) 48%, rgba(7,8,12,0.44) 82%, rgba(7,8,12,0.68) 100%)"
+            "linear-gradient(90deg, rgba(7,8,12,0.78) 0%, rgba(7,8,12,0.52) 45%, rgba(7,8,12,0.34) 78%, rgba(7,8,12,0.56) 100%)"
         }}
       />
       <div
         className="absolute inset-0"
         style={{
           background:
-            "linear-gradient(180deg, rgba(7,8,12,0.34) 0%, rgba(7,8,12,0.18) 38%, rgba(7,8,12,0.88) 100%)"
+            "linear-gradient(180deg, rgba(7,8,12,0.44) 0%, rgba(7,8,12,0.22) 42%, rgba(7,8,12,0.82) 100%)"
         }}
       />
     </div>
@@ -385,8 +349,8 @@ export function NewsCarousel({
   const catMeta = CATEGORY_META[activeSlide.cat] || CATEGORY_META.OFICIAL;
   const heightCls =
     variant === "featured"
-      ? "min-h-[248px] sm:min-h-[276px]"
-      : "min-h-[214px] sm:min-h-[236px]";
+      ? "min-h-[244px] sm:min-h-[270px]"
+      : "min-h-[192px] sm:min-h-[212px]";
 
   return (
     <>

@@ -172,6 +172,31 @@ export function HubTab() {
 
   return (
     <>
+      <div className="mb-3">
+        <NewsCarousel
+          variant="hub"
+          sectionTitle="Prensa VLR & Titulares VCT"
+          items={M.news.map(
+            (n): CarouselNewsItem => ({
+              id: n.id,
+              cat: n.cat,
+              headline: n.headline,
+              body: n.body,
+              quote: n.quote,
+              source: n.source,
+              dateLabel: `T${n.s} · S${n.w}`,
+              teams: n.teams.filter((t) => Boolean(M.clubs[t])),
+              hot: n.hot,
+              recordComparison: n.recordComparison
+            })
+          )}
+          onViewAll={() => setActiveTab("news")}
+          viewAllLabel={`Ver todas en Noticias (${M.news.length})`}
+          emptyTitle="Sin titulares de prensa todavía"
+          emptyBody="Avanza una semana competitiva para generar rumores de mercado, resultados destacados y récords del circuito VCT."
+        />
+      </div>
+
       {isChallengersCustom && chal && (
         <div className="mb-3 rounded-lg border border-cyan-tac/40 bg-surface px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="space-y-1">
@@ -1003,31 +1028,6 @@ export function HubTab() {
           </div>
 
         </div>
-      </div>
-
-      <div className="mt-3">
-        <NewsCarousel
-          variant="hub"
-          sectionTitle="Prensa VLR & Titulares VCT"
-          items={M.news.map(
-            (n): CarouselNewsItem => ({
-              id: n.id,
-              cat: n.cat,
-              headline: n.headline,
-              body: n.body,
-              quote: n.quote,
-              source: n.source,
-              dateLabel: `T${n.s} · S${n.w}`,
-              teams: n.teams.filter((t) => Boolean(M.clubs[t])),
-              hot: n.hot,
-              recordComparison: n.recordComparison
-            })
-          )}
-          onViewAll={() => setActiveTab("news")}
-          viewAllLabel={`Ver todas en Noticias (${M.news.length})`}
-          emptyTitle="Sin titulares de prensa todavía"
-          emptyBody="Avanza una semana competitiva para generar rumores de mercado, resultados destacados y récords del circuito VCT."
-        />
       </div>
     </>
   );
