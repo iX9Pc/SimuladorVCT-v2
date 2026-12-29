@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TeamLogo } from "./TeamLogo.tsx";
 import {
   getNewsBackdropCandidates,
+  resolveNewsBackdropSlugs,
   useResilientImage,
+  type NewsBackdropContext,
   type NewsVisualCategory
 } from "./mediaAssets.ts";
 
@@ -144,13 +146,22 @@ function NewsFallbackStageArt({ cat }: { cat: NewsVisualCategory }) {
  */
 function AdaptiveNewsBackdrop({
   cat,
-  headline
+  headline,
+  context
 }: {
   cat: NewsVisualCategory;
   headline: string;
+  context?: NewsBackdropContext;
 }) {
-  const candidates = useMemo(() => getNewsBackdropCandidates(cat), [cat]);
-  const img = useResilientImage(`news:${cat}`, candidates);
+  const primarySlug = useMemo(
+    () => resolveNewsBackdropSlugs(cat, context)[0] || cat.toLowerCase(),
+    [cat, context]
+  );
+  const candidates = useMemo(
+    () => getNewsBackdropCandidates(cat, context),
+    [cat, context]
+  );
+  const img = useResilientImage(`news:${cat}:${primarySlug}`, candidates);
 
   const isPortraitOrSquare = img.naturalRatio !== null && img.naturalRatio < 1.25;
   const isLowRes = img.naturalWidth !== null && img.naturalWidth > 0 && img.naturalWidth < 680;
@@ -339,7 +350,11 @@ export function NewsCarousel({
         aria-label={sectionTitle || "Noticias VCT"}
         className="relative overflow-hidden rounded-xl border border-line bg-[#0a0b0f] text-white"
       >
-        <AdaptiveNewsBackdrop cat="OFICIAL" headline={emptyTitle} />
+        <AdaptiveNewsBackdrop
+          cat="OFICIAL"
+          headline={emptyTitle}
+          context={{ headline: "previa temporada", body: emptyBody }}
+        />
         <div className="relative z-10 flex flex-col justify-between gap-4 px-5 py-6 sm:px-6 sm:py-7 min-h-[168px]">
           <div className="flex items-center justify-between gap-3">
             <span className="font-mono text-[11px] font-semibold tracking-wider text-sky-300">
@@ -395,7 +410,16 @@ export function NewsCarousel({
           }}
         />
 
-        <AdaptiveNewsBackdrop cat={activeSlide.cat} headline={activeSlide.headline} />
+        <AdaptiveNewsBackdrop
+          cat={activeSlide.cat}
+          headline={activeSlide.headline}
+          context={{
+            id: activeSlide.id,
+            headline: activeSlide.headline,
+            body: activeSlide.body,
+            teamsCount: activeSlide.teams.length
+          }}
+        />
 
         {/* Editorial Content Overlay */}
         <div className="relative z-10 flex h-full flex-col justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5">
@@ -550,7 +574,16 @@ export function NewsCarousel({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="relative h-40 sm:h-44 overflow-hidden bg-[#0a0b0f]">
-              <AdaptiveNewsBackdrop cat={expandedItem.cat} headline={expandedItem.headline} />
+              <AdaptiveNewsBackdrop
+                cat={expandedItem.cat}
+                headline={expandedItem.headline}
+                context={{
+                  id: expandedItem.id,
+                  headline: expandedItem.headline,
+                  body: expandedItem.body,
+                  teamsCount: expandedItem.teams.length
+                }}
+              />
               <button
                 type="button"
                 onClick={() => setExpandedItem(null)}

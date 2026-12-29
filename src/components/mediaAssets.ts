@@ -54,11 +54,97 @@ export function getMapBackdropCandidates(mapName?: string | null): string[] {
   return IMAGE_EXTENSIONS.map((ext) => `/maps/${slug}.${ext}`);
 }
 
-export function getNewsBackdropCandidates(category: NewsVisualCategory): string[] {
-  const slug = category.toLowerCase();
-  const specific = IMAGE_EXTENSIONS.map((ext) => `/news/${slug}.${ext}`);
-  const generic = IMAGE_EXTENSIONS.map((ext) => `/news/generic.${ext}`);
-  return [...specific, ...generic];
+export interface NewsBackdropContext {
+  id?: string;
+  headline?: string;
+  body?: string;
+  teamsCount?: number;
+}
+
+function hashText(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+function normalizeSearchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+const HISTORIC_TEAM_RE =
+  /\b(campeon|campeones|bicampeon|tricampeon|titulo|titulos|champions|masters|dinastia|historic[ao]s?|racha|trofeo|ascenso|ascension|palmares|legado|hall of fame|salon de la fama|leyenda|invicto)\b/;
+const PREVIA_RE =
+  /\b(previa|arranca|comienza|inicio|inicia|temporada|kickoff|playoffs|clasico|revancha|duelo|enfrentamiento|choque|calendario|map pool|rotacion|se viene|rumbo a|semifinal|gran final|cuartos|octavos|debut|jornada)\b/;
+const TEAM_ROSTER_RE =
+  /\b(ficha|fichaje|fichajes|plantel|quinteto|roster|traspaso|renueva|renovacion|academia|suplente|titular|entrenador|coach|alineacion|vestuario|firma|contrato|tryout|escuadra|club|equipo)\b/;
+const CLUB_RECORD_RE =
+  /\b(racha|titulos|titulo|club|equipo|dinastia|palmares|mapa mas largo|internacionales|series ganadas)\b/;
+
+export function resolveNewsBackdropSlugs(
+  category: NewsVisualCategory,
+  ctx?: NewsBackdropContext
+): string[] {
+  const baseSlug = category.toLowerCase();
+  if (!ctx || (!ctx.headline && !ctx.body && !ctx.id)) {
+    return [baseSlug, "generic"];
+  }
+
+  const text = normalizeSearchText(`${ctx.headline || ""} ${ctx.body || ""}`);
+  const h = hashText(`${ctx.id || ""}|${ctx.headline || ""}`);
+  const slugs: string[] = [];
+
+  if (category === "RECORD") {
+    if (CLUB_RECORD_RE.test(text)) {
+      slugs.push("historic_team", "record2", "record");
+    } else if (h % 2 === 1) {
+      slugs.push("record2", "record");
+    } else {
+      slugs.push("record", "record2");
+    }
+  } else if (HISTORIC_TEAM_RE.test(text)) {
+    if (category === "OFICIAL" || category === "UPSET" || h % 2 === 0) {
+      slugs.push("historic_team", baseSlug);
+    } else {
+      slugs.push(baseSlug, "historic_team");
+    }
+  } else if (PREVIA_RE.test(text)) {
+    slugs.push("previa", baseSlug);
+  } else if (TEAM_ROSTER_RE.test(text)) {
+    if (category === "OFICIAL" || (category === "RUMOR" && h % 2 === 1)) {
+      slugs.push("team", baseSlug);
+    } else if (category === "DRAMA" && h % 3 === 1) {
+      slugs.push("team", baseSlug);
+    } else {
+      slugs.push(baseSlug, "team");
+    }
+  } else if (category === "OFICIAL" && (ctx.teamsCount ?? 0) > 0 && h % 2 === 1) {
+    slugs.push("team", baseSlug);
+  } else {
+    slugs.push(baseSlug);
+  }
+
+  slugs.push("generic");
+  return Array.from(new Set(slugs));
+}
+
+export function getNewsBackdropCandidates(
+  category: NewsVisualCategory,
+  ctx?: NewsBackdropContext
+): string[] {
+  const slugs = resolveNewsBackdropSlugs(category, ctx);
+  const urls: string[] = [];
+  for (const slug of slugs) {
+    for (const ext of IMAGE_EXTENSIONS) {
+      urls.push(`/news/${slug}.${ext}`);
+    }
+  }
+  return urls;
 }
 
 export function getTrophyAssetCandidates(tier: TrophyGraphicTier): string[] {
